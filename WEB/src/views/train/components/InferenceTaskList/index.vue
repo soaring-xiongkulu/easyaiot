@@ -58,7 +58,7 @@
                 icon: 'ant-design:delete-outlined',
                 tooltip: '删除',
                 popConfirm: {
-                  title: '确认删除此记录？',
+                  title: '删除记录，并清理上传的图片、视频和推理结果文件？',
                   onConfirm: () => handleDelete(record)
                 }
               }
@@ -101,7 +101,9 @@ const state = reactive({
 const statusLabels = {
   PROCESSING: '处理中',
   COMPLETED: '已完成',
-  FAILED: '失败'
+  FAILED: '失败',
+  STOPPED: '已停止',
+  CANCELLED: '已停止',
 };
 
 const {createMessage} = useMessage();
@@ -129,8 +131,12 @@ const [registerResultModal, {openModal: openResultModal}] = useModal();
 
 // 计算进度百分比
 const calculateProgress = (record): number => {
+  const stage = record?.progress_stage;
+  if (stage === 'encoding') return 92;
+  if (stage === 'uploading' || stage === 'saving') return 97;
   if (!record?.processed_frames || !record?.total_frames) return 0;
-  return Math.round((record.processed_frames / record.total_frames) * 100);
+  const percent = Math.round((record.processed_frames / record.total_frames) * 100);
+  return stage === 'inferring' ? Math.min(90, percent) : Math.min(100, percent);
 };
 
 // 获取状态标签颜色
@@ -138,7 +144,9 @@ const getStatusColor = (status: string): string => {
   const statusColors = {
     COMPLETED: 'green',
     PROCESSING: 'blue',
-    FAILED: 'red'
+    FAILED: 'red',
+    STOPPED: 'orange',
+    CANCELLED: 'orange',
   };
   return statusColors[status] || 'gray';
 };
@@ -164,7 +172,8 @@ const handleViewResult = (record) => {
 const handleDelete = async (record) => {
   try {
     await deleteInferenceRecord(record.id);
-    createMessage.success('删除成功');
+    createMessage.success('删除成功，关联文件已清理');
+    await reload();
 
     // 关闭该记录的EventSource连接
     if (state.eventSources[record.id]) {

@@ -128,6 +128,10 @@ export const deleteInferenceTask = (recordId) => {
   return commonApi('delete', `${Api.InferenceTask}/delete/${recordId}`);
 };
 
+export const deleteAllInferenceTasks = () => {
+  return commonApi('delete', `${Api.InferenceTask}/delete_all`);
+};
+
 export const getInferenceRecords = (params) => {
   return commonApi('get', Api.InferenceTask, {params});
 };

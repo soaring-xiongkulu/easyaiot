@@ -49,6 +49,8 @@ export function getInferenceColumns(): BasicColumn[] {
           PROCESSING: 'blue',
           COMPLETED: 'green',
           FAILED: 'red',
+          STOPPED: 'orange',
+          CANCELLED: 'orange',
           WAITING: 'orange',
         }[record.status];
 
@@ -56,6 +58,8 @@ export function getInferenceColumns(): BasicColumn[] {
           PROCESSING: '处理中',
           COMPLETED: '已完成',
           FAILED: '失败',
+          STOPPED: '已停止',
+          CANCELLED: '已停止',
           WAITING: '等待',
         }[record.status] || record.status;
 
@@ -129,6 +133,7 @@ export function getInferenceFormConfig() {
             { label: '处理中', value: 'PROCESSING' },
             { label: '已完成', value: 'COMPLETED' },
             { label: '失败', value: 'FAILED' },
+            { label: '已停止', value: 'STOPPED' },
             { label: '等待', value: 'WAITING' },
           ],
         },

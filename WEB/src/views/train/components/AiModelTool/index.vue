@@ -130,13 +130,22 @@
               <ReloadOutlined class="icon refresh-icon" @click="loadInferenceHistory" :class="{ spinning: state.historyLoading }" title="刷新历史记录" />
             </div>
             <div class="config-options">
-              <div class="input-group">
+              <div class="input-group history-row">
                 <select class="select-field" v-model="state.selectedHistoryRecordId" @change="handleHistoryRecordChange">
                   <option value="">请选择历史记录</option>
                   <option v-for="record in state.inferenceHistory" :key="record.id" :value="record.id">
                     {{ formatHistoryRecordLabel(record) }}
                   </option>
                 </select>
+                <button
+                  type="button"
+                  class="history-delete-btn"
+                  :disabled="historyDeleteDisabled"
+                  :title="historyDeleteTitle"
+                  @click="deleteSelectedHistoryRecord"
+                >
+                  <DeleteOutlined />
+                </button>
               </div>
             </div>
           </div>
@@ -225,7 +234,7 @@
                 :disabled="getStartButtonDisabled()"
               >
                 <PlayCircleOutlined class="icon" />
-                <span v-if="state.inferenceLoading">推理中...</span>
+                <span v-if="state.inferenceLoading">{{ inferenceButtonLabel }}</span>
                 <span v-else-if="state.activeSource === 'camera'">开始实时推理</span>
                 <span v-else-if="isPoseMode">开始姿态分析</span>
                 <span v-else>开始检测</span>
@@ -280,6 +289,13 @@
                   <div v-if="state.llmTextResult" class="llm-text-result">
                     <div class="llm-result-content" v-html="formatLLMResult(state.llmTextResult)"></div>
                   </div>
+                  <InferenceStatusPanel
+                    v-else-if="state.inferenceLoading"
+                    :title="inferenceStatusTitle"
+                    :percent="inferencePercent"
+                    :meta="inferenceStatusMeta"
+                    :hint="inferenceStatusHint"
+                  />
                   <div v-else-if="state.selectedLLMId && state.activeSource === 'image'" class="llm-text-result">
                     <div class="llm-result-placeholder">
                       <ExperimentOutlined class="icon" />
@@ -311,6 +327,13 @@
                   <div v-if="state.llmTextResult" class="llm-text-result">
                     <div class="llm-result-content" v-html="formatLLMResult(state.llmTextResult)"></div>
                   </div>
+                  <InferenceStatusPanel
+                    v-else-if="state.inferenceLoading"
+                    :title="inferenceStatusTitle"
+                    :percent="inferencePercent"
+                    :meta="inferenceStatusMeta"
+                    :hint="inferenceStatusHint"
+                  />
                   <div v-else-if="state.selectedLLMId && state.activeSource === 'image'" class="llm-text-result">
                     <div class="llm-result-placeholder">
                       <ExperimentOutlined class="icon" />
@@ -367,10 +390,13 @@
                     :playUrl="state.cameraResultUrl"
                     :hasAudio="false"
                   />
-                  <div v-else-if="state.inferenceLoading" class="video-placeholder">
-                    <SearchOutlined class="icon" />
-                    <span>正在启动实时推理...</span>
-                  </div>
+                  <InferenceStatusPanel
+                    v-else-if="state.inferenceLoading"
+                    :title="inferenceStatusTitle"
+                    :percent="inferencePercent"
+                    :meta="inferenceStatusMeta"
+                    :hint="inferenceStatusHint"
+                  />
                   <div v-else class="video-placeholder">
                     <SearchOutlined class="icon" />
                     <span>{{ isPoseMode ? '点击「开始实时推理」查看姿态结果' : '点击「开始实时推理」查看检测结果' }}</span>
@@ -391,10 +417,13 @@
                     :playUrl="state.cameraResultUrl"
                     :hasAudio="false"
                   />
-                  <div v-else-if="state.inferenceLoading" class="video-placeholder">
-                    <SearchOutlined class="icon" />
-                    <span>正在启动实时推理...</span>
-                  </div>
+                  <InferenceStatusPanel
+                    v-else-if="state.inferenceLoading"
+                    :title="inferenceStatusTitle"
+                    :percent="inferencePercent"
+                    :meta="inferenceStatusMeta"
+                    :hint="inferenceStatusHint"
+                  />
                   <div v-else class="video-placeholder">
                     <SearchOutlined class="icon" />
                     <span>{{ isPoseMode ? '点击「开始实时推理」查看姿态结果' : '点击「开始实时推理」查看检测结果' }}</span>
@@ -461,10 +490,13 @@
                       @loadedmetadata="() => console.log('视频元数据加载成功')"
                     ></video>
                   </div>
-                  <div v-else-if="state.inferenceLoading" class="video-placeholder">
-                    <SearchOutlined class="icon" />
-                    <span>推理处理中，请稍候...</span>
-                  </div>
+                  <InferenceStatusPanel
+                    v-else-if="state.inferenceLoading"
+                    :title="inferenceStatusTitle"
+                    :percent="inferencePercent"
+                    :meta="inferenceStatusMeta"
+                    :hint="inferenceStatusHint"
+                  />
                   <div v-else class="video-placeholder">
                     <SearchOutlined class="icon" />
                     <span>{{ isPoseMode ? '姿态结果将显示在这里' : '检测结果将显示在这里' }}</span>
@@ -489,10 +521,13 @@
                       @loadedmetadata="() => console.log('视频元数据加载成功')"
                     ></video>
                   </div>
-                  <div v-else-if="state.inferenceLoading" class="video-placeholder">
-                    <SearchOutlined class="icon" />
-                    <span>推理处理中，请稍候...</span>
-                  </div>
+                  <InferenceStatusPanel
+                    v-else-if="state.inferenceLoading"
+                    :title="inferenceStatusTitle"
+                    :percent="inferencePercent"
+                    :meta="inferenceStatusMeta"
+                    :hint="inferenceStatusHint"
+                  />
                   <div v-else class="video-placeholder">
                     <SearchOutlined class="icon" />
                     <span>{{ isPoseMode ? '姿态结果将显示在这里' : '检测结果将显示在这里' }}</span>
@@ -511,7 +546,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, onMounted, onUnmounted, nextTick, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { getModelPage, runInference, runClusterInference, uploadInputFile, getInferenceTaskDetail, getInferenceTasks, getDeployServicePage, getModelClasses, parseModelClassPayload, stopRtspInference, posePredict, posePredictVideo, poseVideoProgress, poseOutputVideo, poseRtspStart, poseRtspStop } from "@/api/device/model";
+import { getModelPage, runInference, runClusterInference, uploadInputFile, getInferenceTaskDetail, getInferenceTasks, getDeployServicePage, getModelClasses, parseModelClassPayload, stopRtspInference, deleteInferenceTask, deleteAllInferenceTasks, posePredict, posePredictVideo, poseVideoProgress, poseOutputVideo, poseRtspStart, poseRtspStop } from "@/api/device/model";
 import { getLLMList, visionInference, type LLMModel } from "@/api/device/llm";
 import { getDeviceList, startStreamForwarding, getStreamStatus, type DeviceInfo } from '@/api/device/camera';
 import { ensureDeviceStreamForwardTask } from '@/api/device/stream_forward';
@@ -540,11 +575,13 @@ import {
   ReloadOutlined,
   SyncOutlined,
   HistoryOutlined,
-  QuestionCircleOutlined
+  QuestionCircleOutlined,
+  DeleteOutlined
 } from '@ant-design/icons-vue';
 import { formatModelVersionDisplay } from '../../utils/modelVersionUtils';
+import InferenceStatusPanel from './InferenceStatusPanel.vue';
 
-const { createMessage } = useMessage();
+const { createMessage, createConfirm } = useMessage();
 const formatVersion = formatModelVersionDisplay;
 
 // 接收父组件传递的初始大模型ID
@@ -574,6 +611,18 @@ interface InferenceHistoryRecord {
   input_source: string;
   start_time: string;
   processing_time: number | null;
+  processed_frames?: number | null;
+  total_frames?: number | null;
+  progress_stage?: string | null;
+}
+
+interface ActiveInferenceSession {
+  source: 'image' | 'video';
+  mode: 'detect' | 'pose';
+  clientToken?: string | null;
+  recordId?: number | null;
+  jobId?: string | null;
+  startedAt: number;
 }
 
 interface DeployService {
@@ -640,6 +689,15 @@ interface AppState {
   analysisType: 'detect' | 'pose';
   posePollTimer: number | null;
   poseJobId: string | null;
+  progressStage: string | null;
+  processedFrames: number;
+  totalFrames: number;
+  clientToken: string | null;
+  inferenceStartedAt: number | null;
+  elapsedSeconds: number;
+  elapsedTimer: number | null;
+  historyDeleting: boolean;
+  completionAnnounced: boolean;
 }
 
 // 状态管理
@@ -694,13 +752,23 @@ const state = reactive<AppState>({
   analysisType: 'detect',
   posePollTimer: null,
   poseJobId: null,
+  progressStage: null,
+  processedFrames: 0,
+  totalFrames: 0,
+  clientToken: null,
+  inferenceStartedAt: null,
+  elapsedSeconds: 0,
+  elapsedTimer: null,
+  historyDeleting: false,
+  completionAnnounced: false,
 });
 
 // 轮询超时时间（30分钟）
 // 视频推理在生产环境可能耗时较长，5分钟容易提前超时
 const POLLING_TIMEOUT = 30 * 60 * 1000;
-// 轮询间隔（2秒），降低接口压力
-const POLLING_INTERVAL = 2000;
+// 轮询间隔（1.5秒），进度条需要及时反映后台状态
+const POLLING_INTERVAL = 1500;
+const ACTIVE_INFERENCE_KEY = 'easyaiot.modelInference.active';
 
 const sourceOptions = [
   { value: 'image', label: '图片上传' },
@@ -746,6 +814,82 @@ const resultCountLabel = computed(() => {
     return `检测到 ${state.detectionCount} 个人体`;
   }
   return `检测到 ${state.detectionCount} 个目标`;
+});
+
+const formatElapsed = (seconds: number) => {
+  const safe = Math.max(0, Math.floor(seconds || 0));
+  const minutes = Math.floor(safe / 60);
+  const remain = safe % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(remain).padStart(2, '0')}`;
+};
+
+const inferencePercent = computed<number | null>(() => {
+  if (!state.inferenceLoading) return null;
+  const stage = state.progressStage || '';
+  const processed = state.processedFrames || 0;
+  const total = state.totalFrames || 0;
+  if (stage === 'encoding') return 92;
+  if (stage === 'uploading' || stage === 'saving') return 97;
+  if (total > 0) {
+    const raw = Math.round((processed / total) * 100);
+    if (stage === 'inferring' && state.activeSource === 'video') {
+      return Math.min(isPoseMode.value ? 99 : 90, raw);
+    }
+    return Math.min(99, raw);
+  }
+  if (['loading_model', 'preparing', 'starting', 'downloading'].includes(stage)) return 8;
+  return null;
+});
+
+const inferenceStatusTitle = computed(() => {
+  if (state.activeSource === 'camera') return '正在启动实时推理';
+  const pose = isPoseMode.value;
+  const video = state.activeSource === 'video';
+  const stage = state.progressStage || '';
+  const titles: Record<string, string> = {
+    uploading_input: '正在上传文件',
+    preparing: '正在创建推理任务',
+    downloading: '正在读取视频',
+    starting: '正在启动推理',
+    loading_model: '正在加载模型',
+    inferring: video ? (pose ? '正在分析视频姿态' : '正在推理视频') : (pose ? '正在分析图片姿态' : '正在推理图片'),
+    encoding: '正在转码，完成后播放',
+    saving: '正在保存结果',
+    uploading: '正在上传结果',
+  };
+  return titles[stage] || (pose ? '姿态分析中' : '推理处理中');
+});
+
+const inferenceStatusMeta = computed(() => {
+  const parts = [`已用时 ${formatElapsed(state.elapsedSeconds)}`];
+  if (state.activeSource === 'video' && state.totalFrames > 0) {
+    parts.push(`${state.processedFrames}/${state.totalFrames} 帧`);
+  } else if (state.activeSource === 'video' && state.processedFrames > 0) {
+    parts.push(`已处理 ${state.processedFrames} 帧`);
+  }
+  if (inferencePercent.value != null) parts.push(`${inferencePercent.value}%`);
+  return parts.join(' · ');
+});
+
+const inferenceStatusHint = computed(() => {
+  return '刷新或离开页面会结束本次推理和推流，回来后等待下一次任务。视频结果在推理完成前不会播放。';
+});
+
+const inferenceButtonLabel = computed(() => {
+  if (inferencePercent.value != null) return `推理中 ${inferencePercent.value}%`;
+  return '推理中...';
+});
+
+const historyDeleteTitle = computed(() => {
+  if (state.selectedHistoryRecordId) {
+    return '删除选中记录，并清理上传的图片、视频和推理结果';
+  }
+  return '未选择记录时删除全部历史记录，并清理上传的图片、视频和推理结果';
+});
+
+const historyDeleteDisabled = computed(() => {
+  if (state.historyDeleting) return true;
+  return !state.selectedHistoryRecordId && state.inferenceHistory.length === 0;
 });
 
 const resultPanelTitle = computed(() => (isPoseMode.value ? '姿态结果' : '检测结果'));
@@ -883,9 +1027,17 @@ watch(
 watch(
   () => props.tabActive,
   (active) => {
-    if (!active && state.cameraStreamActive) {
-      void stopCameraInference(false);
+    const inferenceBusy = state.inferenceLoading
+      || state.cameraStreamActive
+      || !!state.currentInferenceRecordId
+      || !!state.clientToken
+      || !!state.poseJobId;
+    if (!active && inferenceBusy) {
+      stopActiveInferenceKeepalive();
       return;
+    }
+    if (active) {
+      pageIsHiding = false;
     }
     if (active && state.activeSource === 'camera') {
       refreshCameras();
@@ -1076,6 +1228,50 @@ const resolvePoseModelParams = (): { modelId: number; modelFilePath?: string } =
   return { modelId: Number.isNaN(parsed) ? 0 : parsed };
 };
 
+const createClientToken = () => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+};
+
+const saveActiveInferenceSession = () => {
+  const source = state.activeSource === 'video' ? 'video' : 'image';
+  const payload: ActiveInferenceSession = {
+    source,
+    mode: isPoseMode.value ? 'pose' : 'detect',
+    clientToken: state.clientToken,
+    recordId: state.currentInferenceRecordId,
+    jobId: state.poseJobId,
+    startedAt: state.inferenceStartedAt || Date.now(),
+  };
+  sessionStorage.setItem(ACTIVE_INFERENCE_KEY, JSON.stringify(payload));
+};
+
+const clearActiveInferenceSession = () => {
+  sessionStorage.removeItem(ACTIVE_INFERENCE_KEY);
+  state.clientToken = null;
+};
+
+const startElapsedTimer = () => {
+  if (state.elapsedTimer) {
+    clearInterval(state.elapsedTimer);
+  }
+  const tick = () => {
+    if (!state.inferenceStartedAt) return;
+    state.elapsedSeconds = Math.max(0, Math.floor((Date.now() - state.inferenceStartedAt) / 1000));
+  };
+  tick();
+  state.elapsedTimer = window.setInterval(tick, 1000);
+};
+
+const stopElapsedTimer = () => {
+  if (state.elapsedTimer) {
+    clearInterval(state.elapsedTimer);
+    state.elapsedTimer = null;
+  }
+};
+
 const stopPosePolling = () => {
   if (state.posePollTimer) {
     clearInterval(state.posePollTimer);
@@ -1087,15 +1283,19 @@ const stopPosePolling = () => {
 const startPosePolling = (jobId: string) => {
   stopPosePolling();
   state.poseJobId = jobId;
-  state.pollingStartTime = Date.now();
+  state.pollingStartTime = state.inferenceStartedAt || Date.now();
+  state.progressStage = 'inferring';
+  saveActiveInferenceSession();
 
   state.posePollTimer = window.setInterval(async () => {
     if (state.pollingStartTime && Date.now() - state.pollingStartTime > POLLING_TIMEOUT) {
       stopPosePolling();
+      stopElapsedTimer();
+      clearActiveInferenceSession();
       state.inferenceLoading = false;
       state.detectionStatus = 'failed';
       state.statusText = '姿态分析超时';
-      createMessage.error('视频姿态分析超时');
+      createMessage.error('视频姿态分析超时，请稍后从历史记录查看是否已完成');
       return;
     }
 
@@ -1106,8 +1306,23 @@ const startPosePolling = (jobId: string) => {
         throw new Error(responseData.msg || '查询进度失败');
       }
       const progress = responseData.data || {};
+      state.processedFrames = Number(progress.processed || 0);
+      state.totalFrames = Number(progress.total || 0);
+      state.progressStage = progress.status === 'done' ? 'completed' : 'inferring';
+      if (progress.status === 'cancelled') {
+        stopPosePolling();
+        stopElapsedTimer();
+        clearActiveInferenceSession();
+        state.inferenceLoading = false;
+        state.detectionStatus = 'idle';
+        state.progressStage = 'stopped';
+        state.statusText = '姿态分析已停止';
+        return;
+      }
       if (progress.status === 'error') {
         stopPosePolling();
+        stopElapsedTimer();
+        clearActiveInferenceSession();
         state.inferenceLoading = false;
         state.detectionStatus = 'failed';
         state.statusText = '姿态分析失败';
@@ -1116,6 +1331,8 @@ const startPosePolling = (jobId: string) => {
       }
       if (progress.status === 'done') {
         stopPosePolling();
+        stopElapsedTimer();
+        clearActiveInferenceSession();
         const stats = progress.stats || {};
         state.detectionCount = stats.totalPersons || 0;
         if (stats.result_url) {
@@ -1131,6 +1348,17 @@ const startPosePolling = (jobId: string) => {
         createMessage.success('视频姿态分析完成');
       }
     } catch (error: any) {
+      const status = error?.response?.status;
+      if (status === 404) {
+        stopPosePolling();
+        stopElapsedTimer();
+        clearActiveInferenceSession();
+        state.inferenceLoading = false;
+        state.detectionStatus = 'failed';
+        state.statusText = '姿态任务已中断';
+        createMessage.warning('未找到进行中的姿态任务，服务重启后内存中的任务会中断');
+        return;
+      }
       console.error('姿态视频轮询失败:', error);
     }
   }, POLLING_INTERVAL);
@@ -1157,11 +1385,18 @@ const startPoseAnalysis = async () => {
     }
   }
 
+  pageIsHiding = false;
   state.inferenceLoading = true;
   state.detectionStatus = 'running';
   state.statusText = '姿态分析中...';
   state.detectionResult = null;
   state.detectionCount = 0;
+  state.progressStage = state.activeSource === 'video' ? 'uploading_input' : 'inferring';
+  state.processedFrames = 0;
+  state.totalFrames = 0;
+  state.inferenceStartedAt = Date.now();
+  state.elapsedSeconds = 0;
+  startElapsedTimer();
 
   const { modelId, modelFilePath } = resolvePoseModelParams();
 
@@ -1250,8 +1485,10 @@ const startPoseAnalysis = async () => {
   } finally {
     if (state.activeSource !== 'video' && state.activeSource !== 'camera') {
       state.inferenceLoading = false;
+      stopElapsedTimer();
     } else if (state.activeSource === 'camera' && !state.cameraStreamActive) {
       state.inferenceLoading = false;
+      stopElapsedTimer();
     }
   }
 };
@@ -1289,12 +1526,29 @@ const startDetection = async () => {
     }
   }
 
+  pageIsHiding = false;
   state.inferenceLoading = true;
   state.detectionStatus = 'running';
-  state.statusText = '推理中...';
+  state.statusText = state.activeSource === 'camera' ? '正在启动实时推理' : '正在上传文件';
+  state.completionAnnounced = false;
+  state.progressStage = state.activeSource === 'camera' ? 'starting' : 'uploading_input';
+  state.processedFrames = 0;
+  state.totalFrames = 0;
+  state.inferenceStartedAt = Date.now();
+  state.elapsedSeconds = 0;
+  state.currentInferenceRecordId = null;
+  state.clientToken = state.activeSource === 'camera' ? null : createClientToken();
+  startElapsedTimer();
+  if (state.clientToken) {
+    saveActiveInferenceSession();
+    startPollingInferenceResult(null);
+  }
 
   try {
     const formData = new FormData();
+    if (state.clientToken) {
+      formData.append('client_token', state.clientToken);
+    }
     
     // 设置推理类型（在线摄像头走后端 rtsp 推理）
     formData.append(
@@ -1357,6 +1611,7 @@ const startDetection = async () => {
         throw new Error(uploadMsg || '视频文件上传失败');
       }
       uploadedVideoInputSource = uploadUrl;
+      state.progressStage = 'preparing';
     }
 
     // 根据输入源类型添加文件或URL
@@ -1533,6 +1788,7 @@ const startDetection = async () => {
         state.averageConfidence = 0;
         state.detectionStatus = 'completed';
         state.statusText = '推理完成';
+        state.completionAnnounced = true;
         createMessage.success(errorMsg);
         console.log('大模型推理结果已设置:', llmResult.substring(0, 100) + '...');
         return;
@@ -1579,7 +1835,11 @@ const startDetection = async () => {
         // 视频推理是异步的，需要轮询获取结果
         if (responseData.data?.record_id) {
           state.currentInferenceRecordId = responseData.data.record_id;
-          startPollingInferenceResult(responseData.data.record_id);
+          state.progressStage = 'starting';
+          saveActiveInferenceSession();
+          if (state.pollingTimer === null) {
+            startPollingInferenceResult(responseData.data.record_id);
+          }
           createMessage.success('视频推理任务已提交，处理中...');
           // 视频推理是异步的，不在这里设置完成状态，由轮询函数处理
           // 也不在这里设置 inferenceLoading = false，保持加载状态直到轮询完成
@@ -1618,11 +1878,27 @@ const startDetection = async () => {
       // 图片推理在这里设置完成状态
       state.detectionStatus = 'completed';
       state.statusText = '推理完成';
-      createMessage.success('推理执行成功');
+      state.progressStage = 'completed';
+      if (!state.completionAnnounced) {
+        state.completionAnnounced = true;
+        createMessage.success('推理执行成功');
+      }
     } else {
       throw new Error(responseData.msg || '推理失败');
     }
   } catch (error: any) {
+    const requestAborted = error?.code === 'ERR_CANCELED'
+      || error?.name === 'CanceledError'
+      || String(error?.message || '').toLowerCase().includes('aborted');
+    if (error?.response?.status === 409) {
+      state.detectionStatus = 'idle';
+      state.inferenceLoading = false;
+      state.statusText = '推理已停止';
+      return;
+    }
+    if (requestAborted || pageIsHiding) {
+      return;
+    }
     console.error('推理失败:', error);
     state.detectionStatus = 'failed';
     state.statusText = '推理失败';
@@ -1654,11 +1930,17 @@ const startDetection = async () => {
     
     createMessage.error(errorMessage);
   } finally {
-    // 视频推理提交后会进入轮询阶段，此时不要在finally里提前关闭loading
-    if (state.currentInferenceRecordId === null && state.activeSource !== 'camera') {
+    const stillRunning = state.detectionStatus === 'running'
+      && state.activeSource !== 'camera'
+      && (state.activeSource === 'image' || state.activeSource === 'video')
+      && !!(state.currentInferenceRecordId || state.clientToken);
+    if (!stillRunning) {
       state.inferenceLoading = false;
-    } else if (state.activeSource === 'camera') {
-      state.inferenceLoading = false;
+      stopElapsedTimer();
+      if (state.detectionStatus !== 'running') {
+        stopPollingInferenceResult();
+        clearActiveInferenceSession();
+      }
     }
   }
 };
@@ -2141,24 +2423,70 @@ const stopCameraInference = async (showMsg = true) => {
 
 let pageIsHiding = false;
 
-const stopCameraInferenceKeepalive = () => {
-  if (!state.cameraStreamActive && !state.cameraInferenceRecordId) return;
+const inferenceApiBase = () => String(import.meta.env.VITE_GLOB_API_URL || '/dev-api').replace(/\/$/, '');
+
+const inferenceAuthHeaders = () => ({
+  'Content-Type': 'application/json',
+  'X-Authorization': `Bearer ${localStorage.getItem('jwt_token') || ''}`,
+});
+
+const stopActiveInferenceKeepalive = () => {
   pageIsHiding = true;
   stopCameraStatusPolling();
-  const apiBase = String(import.meta.env.VITE_GLOB_API_URL || '/dev-api').replace(/\/$/, '');
-  const stopPath = isPoseMode.value
-    ? '/model/pose/rtsp/stop'
-    : '/model/inference_task/inference/rtsp/stop';
-  void fetch(`${apiBase}${stopPath}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Authorization': `Bearer ${localStorage.getItem('jwt_token') || ''}`,
-    },
-    credentials: 'include',
-    keepalive: true,
-    body: JSON.stringify({ stop_all: true }),
-  }).catch((error) => console.warn('离开页面时停止实时推理失败:', error));
+  stopElapsedTimer();
+  const apiBase = inferenceApiBase();
+  const headers = inferenceAuthHeaders();
+  const cameraActive = state.cameraStreamActive || state.cameraInferenceRecordId;
+  const recordId = state.currentInferenceRecordId || state.cameraInferenceRecordId;
+  const clientToken = state.clientToken;
+  const poseJobId = state.poseJobId;
+
+  if (cameraActive) {
+    const stopPath = isPoseMode.value
+      ? '/model/pose/rtsp/stop'
+      : '/model/inference_task/inference/rtsp/stop';
+    void fetch(`${apiBase}${stopPath}`, {
+      method: 'POST',
+      headers,
+      credentials: 'include',
+      keepalive: true,
+      body: JSON.stringify({ stop_all: true }),
+    }).catch((error) => console.warn('离开页面时停止实时推理失败:', error));
+  }
+  if (recordId || clientToken) {
+    void fetch(`${apiBase}/model/inference_task/cancel`, {
+      method: 'POST',
+      headers,
+      credentials: 'include',
+      keepalive: true,
+      body: JSON.stringify({
+        record_id: recordId,
+        client_token: clientToken,
+      }),
+    }).catch((error) => console.warn('离开页面时停止推理失败:', error));
+  }
+  if (poseJobId) {
+    void fetch(`${apiBase}/model/pose/progress/${poseJobId}/cancel`, {
+      method: 'POST',
+      headers,
+      credentials: 'include',
+      keepalive: true,
+    }).catch((error) => console.warn('离开页面时停止姿态视频失败:', error));
+  }
+
+  stopPollingInferenceResult();
+  stopPosePolling();
+  clearActiveInferenceSession();
+  state.cameraStreamActive = false;
+  state.cameraResultUrl = null;
+  state.cameraInferenceRecordId = null;
+  state.cameraInferenceDeviceId = '';
+  state.inferenceLoading = false;
+  state.clientToken = null;
+  if (state.detectionStatus === 'running') {
+    state.detectionStatus = 'idle';
+    state.statusText = '推理已停止';
+  }
 };
 
 // 处理图片加载错误
@@ -2341,30 +2669,90 @@ const handleVideoClick = (event: Event) => {
   }
 };
 
-// 开始轮询推理结果
-const startPollingInferenceResult = (recordId: number) => {
-  // 清除之前的轮询
-  stopPollingInferenceResult();
-  
-  state.currentInferenceRecordId = recordId;
-  state.pollingStartTime = Date.now();
-  
-  // 立即查询一次
-  pollInferenceResult(recordId);
-  
-  // 设置定时轮询
-  state.pollingTimer = window.setInterval(() => {
-    // 检查超时
+const resolveRecordIdByToken = async (token: string): Promise<number | null> => {
+  const response = await getInferenceTasks({
+    pageNo: 1,
+    pageSize: 1,
+    client_token: token,
+  });
+  const list = response?.code === 0
+    ? response.data
+    : (Array.isArray(response?.data) ? response.data : (Array.isArray(response) ? response : []));
+  const record = Array.isArray(list) ? list[0] : null;
+  return record?.id ? Number(record.id) : null;
+};
+
+const applyCompletedInference = (taskData: any) => {
+  const type = taskData.inference_type || state.activeSource;
+  if (type === 'image' || type === 'video') {
+    state.activeSource = type;
+  }
+  const outputPath = taskData.output_path;
+  if (outputPath) {
+    state.detectionResult = type === 'image' ? getMediaUrl(outputPath) : outputPath;
+  }
+  const inputSource = taskData.input_source || '';
+  if (inputSource.startsWith('/') || inputSource.startsWith('http://') || inputSource.startsWith('https://')) {
+    state.historyInputSource = inputSource;
+    if (type === 'image') state.uploadedImage = getMediaUrl(inputSource);
+    if (type === 'video') state.uploadedVideoUrl = getMediaUrl(inputSource);
+  }
+  if (type === 'video' && state.detectionResult) {
+    nextTick(() => {
+      resultVideoRef.value?.play().catch((err) => {
+        console.error('结果视频自动播放失败:', err);
+      });
+    });
+  }
+};
+
+// 开始轮询推理结果。recordId 为空时，用 clientToken 找到后台任务后再查询。
+const startPollingInferenceResult = (recordId: number | null = null) => {
+  if (state.pollingTimer !== null) {
+    clearInterval(state.pollingTimer);
+    state.pollingTimer = null;
+  }
+
+  if (recordId) {
+    state.currentInferenceRecordId = recordId;
+  }
+  if (!state.pollingStartTime) {
+    state.pollingStartTime = Date.now();
+  }
+
+  const tick = async () => {
     if (state.pollingStartTime && Date.now() - state.pollingStartTime > POLLING_TIMEOUT) {
       stopPollingInferenceResult();
-      createMessage.warning('推理任务处理时间较长，已停止自动轮询，请到历史记录查看最新状态');
+      stopElapsedTimer();
       state.inferenceLoading = false;
-      state.statusText = '推理超时';
+      state.statusText = '页面已停止自动刷新';
+      createMessage.warning('等待较久，已停止自动刷新。后台会继续处理，可稍后从历史记录重新打开查看');
       return;
     }
-    
-    pollInferenceResult(recordId);
+    await pollActiveInference();
+  };
+
+  void tick();
+  state.pollingTimer = window.setInterval(() => {
+    void tick();
   }, POLLING_INTERVAL);
+};
+
+const pollActiveInference = async () => {
+  try {
+    let recordId = state.currentInferenceRecordId;
+    if (!recordId && state.clientToken) {
+      recordId = await resolveRecordIdByToken(state.clientToken);
+      if (recordId) {
+        state.currentInferenceRecordId = recordId;
+        saveActiveInferenceSession();
+      }
+    }
+    if (!recordId) return;
+    await pollInferenceResult(recordId);
+  } catch (error) {
+    console.error('查询推理进度失败:', error);
+  }
 };
 
 // 轮询查询推理结果
@@ -2405,46 +2793,67 @@ const pollInferenceResult = async (recordId: number) => {
     
     // 确保状态匹配（不区分大小写）
     const normalizedStatus = status?.toUpperCase();
+    state.processedFrames = Number(taskData.processed_frames || 0);
+    state.totalFrames = Number(taskData.total_frames || 0);
+    if (taskData.progress_stage) {
+      state.progressStage = taskData.progress_stage;
+    }
     
     if (normalizedStatus === 'COMPLETED') {
-      // 推理完成，立即停止轮询
+      const alreadyAnnounced = state.completionAnnounced;
       stopPollingInferenceResult();
+      stopElapsedTimer();
+      clearActiveInferenceSession();
       state.inferenceLoading = false;
       state.detectionStatus = 'completed';
+      state.progressStage = 'completed';
       state.statusText = '推理完成';
-      
-      // 获取结果路径并显示
-      const outputPath = taskData.output_path;
-      if (outputPath) {
-        state.detectionResult = outputPath;
-        createMessage.success('视频推理完成');
-        
-        // 自动播放结果视频
-        nextTick(() => {
-          if (resultVideoRef.value) {
-            resultVideoRef.value.play().catch(err => {
-              console.error('结果视频自动播放失败:', err);
-            });
-          }
-        });
-      } else {
-        // 状态是完成但没有输出路径
+      applyCompletedInference(taskData);
+      state.selectedHistoryRecordId = String(taskData.id || state.selectedHistoryRecordId || '');
+      if (!taskData.output_path) {
         console.warn('推理任务已完成但未找到输出路径');
-        createMessage.warning('推理任务已完成，但未找到输出路径');
+        if (!alreadyAnnounced) createMessage.warning('推理任务已完成，但未找到输出路径');
+      } else if (!alreadyAnnounced) {
+        state.completionAnnounced = true;
+        createMessage.success(taskData.inference_type === 'video' ? '视频推理完成' : '推理完成');
       }
+      void loadInferenceHistory();
     } else if (normalizedStatus === 'FAILED') {
-      // 推理失败
       stopPollingInferenceResult();
+      stopElapsedTimer();
+      clearActiveInferenceSession();
       state.inferenceLoading = false;
       state.detectionStatus = 'failed';
+      state.progressStage = 'failed';
       state.statusText = '推理失败';
       const errorMsg = taskData.error_message || '推理任务失败';
-      createMessage.error(errorMsg);
+      if (!state.completionAnnounced) {
+        state.completionAnnounced = true;
+        createMessage.error(errorMsg);
+      }
+    } else if (normalizedStatus === 'STOPPED' || normalizedStatus === 'CANCELLED') {
+      stopPollingInferenceResult();
+      stopElapsedTimer();
+      clearActiveInferenceSession();
+      state.inferenceLoading = false;
+      state.detectionStatus = 'idle';
+      state.progressStage = 'stopped';
+      state.statusText = '推理已停止';
     } else if (normalizedStatus === 'PROCESSING' || normalizedStatus === 'PENDING') {
-      // 仍在处理中，继续轮询
-      state.statusText = `推理处理中... (已处理 ${taskData.processed_frames || 0} 帧)`;
+      state.inferenceLoading = true;
+      state.detectionStatus = 'running';
+      state.statusText = inferenceStatusTitle.value;
     }
   } catch (error: any) {
+    if (error?.response?.status === 404) {
+      stopPollingInferenceResult();
+      stopElapsedTimer();
+      clearActiveInferenceSession();
+      state.inferenceLoading = false;
+      state.detectionStatus = 'idle';
+      state.statusText = '推理任务已删除';
+      return;
+    }
     console.error('查询推理结果失败:', error);
     // 查询失败不停止轮询，继续尝试
   }
@@ -2500,6 +2909,8 @@ const formatHistoryRecordLabel = (record: InferenceHistoryRecord): string => {
     'COMPLETED': '已完成',
     'PROCESSING': '处理中',
     'FAILED': '失败',
+    'STOPPED': '已停止',
+    'CANCELLED': '已停止',
     'STREAMING': '推流中',
     'RUNNING': '运行中',
   };
@@ -2510,7 +2921,12 @@ const formatHistoryRecordLabel = (record: InferenceHistoryRecord): string => {
   };
   const typeLabel = typeMap[record.inference_type || ''] || '';
   const status = statusMap[record.status] || record.status;
-  return `${dateStr}${typeLabel ? ` - ${typeLabel}` : ''} - ${status}`;
+  let progressText = '';
+  if (String(record.status || '').toUpperCase() === 'PROCESSING' && record.total_frames) {
+    const percent = Math.min(100, Math.round(((record.processed_frames || 0) / record.total_frames) * 100));
+    progressText = ` ${percent}%`;
+  }
+  return `${dateStr}${typeLabel ? ` - ${typeLabel}` : ''} - ${status}${progressText}`;
 };
 
 // 处理历史记录选择
@@ -2658,9 +3074,25 @@ const handleHistoryRecordChange = async () => {
     } else if (taskData.status === 'FAILED') {
       state.detectionStatus = 'failed';
       state.statusText = '推理失败';
+    } else if (taskData.status === 'STOPPED' || taskData.status === 'CANCELLED') {
+      state.detectionStatus = 'idle';
+      state.inferenceLoading = false;
+      state.statusText = '推理已停止';
     } else if (taskData.status === 'PROCESSING') {
       state.detectionStatus = 'running';
       state.statusText = '推理处理中';
+      if (inferenceType === 'image' || inferenceType === 'video') {
+        state.inferenceLoading = true;
+        state.currentInferenceRecordId = recordId;
+        state.clientToken = null;
+        state.processedFrames = taskData.processed_frames || 0;
+        state.totalFrames = taskData.total_frames || 0;
+        state.progressStage = taskData.progress_stage || 'inferring';
+        state.inferenceStartedAt = taskData.start_time ? new Date(taskData.start_time).getTime() : Date.now();
+        startElapsedTimer();
+        saveActiveInferenceSession();
+        startPollingInferenceResult(recordId);
+      }
     } else {
       state.detectionStatus = 'idle';
       state.statusText = '已加载历史记录';
@@ -2675,12 +3107,94 @@ const handleHistoryRecordChange = async () => {
   }
 };
 
+const clearInferencePreviewAfterDelete = (statusText: string) => {
+  const poseJobId = state.poseJobId;
+  stopPollingInferenceResult();
+  stopElapsedTimer();
+  stopPosePolling();
+  clearActiveInferenceSession();
+  state.inferenceLoading = false;
+  state.detectionStatus = 'idle';
+  state.detectionResult = null;
+  state.uploadedImage = null;
+  state.uploadedImageFile = null;
+  state.uploadedVideoFile = null;
+  cleanupVideoUrl();
+  state.historyInputSource = null;
+  state.selectedHistoryRecordId = '';
+  state.cameraStreamActive = false;
+  state.cameraResultUrl = null;
+  state.cameraInferenceRecordId = null;
+  state.cameraInferenceDeviceId = '';
+  state.clientToken = null;
+  state.currentInferenceRecordId = null;
+  state.poseJobId = null;
+  state.statusText = statusText;
+  if (poseJobId) {
+    void fetch(`${inferenceApiBase()}/model/pose/progress/${poseJobId}/cancel`, {
+      method: 'POST',
+      headers: inferenceAuthHeaders(),
+      credentials: 'include',
+      keepalive: true,
+    }).catch((error) => console.warn('删除记录时停止姿态视频失败:', error));
+  }
+};
+
+const deleteSelectedHistoryRecord = () => {
+  const recordId = parseInt(state.selectedHistoryRecordId, 10);
+  const deleteAll = !recordId;
+  if (deleteAll && state.inferenceHistory.length === 0) {
+    createMessage.warning('没有可删除的历史记录');
+    return;
+  }
+  const record = deleteAll ? null : state.inferenceHistory.find((item) => item.id === recordId);
+  const running = deleteAll
+    ? state.inferenceHistory.some((item) => ['PROCESSING', 'PENDING', 'STREAMING', 'RUNNING'].includes(String(item.status || '').toUpperCase()))
+    : !!record && ['PROCESSING', 'PENDING', 'STREAMING', 'RUNNING'].includes(String(record.status || '').toUpperCase());
+  createConfirm({
+    iconType: 'warning',
+    title: deleteAll ? '删除全部历史推理记录' : '删除历史推理记录',
+    content: deleteAll
+      ? '没有选择具体记录，将删除全部历史推理记录，并清理上传的图片、视频和推理结果。正在进行的推理和推流会一起停掉。'
+      : (running
+        ? '该任务还在进行。删除后会停掉这次推理，并删除上传的图片或视频以及结果文件，释放存储空间。'
+        : '删除后会同时去掉这条记录对应的上传图片或视频，以及推理结果文件。如果同一个文件还被其他记录使用，则会保留文件。'),
+    onOk: async () => {
+      state.historyDeleting = true;
+      try {
+        if (deleteAll) {
+          // 请求层成功时只返回 { deleted }，不再带 code。失败会直接抛出。
+          const response = await deleteAllInferenceTasks();
+          const deleted = response?.deleted ?? response?.data?.deleted;
+          clearInferencePreviewAfterDelete('历史记录已清空');
+          createMessage.success(
+            typeof deleted === 'number' && deleted > 0
+              ? `已删除 ${deleted} 条记录，关联文件已清理`
+              : '历史记录已清空',
+          );
+        } else {
+          await deleteInferenceTask(recordId);
+          if (state.currentInferenceRecordId === recordId || String(state.selectedHistoryRecordId) === String(recordId)) {
+            clearInferencePreviewAfterDelete('记录已删除');
+          }
+          createMessage.success('记录已删除，关联文件已清理');
+        }
+        await loadInferenceHistory();
+      } catch (error: any) {
+        createMessage.error(error?.message || '删除失败');
+      } finally {
+        state.historyDeleting = false;
+      }
+    },
+  });
+};
+
 // 初始化
 onMounted(() => {
-  window.addEventListener('pagehide', stopCameraInferenceKeepalive);
+  window.addEventListener('pagehide', stopActiveInferenceKeepalive);
   loadDetectionParams();
   loadModels();
-  loadInferenceHistory();
+  void loadInferenceHistory();
   
   // 如果是图片推理，加载大模型列表和部署服务列表
   if (state.activeSource === 'image') {
@@ -2702,12 +3216,14 @@ onMounted(() => {
 
 // 组件卸载时清理
 onUnmounted(() => {
-  window.removeEventListener('pagehide', stopCameraInferenceKeepalive);
-  stopPollingInferenceResult();
-  stopPosePolling();
-  stopCameraStatusPolling();
-  if (!pageIsHiding) {
-    void stopCameraInference(false);
+  window.removeEventListener('pagehide', stopActiveInferenceKeepalive);
+  const stillRunning = state.inferenceLoading
+    || state.cameraStreamActive
+    || !!state.currentInferenceRecordId
+    || !!state.clientToken
+    || !!state.poseJobId;
+  if (stillRunning) {
+    stopActiveInferenceKeepalive();
   }
   cleanupVideoUrl();
 });
@@ -3346,6 +3862,42 @@ body {
 
           &:hover {
             border-color: @border-hover;
+          }
+        }
+
+        &.history-row {
+          flex-direction: row;
+          align-items: center;
+          gap: 8px;
+
+          .select-field {
+            flex: 1;
+            min-width: 0;
+          }
+
+          .history-delete-btn {
+            flex-shrink: 0;
+            width: 42px;
+            height: 42px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid @border-color;
+            border-radius: 6px;
+            background: #fff;
+            color: @error-color;
+            cursor: pointer;
+            box-shadow: @shadow-sm;
+
+            &:hover:not(:disabled) {
+              background: #fff5f5;
+              border-color: @error-color;
+            }
+
+            &:disabled {
+              opacity: 0.4;
+              cursor: not-allowed;
+            }
           }
         }
       }
