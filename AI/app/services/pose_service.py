@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import uuid
+from datetime import datetime
 from typing import Any, Dict, Optional
 
 from flask import current_app
@@ -23,6 +24,10 @@ from app.utils.pose_rtsp_pipeline import PoseRtspStreamPipeline
 from db_models import InferenceTask, Model, db
 
 logger = logging.getLogger(__name__)
+
+
+class PoseCancelled(Exception):
+    """用户离开页面或主动停止，姿态视频不再转码上传。"""
 
 _pose_video_jobs: Dict[str, dict] = {}
 _pose_video_jobs_lock = threading.Lock()
@@ -110,25 +115,48 @@ class PoseService:
 
         def worker():
             with app.app_context():
-                def progress_cb(processed, total):
+                def ensure_not_cancelled():
                     with _pose_video_jobs_lock:
                         job = _pose_video_jobs.get(job_id)
-                        if job:
-                            job['processed'] = processed
-                            job['total'] = total
+                        if not job or job.get('status') == 'cancelled':
+                            raise PoseCancelled()
+
+                def progress_cb(processed, total):
+                    ensure_not_cancelled()
+                    with _pose_video_jobs_lock:
+                        job = _pose_video_jobs[job_id]
+                        job['processed'] = processed
+                        job['total'] = total
 
                 try:
                     stats = pose_video(model_path, src_path, out_path, conf=conf, progress_cb=progress_cb)
+                    # pose_video 内部包含 FFmpeg 转码；若转码期间取消，转码结束后
+                    # 在上传之前退出，避免产生新的结果对象。
+                    ensure_not_cancelled()
                     result_url = self._upload_video_result(out_path, out_name)
+                    try:
+                        ensure_not_cancelled()
+                    except PoseCancelled:
+                        if result_url.startswith('/api/v1/buckets/'):
+                            ModelService.delete_from_minio('inference-results', f'pose/{out_name}')
+                        raise
                     stats['output'] = out_name
                     stats['result_url'] = result_url
                     with _pose_video_jobs_lock:
+                        if _pose_video_jobs[job_id].get('status') == 'cancelled':
+                            raise PoseCancelled()
                         _pose_video_jobs[job_id].update(
                             status='done',
                             stats=stats,
                             processed=stats['frames'],
                             total=stats['frames'],
                         )
+                except PoseCancelled:
+                    logger.info('姿态视频任务已停止: %s', job_id)
+                    with _pose_video_jobs_lock:
+                        job = _pose_video_jobs.get(job_id)
+                        if job and job.get('status') != 'done':
+                            job['status'] = 'cancelled'
                 except Exception as exc:
                     logger.exception('姿态视频处理失败')
                     with _pose_video_jobs_lock:
@@ -139,9 +167,27 @@ class PoseService:
                             os.remove(src_path)
                         except OSError:
                             pass
+                    with _pose_video_jobs_lock:
+                        keep_output = (_pose_video_jobs.get(job_id) or {}).get('status') == 'done'
+                    if not keep_output:
+                        for path in (out_path, f'{out_path}.tmp.mp4'):
+                            if os.path.isfile(path):
+                                try:
+                                    os.remove(path)
+                                except OSError:
+                                    pass
 
         threading.Thread(target=worker, daemon=True).start()
         return job_id
+
+    def cancel_video_job(self, job_id: str) -> bool:
+        with _pose_video_jobs_lock:
+            job = _pose_video_jobs.get(job_id)
+            if not job:
+                return False
+            if job.get('status') not in ('done', 'error'):
+                job['status'] = 'cancelled'
+            return True
 
     def get_video_progress(self, job_id: str) -> Optional[dict]:
         with _pose_video_jobs_lock:
@@ -346,10 +392,18 @@ class PoseService:
                     session['reader'] = reader
                     session['push_process'] = ffmpeg_process
 
-            record = InferenceTask.query.get(record_id)
-            record.stream_output_url = output_url
-            record.status = 'RUNNING'
+            updated = InferenceTask.query.filter(
+                InferenceTask.id == record_id,
+                InferenceTask.status.in_(('PROCESSING', 'PENDING', 'STREAMING')),
+            ).update({
+                'stream_output_url': output_url,
+                'status': 'RUNNING',
+                'progress_stage': 'streaming',
+            }, synchronize_session=False)
             db.session.commit()
+            if updated == 0:
+                stop_event.set()
+                return
 
             pipeline = PoseRtspStreamPipeline(
                 reader=reader,
@@ -363,18 +417,29 @@ class PoseService:
             )
             pipeline.run()
 
-            record = InferenceTask.query.get(record_id)
-            if record:
-                record.status = 'COMPLETED' if not stop_event.is_set() else 'STOPPED'
-                db.session.commit()
+            final_status = 'STOPPED' if stop_event.is_set() else 'COMPLETED'
+            InferenceTask.query.filter(
+                InferenceTask.id == record_id,
+                InferenceTask.status.in_(('PROCESSING', 'PENDING', 'STREAMING', 'RUNNING')),
+            ).update({
+                'status': final_status,
+                'progress_stage': 'stopped' if final_status == 'STOPPED' else 'completed',
+                'end_time': datetime.utcnow(),
+            }, synchronize_session=False)
+            db.session.commit()
         except Exception as exc:
             logger.exception('RTSP 姿态推流失败')
             try:
-                record = InferenceTask.query.get(record_id)
-                if record:
-                    record.status = 'FAILED'
-                    record.error_message = str(exc)
-                    db.session.commit()
+                InferenceTask.query.filter(
+                    InferenceTask.id == record_id,
+                    InferenceTask.status.in_(('PROCESSING', 'PENDING', 'STREAMING', 'RUNNING')),
+                ).update({
+                    'status': 'FAILED',
+                    'progress_stage': 'failed',
+                    'error_message': str(exc),
+                    'end_time': datetime.utcnow(),
+                }, synchronize_session=False)
+                db.session.commit()
             except Exception:
                 pass
         finally:

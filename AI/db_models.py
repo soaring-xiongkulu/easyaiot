@@ -95,10 +95,13 @@ class InferenceTask(db.Model):
     inference_type = db.Column(db.String(20), nullable=False)  # image/video/rtsp
     input_source = db.Column(db.String(500))  # 原始文件路径或RTSP地址
     output_path = db.Column(db.String(500))  # 处理后文件在Minio的路径
-    processed_frames = db.Column(db.Integer)  # 视频/流处理帧数
+    processed_frames = db.Column(db.Integer)  # 视频/流已处理帧数
+    total_frames = db.Column(db.Integer)  # 视频总帧数；图片推理用作阶段进度分母
+    progress_stage = db.Column(db.String(32))  # preparing/loading_model/inferring/encoding/uploading 等
+    client_token = db.Column(db.String(64))  # 关联前端正在发起的请求，供轮询和离页停止使用
     start_time = db.Column(db.DateTime, default=datetime.utcnow)
     end_time = db.Column(db.DateTime)
-    status = db.Column(db.String(20), default='PROCESSING')  # PROCESSING/COMPLETED/FAILED
+    status = db.Column(db.String(20), default='PROCESSING')  # PROCESSING/COMPLETED/FAILED/STOPPED
     error_message = db.Column(db.Text)
     processing_time = db.Column(db.Float)  # 单位：秒
     stream_output_url = db.Column(db.String(500))
@@ -1201,6 +1204,33 @@ def ensure_model_family_columns(engine):
             db.session.rollback()
         except Exception:
             pass
+
+
+def ensure_inference_task_progress_columns(engine):
+    """老库的 inference_task 表补进度列。create_all 不会给已有表加列。"""
+    import logging
+    from sqlalchemy import inspect, text
+
+    log = logging.getLogger(__name__)
+    columns = {
+        'total_frames': 'INTEGER',
+        'progress_stage': 'VARCHAR(32)',
+        'client_token': 'VARCHAR(64)',
+    }
+    try:
+        inspector = inspect(engine)
+        if 'inference_task' not in inspector.get_table_names():
+            return
+        col_names = {c['name'] for c in inspector.get_columns('inference_task')}
+        missing = [(name, ddl) for name, ddl in columns.items() if name not in col_names]
+        if not missing:
+            return
+        with engine.begin() as conn:
+            for name, ddl in missing:
+                conn.execute(text(f'ALTER TABLE inference_task ADD COLUMN {name} {ddl}'))
+        log.info('已为 inference_task 表添加列: %s', ', '.join(name for name, _ in missing))
+    except Exception as e:
+        log.warning('ensure_inference_task_progress_columns: %s', e)
 
 
 def ensure_model_table_status_column(engine):

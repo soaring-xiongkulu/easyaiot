@@ -917,12 +917,12 @@ def delete_model(model_id):
         model = Model.query.get_or_404(model_id)
         model_name = model.name
 
-        # 自动删除相关的推理任务记录
+        # 自动删除相关的推理任务记录，并清理其上传文件和推理结果
         inference_tasks = InferenceTask.query.filter_by(model_id=model_id).all()
         inference_tasks_count = len(inference_tasks)
         if inference_tasks_count > 0:
-            for task in inference_tasks:
-                db.session.delete(task)
+            from app.blueprints.inference import delete_inference_tasks
+            delete_inference_tasks(inference_tasks)
             logger.info(f"已自动删除 {inference_tasks_count} 个关联的推理任务")
 
         # 删除本地数据集目录（如果存在）

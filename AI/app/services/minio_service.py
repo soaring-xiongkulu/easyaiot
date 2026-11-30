@@ -476,7 +476,19 @@ class ModelService:
 
     @staticmethod
     def delete_from_minio(bucket_name, object_name):
-        """从Minio删除文件或目录"""
+        """从 MinIO 删除文件或目录。mini 形态没有 MinIO 时删除本地对象。"""
+        from app.utils.service_urls import minio_storage_enabled
+
+        if not minio_storage_enabled():
+            from app.services.local_storage_service import delete_local_object, local_object_path
+            path = local_object_path(bucket_name, object_name)
+            if not os.path.isfile(path):
+                return True
+            deleted = delete_local_object(bucket_name, object_name)
+            if deleted:
+                current_app.logger.info(f"已删除本地推理文件: {bucket_name}/{object_name}")
+            return deleted
+
         try:
             minio_client = ModelService.get_minio_client()
 

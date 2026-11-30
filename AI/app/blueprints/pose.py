@@ -111,6 +111,13 @@ def video_progress(job_id):
     return _ok(job)
 
 
+@pose_bp.route('/progress/<job_id>/cancel', methods=['POST'])
+def cancel_video(job_id):
+    """停止视频姿态任务，离开页面时不再继续转码上传。"""
+    PoseService().cancel_video_job(job_id)
+    return _ok({'jobId': job_id}, msg='姿态视频已停止')
+
+
 @pose_bp.route('/output/<path:filename>', methods=['GET'])
 def download_output(filename):
     """下载姿态视频输出文件。"""

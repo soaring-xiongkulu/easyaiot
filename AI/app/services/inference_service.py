@@ -25,9 +25,15 @@ import torch
 from flask import current_app
 from ultralytics import YOLO
 
-from app.services.minio_service import ModelService
+from app.services.minio_service import ModelService, parse_minio_download_url
 from db_models import Model, InferenceTask, db
 from app.utils.onnx_inference import ONNXInference
+
+
+class InferenceCancelled(Exception):
+    """任务已停止或记录已删除，后台推理应退出且不再保留结果。"""
+
+
 from app.utils.yolo_chinese_font import ensure_ultralytics_chinese_plot_font
 from app.utils.model_class_utils import parse_class_names_json, resolve_class_ids_from_names
 from app.utils.algorithm_detection_draw import (
@@ -939,6 +945,58 @@ class InferenceService:
 
         return None
 
+    def _touch_record_progress(self, record, stage: str, processed=None, total=None) -> bool:
+        """把阶段进度提交到数据库，供其他请求轮询。记录已删除时返回 False。"""
+        if record is None or not getattr(record, 'id', None):
+            return False
+        try:
+            values = {'progress_stage': stage}
+            if processed is not None:
+                values['processed_frames'] = processed
+            if total is not None:
+                values['total_frames'] = total
+            updated = InferenceTask.query.filter(
+                InferenceTask.id == record.id,
+                InferenceTask.status.in_(('PROCESSING', 'PENDING')),
+            ).update(values, synchronize_session=False)
+            db.session.commit()
+            return updated > 0
+        except Exception as exc:
+            db.session.rollback()
+            logging.warning(f"更新推理进度失败: {exc}")
+            return True
+
+    def _write_video_progress(self, record_id: int, processed_frames: int, total_frames: int, stage: str) -> bool:
+        """子进程中回写视频进度。任务被删除时返回 False，调用方应停止推理。"""
+        try:
+            values = {
+                'processed_frames': processed_frames,
+                'progress_stage': stage,
+                'status': 'PROCESSING',
+            }
+            if total_frames:
+                values['total_frames'] = total_frames
+            updated = InferenceTask.query.filter(
+                InferenceTask.id == record_id,
+                InferenceTask.status.in_(('PROCESSING', 'PENDING')),
+            ).update(values, synchronize_session=False)
+            db.session.commit()
+            return updated > 0
+        except Exception as exc:
+            db.session.rollback()
+            logging.warning(f"更新视频推理进度失败: {exc}")
+            return True
+
+    @staticmethod
+    def _delete_result_urls(*urls) -> None:
+        """取消竞态中清理已经上传、但不会再写入任务记录的结果对象。"""
+        for url in set(filter(None, urls)):
+            bucket_name, object_key = parse_minio_download_url(url)
+            if not bucket_name or not object_key:
+                continue
+            if not ModelService.delete_from_minio(bucket_name, object_key):
+                logging.warning("清理已取消任务的结果失败: %s/%s", bucket_name, object_key)
+
     def inference_image(self, image_file, parameters: Dict[str, Any] = None, record_id: int = None) -> Dict[str, Any]:
         """优化图片推理，支持批量处理和结果导出
         支持文件对象（Flask FileStorage）或文件路径字符串
@@ -983,6 +1041,8 @@ class InferenceService:
 
         try:
             start_time = time.time()
+            if not self._touch_record_progress(record, 'loading_model', processed=1, total=4):
+                raise InferenceCancelled()
             model = self.get_model()
             
             # 判断是否为ONNX模型（通过检查model是否为ONNXInference实例）
@@ -1005,6 +1065,8 @@ class InferenceService:
             conf_thres = parameters.get('conf_thres', 0.5)
             iou_thres = parameters.get('iou_thres', 0.45)
             class_ids = self._resolve_class_ids(model, parameters)
+            if not self._touch_record_progress(record, 'inferring', processed=2, total=4):
+                raise InferenceCancelled()
             
             if is_onnx:
                 frame_bgr = cv2.imread(temp_path)
@@ -1042,24 +1104,50 @@ class InferenceService:
 
             # 获取原始图片URL（从record的input_source获取）
             original_image_url = record.input_source if record.input_source else None
+            if not self._touch_record_progress(record, 'saving', processed=3, total=4):
+                raise InferenceCancelled()
             
             # 处理结果，传递原始图片URL
             result_data = self._process_image_results(results, record.id, original_image_url, is_onnx=is_onnx)
 
-            # 更新任务记录：保存结果图片URL
-            record.output_path = result_data.get('result_url')
-            record.status = 'COMPLETED'
-            record.processing_time = time.time() - start_time
-            # 注意：InferenceTask模型可能没有parameters字段，需要检查
-            # record.parameters = parameters
+            # 条件更新确保取消与完成同时发生时，STOPPED 不会被写回 COMPLETED。
+            processing_time = time.time() - start_time
+            updated = InferenceTask.query.filter(
+                InferenceTask.id == record.id,
+                InferenceTask.status.in_(('PROCESSING', 'PENDING')),
+            ).update({
+                'output_path': result_data.get('result_url'),
+                'status': 'COMPLETED',
+                'progress_stage': 'completed',
+                'processed_frames': 4,
+                'total_frames': 4,
+                'end_time': datetime.utcnow(),
+                'processing_time': processing_time,
+            }, synchronize_session=False)
             db.session.commit()
+            if updated == 0:
+                self._delete_result_urls(result_data.get('result_url'), result_data.get('json_url'))
+                raise InferenceCancelled()
 
             return result_data
 
+        except InferenceCancelled:
+            logging.info("图片推理任务已停止或删除")
+            raise
         except Exception as e:
-            record.status = 'FAILED'
-            record.error_message = str(e)
-            db.session.commit()
+            if 'result_data' in locals():
+                self._delete_result_urls(result_data.get('result_url'), result_data.get('json_url'))
+            if record is not None and getattr(record, 'id', None):
+                InferenceTask.query.filter(
+                    InferenceTask.id == record.id,
+                    InferenceTask.status.in_(('PROCESSING', 'PENDING')),
+                ).update({
+                    'status': 'FAILED',
+                    'progress_stage': 'failed',
+                    'error_message': str(e),
+                    'end_time': datetime.utcnow(),
+                }, synchronize_session=False)
+                db.session.commit()
             logging.error(f"图片推理失败: {str(e)}")
             raise
         finally:
@@ -1323,6 +1411,9 @@ class InferenceService:
                 # 如果无法获取启动方法，继续执行（可能已经在子进程中）
                 pass
 
+            if not self._touch_record_progress(record, 'starting'):
+                raise InferenceCancelled()
+
             # 启动异步处理进程
             process = multiprocessing.Process(
                 target=self._process_video_task,
@@ -1336,10 +1427,21 @@ class InferenceService:
                 'message': '视频处理已启动'
             }
 
+        except InferenceCancelled:
+            logging.info("视频推理任务已停止或删除")
+            raise
         except Exception as e:
-            record.status = 'FAILED'
-            record.error_message = str(e)
-            db.session.commit()
+            if record is not None and getattr(record, 'id', None):
+                InferenceTask.query.filter(
+                    InferenceTask.id == record.id,
+                    InferenceTask.status.in_(('PROCESSING', 'PENDING')),
+                ).update({
+                    'status': 'FAILED',
+                    'progress_stage': 'failed',
+                    'error_message': str(e),
+                    'end_time': datetime.utcnow(),
+                }, synchronize_session=False)
+                db.session.commit()
             logging.error(f"视频推理启动失败: {str(e)}")
             raise
 
@@ -1354,6 +1456,8 @@ class InferenceService:
         try:
             # 整个视频处理过程都在应用上下文中执行
             with app.app_context():
+                if not self._write_video_progress(record_id, 0, 0, 'loading_model'):
+                    raise InferenceCancelled()
                 # 在应用上下文中加载模型
                 model = self.get_model()
                 
@@ -1420,6 +1524,13 @@ class InferenceService:
                     cap.release()
                     raise ValueError(f"无效的视频尺寸: {frame_size}。视频文件可能损坏。")
 
+                total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+                if total_frames < 0:
+                    total_frames = 0
+                if not self._write_video_progress(record_id, 0, total_frames, 'inferring'):
+                    cap.release()
+                    raise InferenceCancelled()
+
                 # 视频编码器 - 使用临时文件，后续用FFmpeg转换为H.264
                 # 先使用mp4v编码生成临时视频
                 temp_output_path = os.path.join(temp_dir, 'temp_processed.mp4')
@@ -1433,6 +1544,7 @@ class InferenceService:
                 frame_skip = parameters.get('frame_skip', 3) if parameters else 3
                 frame_count = 0
                 processed_frames = 0
+                last_progress_at = time.time()
 
                 while cap.isOpened():
                     ret, frame = cap.read()
@@ -1467,10 +1579,20 @@ class InferenceService:
                         out.write(frame)
 
                     frame_count += 1
+                    now = time.time()
+                    if frame_count == 1 or now - last_progress_at >= 1.0:
+                        last_progress_at = now
+                        if not self._write_video_progress(record_id, frame_count, total_frames, 'inferring'):
+                            cap.release()
+                            out.release()
+                            raise InferenceCancelled()
 
                 # 释放资源
                 cap.release()
                 out.release()
+
+                if not self._write_video_progress(record_id, frame_count, total_frames or frame_count, 'encoding'):
+                    raise InferenceCancelled()
 
                 # 使用FFmpeg将视频转换为H.264编码，确保浏览器兼容性
                 # H.264编码的MP4文件可以在所有现代浏览器中播放
@@ -1531,6 +1653,9 @@ class InferenceService:
                 if os.path.exists(temp_output_path):
                     os.unlink(temp_output_path)
 
+                if not self._write_video_progress(record_id, frame_count, total_frames or frame_count, 'uploading'):
+                    raise InferenceCancelled()
+
                 # 上传结果到MinIO（使用推理结果专用bucket）
                 date_str = datetime.now().strftime('%Y%m%d')
                 object_key = f"videos/{date_str}/processed_{record_id}_{int(time.time())}.mp4"
@@ -1548,28 +1673,43 @@ class InferenceService:
                         f"视频结果上传到MinIO失败: {object_key}: {upload_error or '未知错误'}"
                     )
 
-                # 更新数据库（在应用上下文中）
-                record = InferenceTask.query.get(record_id)
-                if record:
-                    record.output_path = result_url
-                    record.processed_frames = processed_frames
-                    record.status = 'COMPLETED'
-                    record.end_time = datetime.utcnow()
-                    record.processing_time = time.time() - start_time
-                    db.session.commit()
-                else:
-                    logging.error(f"推理任务记录不存在: {record_id}")
+                # 条件更新确保取消与完成同时发生时，STOPPED 不会被写回 COMPLETED。
+                updated = InferenceTask.query.filter(
+                    InferenceTask.id == record_id,
+                    InferenceTask.status.in_(('PROCESSING', 'PENDING')),
+                ).update({
+                    'output_path': result_url,
+                    'processed_frames': frame_count,
+                    'total_frames': total_frames or frame_count,
+                    'progress_stage': 'completed',
+                    'status': 'COMPLETED',
+                    'end_time': datetime.utcnow(),
+                    'processing_time': time.time() - start_time,
+                }, synchronize_session=False)
+                db.session.commit()
+                if updated == 0:
+                    self._delete_result_urls(result_url)
+                    logging.info(f"视频推理任务 {record_id} 已停止或删除，已丢弃本次结果")
 
+        except InferenceCancelled:
+            logging.info(f"视频推理任务 {record_id} 已停止或删除")
         except Exception as e:
             logging.error(f"视频处理失败: {str(e)}")
+            if 'result_url' in locals():
+                self._delete_result_urls(result_url)
             # 在应用上下文中更新错误状态
             try:
                 with app.app_context():
-                    record = InferenceTask.query.get(record_id)
-                    if record:
-                        record.status = 'FAILED'
-                        record.error_message = str(e)
-                        db.session.commit()
+                    InferenceTask.query.filter(
+                        InferenceTask.id == record_id,
+                        InferenceTask.status.in_(('PROCESSING', 'PENDING')),
+                    ).update({
+                        'status': 'FAILED',
+                        'progress_stage': 'failed',
+                        'error_message': str(e),
+                        'end_time': datetime.utcnow(),
+                    }, synchronize_session=False)
+                    db.session.commit()
             except Exception as db_error:
                 logging.error(f"更新数据库失败: {str(db_error)}")
         finally:
@@ -1781,10 +1921,18 @@ class InferenceService:
                     session['push_process'] = ffmpeg_process
 
             # 更新状态
-            record = InferenceTask.query.get(record_id)
-            record.stream_output_url = output_url
-            record.status = 'RUNNING'
+            updated = InferenceTask.query.filter(
+                InferenceTask.id == record_id,
+                InferenceTask.status.in_(('PROCESSING', 'PENDING', 'STREAMING')),
+            ).update({
+                'stream_output_url': output_url,
+                'status': 'RUNNING',
+                'progress_stage': 'streaming',
+            }, synchronize_session=False)
             db.session.commit()
+            if updated == 0:
+                stop_event.set()
+                return
 
             # 推流与推理分离：主循环只读帧叠 overlay，检测与固定帧率推流在独立线程
             pipeline = RtspStreamPipeline(
@@ -1801,19 +1949,30 @@ class InferenceService:
             pipeline.run()
 
             # 流结束
-            record = InferenceTask.query.get(record_id)
-            if record:
-                record.status = 'COMPLETED' if not stop_event.is_set() else 'STOPPED'
-                db.session.commit()
+            final_status = 'STOPPED' if stop_event.is_set() else 'COMPLETED'
+            InferenceTask.query.filter(
+                InferenceTask.id == record_id,
+                InferenceTask.status.in_(('PROCESSING', 'PENDING', 'STREAMING', 'RUNNING')),
+            ).update({
+                'status': final_status,
+                'progress_stage': 'stopped' if final_status == 'STOPPED' else 'completed',
+                'end_time': datetime.utcnow(),
+            }, synchronize_session=False)
+            db.session.commit()
 
         except Exception as e:
             logging.error(f"RTSP处理失败: {str(e)}")
             try:
-                record = InferenceTask.query.get(record_id)
-                if record:
-                    record.status = 'FAILED'
-                    record.error_message = str(e)
-                    db.session.commit()
+                InferenceTask.query.filter(
+                    InferenceTask.id == record_id,
+                    InferenceTask.status.in_(('PROCESSING', 'PENDING', 'STREAMING', 'RUNNING')),
+                ).update({
+                    'status': 'FAILED',
+                    'progress_stage': 'failed',
+                    'error_message': str(e),
+                    'end_time': datetime.utcnow(),
+                }, synchronize_session=False)
+                db.session.commit()
             except Exception as db_error:
                 logging.error(f"更新RTSP任务失败状态失败: {str(db_error)}")
         finally:
