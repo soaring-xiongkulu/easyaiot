@@ -322,7 +322,7 @@ import {
   type DeviceKind,
 } from './utils/deviceCreateOptions';
 import {
-  isEdgeCameraTabVisible,
+  isCameraTabVisible,
   isEdgeNodeEnabled,
   isEdgeStandaloneDeployProfile,
   isFacePlateLibraryEnabled,
@@ -337,7 +337,7 @@ defineOptions({name: 'CAMERA'})
 const gb28181Enabled = isGb28181Enabled();
 const edgeNodeEnabled = isEdgeNodeEnabled();
 const facePlateLibraryEnabled = isFacePlateLibraryEnabled();
-const showCameraTab = (tabKey: string) => isEdgeCameraTabVisible(tabKey);
+const showCameraTab = (tabKey: string) => isCameraTabVisible(tabKey);
 /** edge 单机合装不部署大疆司空，设备列表隐藏对应接入入口 */
 const showDjiDeviceCreate = !isEdgeStandaloneDeployProfile();
 /** mini / edge 不部署 go2rtc，设备列表隐藏 RTC 接入入口 */
@@ -521,8 +521,8 @@ function normalizeCameraRouteTab(tab: string): string {
   ) {
     return CAMERA_TAB_KEYS.CAMERA_MAP;
   }
-  if (CAMERA_TAB_ID_SET.has(tab)) return tab;
-  if (LEGACY_CAMERA_TAB_MAP[tab]) return LEGACY_CAMERA_TAB_MAP[tab];
+  const normalizedTab = CAMERA_TAB_ID_SET.has(tab) ? tab : LEGACY_CAMERA_TAB_MAP[tab];
+  if (normalizedTab && showCameraTab(normalizedTab)) return normalizedTab;
   return CAMERA_TAB_KEYS.CAMERA_MAP;
 }
 

@@ -48,6 +48,23 @@ class NginxMediaRoutingTest(unittest.TestCase):
         self.assertNotIn('location = /admin-api/infra/platform-branding/image {', config)
         self.assertNotIn('location = /dev-api/infra/platform-branding/image {', config)
 
+    def test_mini_node_api_returns_profile_explanation_instead_of_system_404(self):
+        config = (ROOT / 'conf' / 'nginx.mini.conf').read_text(encoding='utf-8')
+        message = '当前 mini 形态未部署节点服务，NFS 集群管理仅支持 standard/full 形态'
+
+        for api_prefix in ('admin-api', 'dev-api'):
+            declaration = f'location ^~ /{api_prefix}/node/ {{'
+            start = config.index(declaration)
+            end = config.index('\n        }', start)
+            block = config[start:end]
+
+            with self.subTest(api_prefix=api_prefix):
+                self.assertLess(start, config.index(f'location ^~ /{api_prefix}/ {{'))
+                self.assertIn('return 200', block)
+                self.assertIn('"code":503', block)
+                self.assertIn(message, block)
+                self.assertNotIn('proxy_pass', block)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -572,6 +572,8 @@ TensorRT engine 必须在实际目标盒子上按 GPU 架构与 TensorRT 版本�
 | **standard** 标准版 | <strong>AI 一体摄像头</strong>（智能摄像终端、带算力 AI 监控摄像头、多目 AI 分析一体机） | ≥ 16 GB | <strong>每路摄像头即智能节点</strong>：多路摄像头上墙即可楼面/园区级覆盖，设备、规则、算力统一编排，多场景并行运营；<strong>POST 定制研判</strong>让告警贴现场口径 | 约 10 GB，运行平稳有余量 |
 | **full** 完整版（默认） | <strong>AIoT 智能全栈一体机</strong>（企业级全栈智控一体机、行业物联网全栈主机、云边端一体智能平台一体机） | ≥ 20 GB | <strong>一箱配齐 IoT + 视频 + AI</strong>：设备纳管、海量接入、智能分析、指挥研判一体化，全量能力长期稳跑；含 <strong>POST 定制研判</strong>与对外业务流转 | 约 14 GB，全能力开启仍留足余量 |
 
+> **NFS 能力边界**：mini 不部署 `iot-node`，因此 WEB 不提供 NFS 多集群纳管、集群拓扑、SSH 节点部署和远程文件目录能力；这些能力请使用 standard / full。mini 仍可通过 `EASYAIOT_MEDIA_ROOT` 使用本机目录或已挂载的 NFS 保存录像、告警图片等媒体文件，两者不是同一项能力。
+
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0 8px 0;">
 <strong>edge 部署入口：</strong>通用主机、RK3588、BM1688、NVIDIA 的单体与集群完整命令统一见上方“edge：单体 / 集群”部署矩阵；本节只说明四档硬件定位与容量边界。
 </p>

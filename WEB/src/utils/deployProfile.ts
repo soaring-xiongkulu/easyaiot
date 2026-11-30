@@ -33,18 +33,21 @@ export function isEdgeStandaloneDeployProfile(): boolean {
   return String(import.meta.env.VITE_GLOB_EDGE_STANDALONE ?? 'false').trim().toLowerCase() === 'true';
 }
 
-/** edge 单机合装不部署 NFS 集群，仅隐藏 NFS 相关 Tab */
-const EDGE_HIDDEN_CAMERA_TAB_KEYS = new Set([
+/** NFS 集群管理依赖 iot-node；mini / edge 单机均不部署该服务。 */
+const NODE_SERVICE_CAMERA_TAB_KEYS = new Set([
   '20', // NFS 集群管理
   '24', // NFS 集群拓扑
   '22', // NFS 节点部署
   '23', // NFS 文件目录
 ]);
 
-export function isEdgeCameraTabVisible(tabKey: string): boolean {
-  if (!isEdgeStandaloneDeployProfile())
-    return true;
-  return !EDGE_HIDDEN_CAMERA_TAB_KEYS.has(String(tabKey));
+/** 当前形态是否具备节点纳管、NFS 集群管理等 iot-node 能力。 */
+export function isNodeServiceEnabled(): boolean {
+  return !isMiniDeployProfile() && !isEdgeStandaloneDeployProfile();
+}
+
+export function isCameraTabVisible(tabKey: string): boolean {
+  return isNodeServiceEnabled() || !NODE_SERVICE_CAMERA_TAB_KEYS.has(String(tabKey));
 }
 
 /** 大屏「管理后台」默认落地页（edge/mini 均进入流媒体 — 地图分布 Tab） */
