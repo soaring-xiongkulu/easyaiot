@@ -188,14 +188,18 @@ APP_NAME="${IDEA_APP_NAME:-EasyAIoT}"
 WELCOME_TEXT="${IDEA_WELCOME_TEXT:-EasyAIoT 云边端一体化智能算法应用平台}"
 
 # Copilot 等扩展在 VS Marketplace（非默认 Open VSX）
-export EXTENSIONS_GALLERY="${EXTENSIONS_GALLERY:-{\"serviceUrl\":\"https://marketplace.visualstudio.com/_apis/public/gallery\",\"itemUrl\":\"https://marketplace.visualstudio.com/items\",\"cacheUrl\":\"https://vscode.blob.core.windows.net/gallery/index\"}}"
+# 勿在 ${VAR:-{json}} 里内联 JSON：bash 会把 JSON 的 } 当成参数展开结束符，
+# 再多拼一个 }，使 code-server 解析 EXTENSIONS_GALLERY 时返回 HTTP 500。
+if [[ -z "${EXTENSIONS_GALLERY:-}" ]]; then
+  export EXTENSIONS_GALLERY='{"serviceUrl":"https://marketplace.visualstudio.com/_apis/public/gallery","itemUrl":"https://marketplace.visualstudio.com/items","cacheUrl":"https://vscode.blob.core.windows.net/gallery/index"}'
+fi
 
 echo "[idea] starting ${APP_NAME} on :8080, folder=${REPO_DIR}"
 echo "[idea] tip: open IDEA-README-FIRST.md / IDEA-CONTRIB.md , or run bash scripts/idea/setup-fork.sh"
+# --app-name 会改写运行时 product；非默认值可能导致服务端模块解析失败（Y8 is not a constructor）。
 exec code-server \
   --bind-addr 0.0.0.0:8080 \
   --auth password \
   --disable-telemetry \
-  --app-name "${APP_NAME}" \
   --welcome-text "${WELCOME_TEXT}" \
   "${REPO_DIR}"

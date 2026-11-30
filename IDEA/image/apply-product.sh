@@ -14,8 +14,9 @@ WORKBENCH_HTML="${WORKBENCH_HTML:-/usr/lib/code-server/lib/vscode/out/vs/code/br
 if [[ -f "${PRODUCT_JSON}" ]]; then
   if command -v jq >/dev/null 2>&1; then
     tmp="$(mktemp)"
+    # 勿改 applicationName：code-server 用它解析服务端模块，改名会导致工作区 HTTP 500。
     jq --arg s "${APP_NAME}" --arg l "${APP_LONG}" \
-      '.nameShort=$s | .nameLong=$l | .applicationName=($s|ascii_downcase|gsub(" "; "-")) | .win32NameLong=$l | .darwinNameLong=$l' \
+      '.nameShort=$s | .nameLong=$l | .win32NameLong=$l | .darwinNameLong=$l' \
       "${PRODUCT_JSON}" > "${tmp}"
     mv "${tmp}" "${PRODUCT_JSON}"
   else

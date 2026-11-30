@@ -2,7 +2,9 @@
 set -euo pipefail
 
 # Copilot 不在 Open VSX；若本环境已配置 VS Marketplace，可尝试补装
-export EXTENSIONS_GALLERY="${EXTENSIONS_GALLERY:-{\"serviceUrl\":\"https://marketplace.visualstudio.com/_apis/public/gallery\",\"itemUrl\":\"https://marketplace.visualstudio.com/items\",\"cacheUrl\":\"https://vscode.blob.core.windows.net/gallery/index\"}}"
+if [[ -z "${EXTENSIONS_GALLERY:-}" ]]; then
+  export EXTENSIONS_GALLERY='{"serviceUrl":"https://marketplace.visualstudio.com/_apis/public/gallery","itemUrl":"https://marketplace.visualstudio.com/items","cacheUrl":"https://vscode.blob.core.windows.net/gallery/index"}'
+fi
 
 EXTS_DIR="${HOME}/.local/share/code-server/extensions"
 need_install=0

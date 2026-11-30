@@ -63,6 +63,25 @@ WEB 管控台 `/idea` 仅跳转到上述门户。
 
 工作区内打开 `IDEA-README-FIRST.md`：绑定自己的 fork → 开分支 → push → 向官方提 PR。
 
+## 「启动编辑器」返回 500
+
+若工作区根路径返回 `Unexpected non-whitespace character after JSON at position 193`，说明旧镜像中的入口脚本损坏了 `EXTENSIONS_GALLERY`；若返回 `Y8 is not a constructor`，通常是旧镜像改写了 code-server 的 `applicationName` 或传入了非默认 `--app-name`。
+
+源码更新后需要重建工作区镜像，已有容器不会自动替换镜像内的入口脚本：
+
+```bash
+bash IDEA/install.sh build-workspace
+```
+
+随后在门户停止并删除旧工作区，再重新创建。恢复后访问工作区端口应返回 `302` 跳转到登录页或直接返回 `200`，不应再返回 `500`。可进一步验证容器内 `EXTENSIONS_GALLERY` 是合法 JSON：
+
+```bash
+docker exec <workspace-container> bash -lc \
+  'v=$(tr "\0" "\n" < /proc/1/environ | grep ^EXTENSIONS_GALLERY= | cut -d= -f2-); echo "len=${#v}"; node -e "JSON.parse(process.argv[1])" "$v"'
+```
+
+默认配置的预期长度为 `193`。临时恢复已有容器时，可把修复后的 `IDEA/image/entrypoint.sh` 复制到容器的 `/usr/local/bin/idea-entrypoint.sh` 后重启；长期仍应重建镜像。
+
 ## 安全注意
 
 - 门户挂载 `docker.sock`，请限制网络访问并配置 `IDEA_TOKEN`
