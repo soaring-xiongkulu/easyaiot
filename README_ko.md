@@ -259,14 +259,14 @@ EasyAIoT는 AI와 IoT의 심층적 융합에 초점을 맞춘 클라우드-엣�
 
 **RK3588 시스템 아키텍처**
 
-![RK3588 시스템 아키텍처 다이어그램](.images/rk3588/rk3588-architecture.jpg)
+![RK3588 시스템 아키텍처 다이어그램](.image/rk3588/rk3588-architecture.jpg)
 
 위 하드웨어 경로는 아래 RK3588 박스에서 실행됩니다. 사진은 전면 패널과 무선 확장, 본체, 입출력 패널 순서입니다.
 
 <div align="center">
-  <img src=".images/rk3588/rk3588-front-wireless.jpg" width="32%" alt="RK3588 전면 패널 및 무선 확장">
-  <img src=".images/rk3588/rk3588-box.jpg" width="32%" alt="RK3588 엣지 AI 박스">
-  <img src=".images/rk3588/rk3588-io-panel.jpg" width="32%" alt="RK3588 입출력 패널">
+  <img src=".image/rk3588/rk3588-front-wireless.jpg" width="32%" alt="RK3588 전면 패널 및 무선 확장">
+  <img src=".image/rk3588/rk3588-box.jpg" width="32%" alt="RK3588 엣지 AI 박스">
+  <img src=".image/rk3588/rk3588-io-panel.jpg" width="32%" alt="RK3588 입출력 패널">
 </div>
 
 RK3588 모듈은 장비가 로컬에서 실시간 추론을 수행하고 장기간 안정적으로 동작할 수 있는지를 결정합니다. 이어지는 PANEL은 장비를 현장에서 설치, 인수, 운영할 수 있는지를 결정합니다. 두 모듈이 함께 엣지 AI를 실제로 납품 가능한 솔루션으로 만듭니다.
@@ -287,7 +287,7 @@ RK3588 모듈은 장비가 로컬에서 실시간 추론을 수행하고 장기�
 
 **BM1688 시스템 아키텍처**
 
-![BM1688 듀얼 TPU 엣지 AI 모듈 아키텍처](.images/bm1688/bm1688-architecture.png)
+![BM1688 듀얼 TPU 엣지 AI 모듈 아키텍처](.image/bm1688/bm1688-architecture.png)
 
 카메라마다 감독 작업 하나를 두며 `model_path_1`, `model_path_2`로 한 스트림에 여러 BModel을 연결할 수 있습니다. BM1688 단독·클러스터 명령은 위 배포 매트릭스에 모았습니다.
 
@@ -302,7 +302,7 @@ RK3588 모듈은 장비가 로컬에서 실시간 추론을 수행하고 장기�
 
 **NVIDIA GPU 시스템 아키텍처**
 
-![NVIDIA GPU 엣지 AI 모듈 아키텍처](.images/nvidia/nvidia-architecture.png)
+![NVIDIA GPU 엣지 AI 모듈 아키텍처](.image/nvidia/nvidia-architecture.png)
 
 TensorRT engine은 대상 GPU와 TensorRT 버전에 맞춰 실제 박스에서 빌드해야 합니다. 카메라마다 감독 작업 하나를 두고 `model_path_1`, `model_path_2`로 한 스트림에 여러 engine을 연결할 수 있습니다. NVIDIA 단독·클러스터 명령은 위 배포 매트릭스에 모았습니다.
 

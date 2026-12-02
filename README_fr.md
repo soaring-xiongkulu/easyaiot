@@ -259,14 +259,14 @@ EasyAIoT est une plateforme intelligente d'Internet des Objets (IoT) à intégra
 
 **Architecture système RK3588**
 
-![Schéma d'architecture RK3588](.images/rk3588/rk3588-architecture.jpg)
+![Schéma d'architecture RK3588](.image/rk3588/rk3588-architecture.jpg)
 
 Ce chemin matériel est implémenté par le boîtier RK3588 présenté ci-dessous : face avant avec extension sans fil, boîtier et connectique.
 
 <div align="center">
-  <img src=".images/rk3588/rk3588-front-wireless.jpg" width="32%" alt="Face avant et extension sans fil RK3588">
-  <img src=".images/rk3588/rk3588-box.jpg" width="32%" alt="Boîtier edge RK3588">
-  <img src=".images/rk3588/rk3588-io-panel.jpg" width="32%" alt="Connectique RK3588">
+  <img src=".image/rk3588/rk3588-front-wireless.jpg" width="32%" alt="Face avant et extension sans fil RK3588">
+  <img src=".image/rk3588/rk3588-box.jpg" width="32%" alt="Boîtier edge RK3588">
+  <img src=".image/rk3588/rk3588-io-panel.jpg" width="32%" alt="Connectique RK3588">
 </div>
 
 Le module RK3588 détermine si l'appliance peut inférer localement en temps réel et rester stable dans la durée ; PANEL, juste après, détermine si elle peut être installée, réceptionnée et exploitée sur le terrain. Ensemble, ils font de l'IA edge une solution livrable.
@@ -287,7 +287,7 @@ Rattaché au centre, le boîtier apparaît dans le menu indépendant **Edge Comp
 
 **Architecture système BM1688**
 
-![Architecture du module Edge AI BM1688 à double cœur TPU](.images/bm1688/bm1688-architecture.png)
+![Architecture du module Edge AI BM1688 à double cœur TPU](.image/bm1688/bm1688-architecture.png)
 
 Chaque caméra dispose d'une tâche supervisée ; `model_path_1`, `model_path_2`, etc. associent plusieurs BModels à un flux. Les commandes BM1688 autonome et cluster sont centralisées dans la matrice ci-dessus.
 
@@ -302,7 +302,7 @@ Chaque caméra dispose d'une tâche supervisée ; `model_path_1`, `model_path_2`
 
 **Architecture système NVIDIA GPU**
 
-![Architecture du module Edge AI NVIDIA GPU](.images/nvidia/nvidia-architecture.png)
+![Architecture du module Edge AI NVIDIA GPU](.image/nvidia/nvidia-architecture.png)
 
 Les engines TensorRT doivent être construits sur le boîtier cible pour son GPU et sa version TensorRT. Une caméra correspond à une tâche supervisée ; `model_path_1`, `model_path_2`, etc. ajoutent plusieurs engines au même flux. Les commandes NVIDIA autonome et cluster sont centralisées dans la matrice ci-dessus.
 

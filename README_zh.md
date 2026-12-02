@@ -259,14 +259,14 @@ EasyAIoT是一个云边端一体化的智能物联网平台，专注于AI与IoT�
 
 **RK3588 系统架构**
 
-![RK3588 系统架构图](.images/rk3588/rk3588-architecture.jpg)
+![RK3588 系统架构图](.image/rk3588/rk3588-architecture.jpg)
 
 上述硬件通路运行于下方 RK3588 盒子，实拍依次为前面板与无线扩展、整机、接口面板。
 
 <div align="center">
-  <img src=".images/rk3588/rk3588-front-wireless.jpg" width="32%" alt="RK3588 前面板与无线扩展">
-  <img src=".images/rk3588/rk3588-box.jpg" width="32%" alt="RK3588 边缘 AI 盒子">
-  <img src=".images/rk3588/rk3588-io-panel.jpg" width="32%" alt="RK3588 接口面板">
+  <img src=".image/rk3588/rk3588-front-wireless.jpg" width="32%" alt="RK3588 前面板与无线扩展">
+  <img src=".image/rk3588/rk3588-box.jpg" width="32%" alt="RK3588 边缘 AI 盒子">
+  <img src=".image/rk3588/rk3588-io-panel.jpg" width="32%" alt="RK3588 接口面板">
 </div>
 
 RK3588 模块决定设备能否在本地实时推理并长期稳定运行；紧随其后的 PANEL 决定设备能否在现场完成安装、验收与运维。两者共同构成边缘 AI 的可交付方案。
@@ -287,7 +287,7 @@ RK3588 模块决定设备能否在本地实时推理并长期稳定运行；紧�
 
 **BM1688 系统架构**
 
-![BM1688 双核 TPU 边缘 AI 模块架构图](.images/bm1688/bm1688-architecture.png)
+![BM1688 双核 TPU 边缘 AI 模块架构图](.image/bm1688/bm1688-architecture.png)
 
 每路摄像头对应一个受监管任务，配置中的 `model_path_1`、`model_path_2` 可让同一路视频经过多个 BModel。专用运行时不会启动无关模块；BM1688 的单体与集群命令已集中在上方部署矩阵。
 
@@ -303,7 +303,7 @@ RK3588 模块决定设备能否在本地实时推理并长期稳定运行；紧�
 
 **NVIDIA GPU 系统架构**
 
-![NVIDIA GPU 边缘 AI 模块架构图](.images/nvidia/nvidia-architecture.png)
+![NVIDIA GPU 边缘 AI 模块架构图](.image/nvidia/nvidia-architecture.png)
 
 TensorRT engine 必须在实际目标盒子上按 GPU 架构与 TensorRT 版本固化；每路摄像头使用独立受监管任务，同一路多模型继续使用 `model_path_1`、`model_path_2`。NVIDIA 的单体与集群命令已集中在上方部署矩阵。
 

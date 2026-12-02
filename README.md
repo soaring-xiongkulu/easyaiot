@@ -263,14 +263,14 @@ EasyAIoT is a cloud-edge-device integrated intelligent IoT platform that focuses
 
 **RK3588 system architecture**
 
-![RK3588 system architecture diagram](.images/rk3588/rk3588-architecture.jpg)
+![RK3588 system architecture diagram](.image/rk3588/rk3588-architecture.jpg)
 
 The hardware path above runs on the RK3588 box shown below: front panel with wireless expansion, the enclosure, and the I/O panel.
 
 <div align="center">
-  <img src=".images/rk3588/rk3588-front-wireless.jpg" width="32%" alt="RK3588 front panel and wireless expansion">
-  <img src=".images/rk3588/rk3588-box.jpg" width="32%" alt="RK3588 edge AI box">
-  <img src=".images/rk3588/rk3588-io-panel.jpg" width="32%" alt="RK3588 I/O panel">
+  <img src=".image/rk3588/rk3588-front-wireless.jpg" width="32%" alt="RK3588 front panel and wireless expansion">
+  <img src=".image/rk3588/rk3588-box.jpg" width="32%" alt="RK3588 edge AI box">
+  <img src=".image/rk3588/rk3588-io-panel.jpg" width="32%" alt="RK3588 I/O panel">
 </div>
 
 The RK3588 module determines whether the appliance can infer locally in real time and remain stable over long periods; PANEL, immediately below, determines whether it can be installed, accepted and operated in the field. Together they make edge AI a deliverable solution rather than a one-off benchmark.
@@ -291,7 +291,7 @@ When attached to a center, the box appears under the independent **Edge Computin
 
 **BM1688 System Architecture**
 
-![BM1688 dual-TPU edge AI module architecture](.images/bm1688/bm1688-architecture.png)
+![BM1688 dual-TPU edge AI module architecture](.image/bm1688/bm1688-architecture.png)
 
 Each camera has one supervised task, while `model_path_1`, `model_path_2`, and so on bind multiple BModels to one stream. The dedicated runtime does not start unrelated modules; BM1688 standalone and cluster commands are centralized in the deployment matrix above.
 
@@ -307,7 +307,7 @@ Each camera has one supervised task, while `model_path_1`, `model_path_2`, and s
 
 **NVIDIA GPU System Architecture**
 
-![NVIDIA GPU edge AI module architecture](.images/nvidia/nvidia-architecture.png)
+![NVIDIA GPU edge AI module architecture](.image/nvidia/nvidia-architecture.png)
 
 TensorRT engines must be built on the target box for its GPU architecture and TensorRT version. Each camera uses a supervised task, while `model_path_1`, `model_path_2`, and so on attach multiple engines to one stream. NVIDIA standalone and cluster commands are centralized in the deployment matrix above.
 

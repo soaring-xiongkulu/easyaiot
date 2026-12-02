@@ -2,15 +2,15 @@
 
 `RUNTIME-RK3588` is an RK3588-only EasyAIoT execution runtime. It requires Rockchip MPP video decode, RGA image processing, RKNN Runtime 2 and the RK3588 three-core NPU. Missing hardware, drivers, SDK libraries, or `h264_rkmpp` is a fatal error—there is no ONNX Runtime, CPU inference, software decode, or `libx264` fallback.
 
-![RK3588 edge box front and wireless expansion](../.images/rk3588/rk3588-front-wireless.jpg)
+![RK3588 edge box front and wireless expansion](../.image/rk3588/rk3588-front-wireless.jpg)
 
 Wireless and cellular expansion supports remote and weak-network sites while local inference reduces uplink bandwidth and alert latency.
 
-![RK3588 edge AI box](../.images/rk3588/rk3588-box.jpg)
+![RK3588 edge AI box](../.image/rk3588/rk3588-box.jpg)
 
 The finned metal enclosure is suited to sustained video and NPU workloads. Bounded frame pools and per-model queues prevent memory growth under overload.
 
-![RK3588 edge box I/O panel](../.images/rk3588/rk3588-io-panel.jpg)
+![RK3588 edge box I/O panel](../.image/rk3588/rk3588-io-panel.jpg)
 
 Dual Ethernet, HDMI, USB, Type-C and SIM connectivity support separated camera/platform networks and integrated field deployments.
 
@@ -18,7 +18,7 @@ Dual Ethernet, HDMI, USB, Type-C and SIM connectivity support separated camera/p
 
 The module architecture is shown below:
 
-![RK3588 system architecture diagram](../.images/rk3588/rk3588-architecture.jpg)
+![RK3588 system architecture diagram](../.image/rk3588/rk3588-architecture.jpg)
 
 The packet-level path in detail:
 
