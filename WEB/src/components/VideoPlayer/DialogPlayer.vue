@@ -3,7 +3,7 @@
     @register="register"
     :title="modalTitle"
     :footer="null"
-    :zIndex="10000"
+    :zIndex="props.zIndex"
     @cancel="handleCancel"
   >
     <div class="monitor-dialog" :class="{ 'monitor-dialog--vod': state.vodMode }">
@@ -162,6 +162,9 @@ import { useGb28181AudioTalk } from './monitor/useGb28181AudioTalk';
 import type { PresetItem } from './monitor/MonitorPresetPanel.vue';
 
 const emit = defineEmits<{ cancel: [] }>();
+const props = withDefaults(defineProps<{ zIndex?: number }>(), {
+  zIndex: 10000,
+});
 
 const { createMessage } = useMessage();
 const jessibucaRef = ref();

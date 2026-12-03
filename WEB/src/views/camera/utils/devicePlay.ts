@@ -895,7 +895,7 @@ export function toTaskStreamPlayUrl(stream?: string | null): string | null {
  * DialogPlayer 重新解析总能读到未污染的设备字段；本次实际播放地址走 _resolvedUrl。
  */
 export function buildTaskStreamDialogRecord(
-  stream: CameraStreamInfo,
+  stream: Pick<CameraStreamInfo, 'device_id'> & Partial<CameraStreamInfo>,
   enableAi = true,
 ): Record<string, any> | null {
   const rawUrl =

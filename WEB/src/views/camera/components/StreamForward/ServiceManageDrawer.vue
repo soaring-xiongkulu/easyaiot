@@ -129,7 +129,7 @@
     <StreamForwardLogsModal @register="registerLogsModal"/>
     
     <!-- 视频播放模态框 -->
-    <DialogPlayer @register="registerPlayerModal" />
+    <DialogPlayer :zIndex="20000" @register="registerPlayerModal" />
   </BasicDrawer>
 </template>
 
@@ -147,7 +147,10 @@ import {
 import { Tag, Empty, Spin } from 'ant-design-vue';
 import {Icon} from '@/components/Icon';
 import {useMessage} from '@/hooks/web/useMessage';
-import {rewriteStreamHostToPageHost} from '@/views/camera/utils/devicePlay';
+import {
+  buildTaskStreamDialogRecord,
+  ensureDirectRtspPlayReady,
+} from '@/views/camera/utils/devicePlay';
 import {
   type StreamForwardTask,
   getStreamForwardTask,
@@ -187,6 +190,25 @@ const cameraStreamsList = ref<CameraStreamInfo[]>([]); // 存储摄像头推流�
 const drawerTitle = computed(() => {
   return '推流转发服务管理';
 });
+
+const unwrapTask = (response: any): StreamForwardTask | null => {
+  if (!response) return null;
+  if (typeof response === 'object' && 'code' in response) {
+    return response.code === 0 ? response.data || null : null;
+  }
+  return response as StreamForwardTask;
+};
+
+const unwrapStreams = (response: any): CameraStreamInfo[] => {
+  if (Array.isArray(response)) return response;
+  if (response && typeof response === 'object' && response.code === 0 && Array.isArray(response.data)) {
+    return response.data;
+  }
+  return [];
+};
+
+const hasStreamAddress = (stream?: CameraStreamInfo | null) =>
+  !!(stream?.http_stream || stream?.rtmp_stream);
 
 // 服务列表
 const serviceList = computed(() => {
@@ -373,17 +395,12 @@ const loadServiceInfo = async (taskId: number) => {
 
     // 处理任务详情响应
     if (taskResponse) {
-      if (taskResponse && typeof taskResponse === 'object' && 'code' in taskResponse) {
-        // 如果是完整响应对象（包含 code 字段）
-        if (taskResponse.code !== 0) {
-          createMessage.error(taskResponse.msg || '获取任务信息失败');
-          return;
-        }
-        taskInfo.value = taskResponse.data;
-      } else {
-        // 如果直接返回的是数据对象（响应转换器已处理）
-        taskInfo.value = taskResponse as StreamForwardTask;
+      const task = unwrapTask(taskResponse);
+      if (!task) {
+        createMessage.error((taskResponse as any)?.msg || '获取任务信息失败');
+        return;
       }
+      taskInfo.value = task;
     }
 
     // 处理服务状态响应
@@ -404,17 +421,7 @@ const loadServiceInfo = async (taskId: number) => {
     }
 
     // 处理摄像头推流信息响应
-    if (streamsResponse) {
-      let streams: CameraStreamInfo[] = [];
-      if (Array.isArray(streamsResponse)) {
-        streams = streamsResponse;
-      } else if (streamsResponse && typeof streamsResponse === 'object' && 'code' in streamsResponse) {
-        if (streamsResponse.code === 0 && streamsResponse.data && Array.isArray(streamsResponse.data)) {
-          streams = streamsResponse.data;
-        }
-      }
-      cameraStreamsList.value = streams;
-    }
+    cameraStreamsList.value = unwrapStreams(streamsResponse);
   } catch (error) {
     console.error('加载服务信息失败', error);
     createMessage.error('加载服务信息失败');
@@ -605,81 +612,39 @@ const handlePlayStream = async (record: any) => {
   }
   
   try {
-    // 查找当前记录对应的摄像头推流信息
-    const cameraStream = cameraStreamsList.value.find(s => s.device_id === record.device_id);
-    
-    if (cameraStream && (cameraStream.rtmp_stream || cameraStream.http_stream)) {
-      // 直接播放当前摄像头的推流
-      playCameraStream(cameraStream);
-    } else {
-      createMessage.warning(`摄像头 ${record.device_name || record.device_id} 暂无推流地址`);
+    await ensureDirectRtspPlayReady(record.device_id);
+    let cameraStream = cameraStreamsList.value.find(s => s.device_id === record.device_id);
+
+    // 心跳抽屉可能持有启动前的空地址；确保任务后重拉任务与流数据。
+    if (!hasStreamAddress(cameraStream)) {
+      const [taskResponse, streamsResponse] = await Promise.all([
+        getStreamForwardTask(taskInfo.value.id),
+        getStreamForwardTaskStreams(taskInfo.value.id),
+      ]);
+      taskInfo.value = unwrapTask(taskResponse) || taskInfo.value;
+      cameraStreamsList.value = unwrapStreams(streamsResponse);
+      cameraStream = cameraStreamsList.value.find(s => s.device_id === record.device_id);
     }
+
+    if (!cameraStream || !hasStreamAddress(cameraStream)) {
+      createMessage.warning(`摄像头 ${record.device_name || record.device_id} 暂无推流地址`);
+      return;
+    }
+    playCameraStream(cameraStream);
   } catch (error) {
     console.error('播放推流失败', error);
     createMessage.error('播放推流失败');
   }
 };
 
-// 将RTMP地址转换为HTTP FLV地址
-const convertRtmpToHttp = (rtmpUrl: string): string | null => {
-  if (!rtmpUrl || !rtmpUrl.startsWith('rtmp://')) {
-    return null;
-  }
-  
-  try {
-    // 解析RTMP地址：rtmp://server:port/path
-    const url = new URL(rtmpUrl);
-    const server = url.hostname;
-    const port = url.port || '1935';
-    let path = url.pathname.substring(1); // 去掉开头的 /
-    
-    // 如果路径为空，使用默认路径
-    if (!path) {
-      path = 'live';
-    }
-    
-    // 添加.flv后缀（如果还没有）
-    if (!path.endsWith('.flv')) {
-      path = `${path}.flv`;
-    }
-    
-    // 生成HTTP FLV地址（默认使用8080端口）
-    return `http://${server}:8080/${path}`;
-  } catch (error) {
-    console.error('RTMP地址转换失败:', error);
-    return null;
-  }
-};
-
 // 播放摄像头推流
 const playCameraStream = (stream: CameraStreamInfo) => {
-  // 优先使用RTMP地址，转换为HTTP地址
-  // 其次使用已有的HTTP地址
-  let httpStream: string | null = null;
-  
-  // 1. 优先使用RTMP地址
-  if (stream.rtmp_stream) {
-    httpStream = convertRtmpToHttp(stream.rtmp_stream);
-  }
-  
-  // 2. 如果没有，使用HTTP地址
-  if (!httpStream && stream.http_stream) {
-    httpStream = stream.http_stream;
-  }
-  
-  if (!httpStream) {
+  const dialogRecord = buildTaskStreamDialogRecord(stream, false);
+  if (!dialogRecord) {
     createMessage.warning(`摄像头 ${stream.device_name} 暂无推流地址`);
     return;
   }
-
-  // 流地址统一走当前页面 host:port，便于不同环境下浏览器直接拉流
-  httpStream = rewriteStreamHostToPageHost(httpStream);
-
-  // 打开播放器
-  openPlayerModal(true, {
-    id: stream.device_id,
-    http_stream: httpStream,
-  });
+  openPlayerModal(true, dialogRecord);
 };
 
 // 注册抽屉
