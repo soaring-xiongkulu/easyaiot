@@ -198,7 +198,9 @@ wire_rk3588_override() {
       touch "$env_file"
     fi
   fi
-  mkdir -p "${module_dir}/config"
+  # config/lib are nested mount targets below the read-only module mount.
+  # runc cannot create a missing nested target after mounting module_dir :ro.
+  mkdir -p "${module_dir}/config" "${module_dir}/lib"
   local libs_dir
   libs_dir="$(stage_rk3588_libs)"
   if [[ -z "$libs_dir" ]]; then
@@ -282,7 +284,9 @@ wire_bm1688_override() {
   if [[ ! -f "$env_file" ]]; then
     if [[ -f "${VIDEO_DIR}/env.example" ]]; then cp "${VIDEO_DIR}/env.example" "$env_file"; else touch "$env_file"; fi
   fi
-  mkdir -p "${module_dir}/config"
+  # config/lib are nested mount targets below the read-only module mount.
+  # runc cannot create a missing nested target after mounting module_dir :ro.
+  mkdir -p "${module_dir}/config" "${module_dir}/lib"
   local libs_dir
   libs_dir="$(stage_bm1688_libs)"
   if [[ -z "$libs_dir" ]]; then
@@ -357,7 +361,9 @@ wire_nvidia_override() {
   if [[ ! -f "$env_file" ]]; then
     if [[ -f "${VIDEO_DIR}/env.example" ]]; then cp "${VIDEO_DIR}/env.example" "$env_file"; else touch "$env_file"; fi
   fi
-  mkdir -p "${module_dir}/config"
+  # config/lib are nested mount targets below the read-only module mount.
+  # runc cannot create a missing nested target after mounting module_dir :ro.
+  mkdir -p "${module_dir}/config" "${module_dir}/lib"
   local libs_dir
   libs_dir="$(stage_nvidia_libs)"
   local classes_path="/opt/easyaiot/RUNTIME-NVIDIA/models/coco.names"

@@ -30,9 +30,12 @@ find_library 'libnvinfer\.so' 'libnvinfer.so*' || fail "缺少 TensorRT libnvinf
 ok "CUDA / TensorRT 动态库通过"
 
 command -v ffmpeg >/dev/null 2>&1 || fail "缺少 FFmpeg"
-ffmpeg -hide_banner -hwaccels 2>/dev/null | grep -qx 'cuda' \
+# Do not use grep -q in these pipefail-enabled pipelines: grep may exit after
+# the first match, causing FFmpeg to receive SIGPIPE and making a valid probe
+# fail with status 141. Redirect normal grep output instead so it consumes EOF.
+ffmpeg -hide_banner -hwaccels 2>/dev/null | grep -x 'cuda' >/dev/null \
   || fail "FFmpeg 未暴露 CUDA hwdevice，无法生成 CUDA surface"
-ffmpeg -hide_banner -decoders 2>/dev/null | grep -Eq 'cuvid|nvdec' \
+ffmpeg -hide_banner -decoders 2>/dev/null | grep -E 'cuvid|nvdec' >/dev/null \
   || fail "FFmpeg 未暴露 NVDEC/CUVID 解码器；不会回退软件解码"
 ok "NVDEC → CUDA surface 能力通过"
 
