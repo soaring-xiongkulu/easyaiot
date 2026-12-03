@@ -391,21 +391,31 @@ create_env_file() {
             cp env.example .env.docker
             print_success ".env.docker 文件已从 env.example 创建"
             
-            # 自动配置中间件连接信息（使用localhost，因为使用host网络模式）
-            print_info "自动配置中间件连接信息（使用host网络模式，通过localhost访问中间件）..."
-            
             # 临时文件写回，兼容 macOS BSD sed
-            _set_env_docker_kv .env.docker DATABASE_URL "postgresql+psycopg2://postgres:iot45722414822@localhost:5432/iot-video20"
-            _set_env_docker_kv .env.docker NACOS_SERVER "localhost:8848"
-            _set_env_docker_kv .env.docker MINIO_ENDPOINT "localhost:9000"
+            if [ -n "${EASYAIOT_DESKTOP_OS:-}" ] || [ "${EASYAIOT_COMPOSE_DESKTOP:-0}" = "1" ]; then
+                print_info "自动配置 Docker Desktop bridge 中间件地址..."
+                _set_env_docker_kv .env.docker DATABASE_URL "postgresql+psycopg2://postgres:iot45722414822@postgres-server:5432/iot-video20"
+                _set_env_docker_kv .env.docker NACOS_SERVER "host.docker.internal:8848"
+                _set_env_docker_kv .env.docker MINIO_ENDPOINT "rustfs-server:9000"
+                _set_env_docker_kv .env.docker REDIS_HOST "redis-server"
+                _set_env_docker_kv .env.docker KAFKA_BOOTSTRAP_SERVERS "host.docker.internal:9092"
+                _set_env_docker_kv .env.docker TDENGINE_HOST "host.docker.internal"
+            else
+                print_info "自动配置 host 网络中间件地址..."
+                _set_env_docker_kv .env.docker DATABASE_URL "postgresql+psycopg2://postgres:iot45722414822@localhost:5432/iot-video20"
+                _set_env_docker_kv .env.docker NACOS_SERVER "localhost:8848"
+                _set_env_docker_kv .env.docker MINIO_ENDPOINT "localhost:9000"
+                _set_env_docker_kv .env.docker REDIS_HOST "localhost"
+                _set_env_docker_kv .env.docker KAFKA_BOOTSTRAP_SERVERS "localhost:9092"
+                _set_env_docker_kv .env.docker TDENGINE_HOST "localhost"
+            fi
             _set_env_docker_kv .env.docker MINIO_SECRET_KEY "basiclab@iot975248395"
-            _set_env_docker_kv .env.docker REDIS_HOST "localhost"
-            _set_env_docker_kv .env.docker KAFKA_BOOTSTRAP_SERVERS "localhost:9092"
-            _set_env_docker_kv .env.docker TDENGINE_HOST "localhost"
             _set_env_docker_kv .env.docker NACOS_PASSWORD "basiclab@iot78475418754"
             
-            print_success "中间件连接信息已自动配置（使用host网络模式）"
-            print_info "注意：使用host网络模式后，容器可以直接访问宿主机局域网，支持ONVIF摄像头发现"
+            print_success "中间件连接信息已按当前部署网络自动配置"
+            if [ -z "${EASYAIOT_DESKTOP_OS:-}" ] && [ "${EASYAIOT_COMPOSE_DESKTOP:-0}" != "1" ]; then
+                print_info "host 网络模式下容器可直接访问宿主机局域网，支持 ONVIF 摄像头发现"
+            fi
             print_info "如需修改其他配置，请编辑 .env.docker 文件"
         else
             print_error "env.example 文件不存在，无法创建 .env.docker 文件"
@@ -418,6 +428,7 @@ create_env_file() {
             print_info "桌面端部署：保留/使用容器网络中间件地址（postgres-server 等）"
             _set_env_docker_kv .env.docker DATABASE_URL "postgresql+psycopg2://postgres:iot45722414822@postgres-server:5432/iot-video20"
             _set_env_docker_kv .env.docker REDIS_HOST "redis-server"
+            _set_env_docker_kv .env.docker MINIO_ENDPOINT "rustfs-server:9000"
         else
             print_info "检查并更新中间件连接信息（使用host网络模式）..."
             

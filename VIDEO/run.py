@@ -21,7 +21,11 @@ from healthcheck import HealthCheck, EnvironmentDump
 from nacos import NacosClient
 from sqlalchemy import text
 
-from app.utils.video_env import load_video_env, normalize_database_url
+from app.utils.video_env import (
+    load_video_env,
+    load_video_env_preserving_launcher,
+    normalize_database_url,
+)
 
 from app.blueprints import camera, alert, snap, playback, record, algorithm_task, stream_forward, face
 
@@ -53,16 +57,25 @@ def _print_key_config():
     print(f"📌 DATABASE_URL 主机: {db_host}")
     print(f"📌 NACOS_SERVER: {os.environ.get('NACOS_SERVER', '未设置')}")
     print(f"📌 KAFKA_BOOTSTRAP_SERVERS: {os.environ.get('KAFKA_BOOTSTRAP_SERVERS', '未设置')}")
+    print(f"📌 MINIO_ENDPOINT: {os.environ.get('MINIO_ENDPOINT', '未设置')}")
 
 
 def load_env_file(env_name=''):
     # 显式 --env=prod 时必须 override=True，否则 shell/systemd 里旧的 localhost 会盖掉 .env.prod
     if env_name:
         os.environ['VIDEO_ENV'] = env_name
-    loaded = load_video_env(override=True)
+    is_prod = env_name.strip().lower() == 'prod'
+    if is_prod:
+        loaded = load_video_env(override=True)
+        load_mode = 'override=True，覆盖已有环境变量'
+    else:
+        # Docker/launcher 注入的容器网络地址必须优先于镜像内 .env/.env.docker，
+        # 否则 bridge 形态会把 rustfs-server 重写成 localhost。
+        loaded = load_video_env_preserving_launcher()
+        load_mode = '保留 Compose/launcher 环境变量'
     if loaded:
         label = os.path.basename(loaded)
-        print(f"✅ 已加载配置文件: {label}（override=True，覆盖已有环境变量）")
+        print(f"✅ 已加载配置文件: {label}（{load_mode}）")
         _print_key_config()
     elif env_name:
         print(f"⚠️  配置文件 .env.{env_name} 不存在，且默认 .env 也不存在")

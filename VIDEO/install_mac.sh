@@ -263,8 +263,8 @@ create_env_file() {
             # 更新Nacos配置（使用localhost，因为使用host网络模式）
             sed -i '' 's|^NACOS_SERVER=.*|NACOS_SERVER=localhost:8848|' .env.docker
             
-            # 更新MinIO配置（使用localhost，因为使用host网络模式）
-            sed -i '' 's|^MINIO_ENDPOINT=.*|MINIO_ENDPOINT=localhost:9000|' .env.docker
+            # Docker Desktop 使用 bridge，通过 easyaiot-network 内的 RustFS 容器名访问
+            sed -i '' 's|^MINIO_ENDPOINT=.*|MINIO_ENDPOINT=rustfs-server:9000|' .env.docker
             sed -i '' 's|^MINIO_SECRET_KEY=.*|MINIO_SECRET_KEY=basiclab@iot975248395|' .env.docker
             
             # 更新Redis配置（使用localhost，因为使用host网络模式）
@@ -302,11 +302,13 @@ create_env_file() {
             print_info "已更新Nacos连接为 localhost:8848（host网络模式）"
         fi
         
-        # 检查并更新MinIO配置（如果还是旧的服务名，改为localhost）
-        if grep -q "MINIO_ENDPOINT=.*MinIO" .env.docker || grep -q "MINIO_ENDPOINT=.*minio-server" .env.docker; then
-            sed -i '' 's|^MINIO_ENDPOINT=.*|MINIO_ENDPOINT=localhost:9000|' .env.docker
-            print_info "已更新MinIO连接为 localhost:9000（host网络模式）"
+        # Desktop 是 bridge 网络；无条件修正存量 localhost/旧服务名，避免指向 VIDEO 自身。
+        if grep -q '^MINIO_ENDPOINT=' .env.docker; then
+            sed -i '' 's|^MINIO_ENDPOINT=.*|MINIO_ENDPOINT=rustfs-server:9000|' .env.docker
+        else
+            echo 'MINIO_ENDPOINT=rustfs-server:9000' >> .env.docker
         fi
+        print_info "已更新MinIO连接为 rustfs-server:9000（Docker Desktop bridge）"
         
         # 检查并更新Redis配置（如果还是旧的服务名，改为localhost）
         if grep -q "REDIS_HOST=.*Redis" .env.docker || grep -q "REDIS_HOST=.*redis-server" .env.docker; then

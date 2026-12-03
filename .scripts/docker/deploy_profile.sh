@@ -1018,6 +1018,10 @@ apply_python_service_deploy_env() {
                 _set_env_docker_kv "$env_file" SRS_HOST "srs-server"
                 # Docker Desktop 使用 bridge，VIDEO 通过 easyaiot-network 访问 EMQX。
                 _set_env_docker_kv "$env_file" MQTT_BROKER_URLS "emqx-server:1883"
+                # .env.docker 会在进程内重新加载，必须持久化为容器网络地址，
+                # 否则 localhost:9000 指向 VIDEO 自身并导致设备空间创建失败。
+                _set_env_docker_kv "$env_file" MINIO_ENABLED true
+                _set_env_docker_kv "$env_file" MINIO_ENDPOINT "rustfs-server:9000"
             else
                 # Linux 仍使用 host 网络，不能继承仓库中 Desktop 的 srs-server。
                 _set_env_docker_kv "$env_file" STREAM_FORWARD_PUSH_HOST "127.0.0.1"
