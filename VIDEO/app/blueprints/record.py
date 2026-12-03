@@ -18,6 +18,7 @@ from app.services.record_video_service import (
     sync_record_videos_metadata, list_record_video_dates, list_record_videos_day_detail,
     find_segment_for_alert,
 )
+from app.services.device_space_backfill import maybe_backfill_device_spaces_sync
 
 record_bp = Blueprint('record', __name__)
 logger = logging.getLogger(__name__)
@@ -34,6 +35,7 @@ def list_spaces():
         parent_key = request.args.get('parentKey', 'root').strip() or 'root'
         scope = request.args.get('scope', '').strip() or None
 
+        maybe_backfill_device_spaces_sync(parent_key=parent_key, search=search)
         result = list_record_spaces(page_no, page_size, search, parent_key, scope)
         return jsonify({
             'code': 0,
@@ -378,4 +380,3 @@ def cleanup_videos(space_id):
         logger.error(f'清理过期监控录像失败: {str(e)}', exc_info=True)
         db.session.rollback()
         return jsonify({'code': 500, 'msg': f'服务器内部错误: {str(e)}'}), 500
-

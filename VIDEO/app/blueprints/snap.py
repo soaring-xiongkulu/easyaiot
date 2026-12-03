@@ -29,6 +29,7 @@ from app.services.snap_image_service import (
     list_snap_images, delete_snap_images, get_snap_image, cleanup_old_images_by_save_time,
     sync_snap_images_metadata,
 )
+from app.services.device_space_backfill import maybe_backfill_device_spaces_sync
 
 snap_bp = Blueprint('snap', __name__)
 logger = logging.getLogger(__name__)
@@ -45,6 +46,7 @@ def list_spaces():
         parent_key = request.args.get('parentKey', 'root').strip() or 'root'
         scope = request.args.get('scope', '').strip() or None
 
+        maybe_backfill_device_spaces_sync(parent_key=parent_key, search=search)
         result = list_snap_spaces(page_no, page_size, search, parent_key, scope)
         return jsonify({
             'code': 0,
@@ -1026,4 +1028,3 @@ def cleanup_space_images(space_id):
     except Exception as e:
         logger.error(f'清理过期图片失败: {str(e)}', exc_info=True)
         return jsonify({'code': 500, 'msg': f'服务器内部错误: {str(e)}'}), 500
-

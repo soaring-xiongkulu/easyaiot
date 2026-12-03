@@ -1477,6 +1477,12 @@ def create_app(start_background_tasks=None):
 
     if start_background_tasks:
         try:
+            from app.services.device_space_backfill import schedule_startup_device_spaces_backfill
+            app.device_space_backfill_thread = schedule_startup_device_spaces_backfill(app)
+        except Exception as e:
+            logger.warning('设备存储空间启动补建调度失败（可稍后由空间列表触发）: %s', e)
+
+        try:
             from app.services.srs_container_guard_service import maybe_fix_srs_on_startup
             maybe_fix_srs_on_startup()
         except Exception as e:

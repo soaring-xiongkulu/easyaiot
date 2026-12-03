@@ -8,28 +8,19 @@ import io
 import logging
 import uuid
 from flask import current_app
-from minio import Minio
 from minio.error import S3Error
 from sqlalchemy.exc import IntegrityError
 
 from models import db, SnapSpace, SnapTask
+from app.utils.minio_client_factory import create_minio_client
 from app.utils.service_urls import minio_storage_enabled
 
 logger = logging.getLogger(__name__)
 
 
 def get_minio_client():
-    """创建并返回Minio客户端"""
-    minio_endpoint = current_app.config.get('MINIO_ENDPOINT', 'localhost:9000')
-    access_key = current_app.config.get('MINIO_ACCESS_KEY', 'minioadmin')
-    secret_key = current_app.config.get('MINIO_SECRET_KEY', 'minioadmin')
-    secure_value = current_app.config.get('MINIO_SECURE', False)
-    # 处理 secure 可能是布尔值或字符串的情况
-    if isinstance(secure_value, bool):
-        secure = secure_value
-    else:
-        secure = str(secure_value).lower() == 'true'
-    return Minio(minio_endpoint, access_key=access_key, secret_key=secret_key, secure=secure)
+    """创建并返回带短连接超时、无自动重试的 MinIO 客户端。"""
+    return create_minio_client()
 
 
 def _find_snap_space_by_device_id(device_id):
@@ -38,6 +29,26 @@ def _find_snap_space_by_device_id(device_id):
         return None
     db.session.expire_all()
     return SnapSpace.query.filter_by(device_id=device_id).first()
+
+
+def _sync_created_snap_space_to_minio(bucket_name, device_id):
+    """Best-effort bucket/folder creation; database rows remain authoritative."""
+    if not minio_storage_enabled():
+        return
+    try:
+        minio_client = get_minio_client()
+        if not minio_client.bucket_exists(bucket_name):
+            minio_client.make_bucket(bucket_name)
+            logger.info('创建MinIO bucket: %s', bucket_name)
+        if device_id:
+            device_folder = f'{device_id}/'
+            minio_client.put_object(bucket_name, device_folder, io.BytesIO(b''), 0)
+            logger.info('创建MinIO设备目录: %s/%s', bucket_name, device_folder)
+    except Exception as exc:
+        logger.warning(
+            '抓拍空间数据库记录已创建，但 MinIO 同步失败，将保留数据库记录: %s',
+            exc,
+        )
 
 
 def create_snap_space(space_name, save_mode=0, save_time=1, description=None, device_id=None, save_time_custom=False):
@@ -68,49 +79,7 @@ def create_snap_space(space_name, save_mode=0, save_time=1, description=None, de
         # 统一使用 snap-space bucket
         bucket_name = "snap-space"
 
-        if not minio_storage_enabled():
-            snap_space = SnapSpace(
-                space_name=space_name,
-                space_code=space_code,
-                bucket_name=bucket_name,
-                save_mode=save_mode,
-                save_time=save_time,
-                save_time_custom=save_time_custom,
-                description=description,
-                device_id=device_id
-            )
-            db.session.add(snap_space)
-            db.session.commit()
-            logger.info(
-                "mini 形态抓拍空间创建成功（仅数据库）: %s (%s)，设备ID: %s",
-                space_name, space_code, device_id,
-            )
-            return snap_space
-        
-        # 确保 snap-space bucket 存在
-        minio_client = get_minio_client()
-        if not minio_client.bucket_exists(bucket_name):
-            minio_client.make_bucket(bucket_name)
-            logger.info(f"创建MinIO bucket: {bucket_name}")
-        
-        # 现在不再使用 space_code 作为文件夹层级，直接使用 device_id
-        # 如果提供了设备ID，检查该设备是否已有文件夹
-        if device_id:
-            device_folder = f"{device_id}/"
-            objects = list(minio_client.list_objects(bucket_name, prefix=device_folder, recursive=False))
-            if objects:
-                # 检查是否有实际文件（不是空文件夹）
-                has_files = False
-                for obj in objects:
-                    if not obj.object_name.endswith('/'):  # 不是文件夹标记
-                        has_files = True
-                        break
-                if has_files:
-                    logger.warning(
-                        f"设备 '{device_id}' 在 MinIO 中已有抓拍文件，将继续确保数据库抓拍空间记录存在"
-                    )
-        
-        # 创建数据库记录
+        # 数据库记录是管理端目录的事实来源；先提交，再尽力同步对象存储。
         snap_space = SnapSpace(
             space_name=space_name,
             space_code=space_code,
@@ -123,23 +92,8 @@ def create_snap_space(space_name, save_mode=0, save_time=1, description=None, de
         )
         db.session.add(snap_space)
         db.session.commit()
-        
-        # 现在不再使用 space_code 作为文件夹层级，不需要创建目录标记
-        # 如果提供了设备ID，可以创建设备目录标记（可选）
-        if device_id:
-            try:
-                device_folder = f"{device_id}/"
-                minio_client.put_object(
-                    bucket_name,
-                    device_folder,
-                    io.BytesIO(b''),
-                    0
-                )
-                logger.info(f"创建MinIO设备目录: {bucket_name}/{device_folder}")
-            except S3Error as e:
-                # 如果创建目录标记失败，记录警告但不影响整体流程（因为MinIO使用前缀即可）
-                logger.warning(f"创建MinIO设备目录标记失败: {bucket_name}/{device_folder}, 错误: {str(e)}")
-        
+
+        _sync_created_snap_space_to_minio(bucket_name, device_id)
         logger.info(f"抓拍空间创建成功: {space_name} ({space_code})，bucket: {bucket_name}，设备ID: {device_id}")
         return snap_space
     except IntegrityError as e:
@@ -156,10 +110,6 @@ def create_snap_space(space_name, save_mode=0, save_time=1, description=None, de
     except ValueError:
         db.session.rollback()
         raise
-    except S3Error as e:
-        db.session.rollback()
-        logger.error(f"MinIO操作失败: {str(e)}")
-        raise RuntimeError(f"创建MinIO存储桶失败: {str(e)}")
     except Exception as e:
         db.session.rollback()
         logger.error(f"创建抓拍空间失败: {str(e)}", exc_info=True)
@@ -545,4 +495,3 @@ def auto_cleanup_all_spaces(app=None):
         except Exception as e:
             logger.error(f"自动清理所有抓拍空间失败: {str(e)}", exc_info=True)
             raise RuntimeError(f"自动清理所有抓拍空间失败: {str(e)}")
-
