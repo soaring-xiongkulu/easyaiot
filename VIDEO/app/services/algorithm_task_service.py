@@ -89,9 +89,7 @@ def _serialize_post_pipeline(raw) -> Optional[str]:
 
 
 def _resolve_post_pipeline_for_alert(post_pipeline, alert_event_enabled: bool) -> Optional[str]:
-    """后处理规则链仅在启用告警事件时保存与生效。"""
-    if not alert_event_enabled:
-        return None
+    """规则配置独立保存；告警开关只决定运行时是否执行。"""
     return _serialize_post_pipeline(post_pipeline)
 
 
@@ -1245,8 +1243,6 @@ def update_algorithm_task(task_id: int, **kwargs) -> AlgorithmTask:
             keys = set(kwargs)
             if keys - {'post_pipeline'}:
                 raise ValueError('任务运行中，无法编辑，请先停止任务')
-            if 'post_pipeline' in kwargs and not task.alert_event_enabled:
-                raise ValueError('未启用告警事件，无法配置后处理规则链')
         
         task_type = kwargs.get('task_type', task.task_type)
 
@@ -1567,9 +1563,6 @@ def update_algorithm_task(task_id: int, **kwargs) -> AlgorithmTask:
         if 'alert_class_names' in kwargs:
             kwargs['alert_class_names'] = _serialize_alert_class_names(kwargs['alert_class_names'])
 
-        if 'post_pipeline' in kwargs and not kwargs.get('alert_event_enabled', task.alert_event_enabled):
-            kwargs['post_pipeline'] = None
-
         if 'alert_event_enabled' in kwargs or 'alert_class_names' in kwargs:
             from app.utils.alert_class_filter import parse_alert_class_names
             alert_enabled = kwargs.get('alert_event_enabled', task.alert_event_enabled)
@@ -1635,9 +1628,7 @@ def update_algorithm_task(task_id: int, **kwargs) -> AlgorithmTask:
         kwargs['defense_mode'] = merged_defense_mode
         kwargs['defense_schedule'] = merged_defense_schedule
 
-        if not alert_event_on:
-            kwargs['post_pipeline'] = None
-        elif 'post_pipeline' in kwargs:
+        if 'post_pipeline' in kwargs:
             kwargs['post_pipeline'] = _serialize_post_pipeline(kwargs['post_pipeline'])
 
         if alert_event_on and {'post_pipeline', 'tracking_enabled', 'task_type', 'executor', 'post_process_enabled', 'pose_analysis_enabled', 'pose_intent_enabled'} & set(kwargs):

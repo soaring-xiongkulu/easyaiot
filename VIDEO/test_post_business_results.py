@@ -36,11 +36,13 @@ class BusinessResultTest(unittest.TestCase):
 
     def test_runtime_prerequisites(self):
         steps = [{'plugin': 'line_cross'}]
-        config.validate_post_pipeline_runtime(steps, 'realtime', True)
+        self.assertEqual([], config.validate_post_pipeline_runtime(steps, 'realtime', True))
         for args in [('snap', True), ('realtime', False), ('realtime', True, 'cpp'), ('realtime', True, 'python', True)]:
-            with self.assertRaises(ValueError):
-                config.validate_post_pipeline_runtime(steps, *args)
-        config.validate_post_pipeline_runtime([{'plugin': 'line_cross', 'enabled': False}], 'snap', False)
+            self.assertTrue(config.validate_post_pipeline_runtime(steps, *args))
+        self.assertEqual(
+            [],
+            config.validate_post_pipeline_runtime([{'plugin': 'line_cross', 'enabled': False}], 'snap', False),
+        )
 
     def test_invalid_parameters(self):
         for params in ({'threshold': -1}, {'threshold': 1.5}, {'threshold': float('nan')}, {'operator': 'bad'}):

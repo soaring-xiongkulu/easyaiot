@@ -49,8 +49,10 @@ def _push_post_template(task: AlgorithmTask) -> None:
         pipeline = parse_pipeline(getattr(task, 'post_pipeline', None))
         ok, msg = ensure_external_services_ready(pipeline)
         if not ok:
-            logger.error('任务 %s POST 外置插件未就绪: %s', task.id, msg)
-            return
+            # 模板仍要推送：POST 会把解析不到端点的外置步骤当作未知插件跳过。
+            # 扣住模板会让该任务的事件在模板补上之前按 task_cache_miss 整体丢弃，
+            # 基础告警被这一个可选步骤拦住。
+            logger.warning('任务 %s POST 外置插件未就绪，该步骤运行时跳过: %s', task.id, msg)
         if not push_template_on_start(task):
             logger.error('任务 %s 启动后推送 POST 模板失败', task.id)
     except Exception as e:

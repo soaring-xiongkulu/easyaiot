@@ -21,7 +21,7 @@ def binding_state(task):
 
 def save_binding(task_id, region_id, data):
     from models import db, AlgorithmTask, DeviceDetectionRegion
-    from app.utils.region_hit_mode import validate_post_pipeline_runtime
+    from app.utils.region_hit_mode import validate_post_pipeline
     from app.services.device_detection_region_service import RegionRevisionConflict
     try:
         task = AlgorithmTask.query.filter_by(id=task_id).with_for_update().first()
@@ -57,8 +57,7 @@ def save_binding(task_id, region_id, data):
                 expanded.append(step)
         steps = [s for s in expanded if not (s.get('plugin') == plugin and region_id in (s.get('params') or {}).get('region_ids', []))]
         if not data.get('remove'):
-            if not task.alert_event_enabled:
-                raise ValueError('请先在任务配置中开启告警事件')
+            requested_enabled = data.get('enabled') is not False
             params = data.get('params') or {}
             if not isinstance(params, dict):
                 raise ValueError('插件参数必须是对象')
@@ -66,21 +65,18 @@ def save_binding(task_id, region_id, data):
             if plugin == 'headcount_gate':
                 params['count_mode'] = 'in_regions'
             at = next((i for i, s in enumerate(steps) if s.get('plugin') == 'default_pass'), len(steps))
-            steps.insert(at, {'plugin': plugin, 'enabled': data.get('enabled') is not False, 'params': params, 'fail_strategy': 'fail_closed'})
+            steps.insert(at, {'plugin': plugin, 'enabled': requested_enabled, 'params': params, 'fail_strategy': 'fail_open'})
         tail = next((s for s in steps if s.get('plugin') == 'default_pass'), None)
         if tail is None:
             tail = {'plugin': 'default_pass'}
             steps.append(tail)
-        tail['params'] = {**(tail.get('params') or {}), 'monitoring_mode': 'bound'}
+        # Explicit bindings are side subscriptions.  Remove the legacy marker
+        # that turned an empty/non-matching binding set into an alert gate.
+        tail_params = dict(tail.get('params') or {})
+        tail_params.pop('monitoring_mode', None)
+        tail['params'] = tail_params
         tail['enabled'] = True
-        # 用户明确确认后，在同一事务中关闭冲突功能并保存绑定，失败时整体回滚。
-        if (data.get('disable_sink_processing') is True and not data.get('remove')
-                and data.get('enabled') is not False
-                and plugin in ('line_cross', 'region_enter_exit', 'dwell_timer')):
-            for key in ('post_process_enabled', 'pose_analysis_enabled', 'pose_intent_enabled'):
-                setattr(task, key, False)
-        validate_post_pipeline_runtime(steps, task.task_type, task.tracking_enabled, task.executor,
-            any(getattr(task, key, False) for key in ('post_process_enabled', 'pose_analysis_enabled', 'pose_intent_enabled')))
+        validate_post_pipeline(steps)
         task.post_pipeline = json.dumps(steps, ensure_ascii=False)
         task.template_revision = int(task.template_revision or 1) + 1
         task.updated_at = datetime.utcnow()

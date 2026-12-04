@@ -95,17 +95,36 @@ def validate_post_pipeline(pipeline: Iterable[Any]) -> None:
         )
 
 
-def validate_post_pipeline_runtime(raw, task_type, tracking_enabled, executor='python', sink_processing=False):
+def post_pipeline_runtime_issues(raw, task_type, tracking_enabled, executor='python', sink_processing=False):
+    """Return runtime capability gaps without rejecting persisted configuration.
+
+    A pipeline is user configuration.  Runtime capabilities decide whether an
+    individual step can produce a business result, but must never prevent the
+    algorithm task itself from being saved or started.
+    """
     import json
     steps = json.loads(raw) if isinstance(raw, str) and raw else raw
     if not steps:
-        return
+        return []
     validate_post_pipeline(steps)
+    issues = []
     if any(step.get('enabled') is not False and step.get('plugin') in
            ('line_cross', 'region_enter_exit', 'dwell_timer') for step in steps):
         if task_type != 'realtime' or not tracking_enabled:
-            raise ValueError('越线、区域进出和停留监测需要实时算法任务并开启目标追踪')
+            issues.append('越线、区域进出和停留监测需要实时算法任务并开启目标追踪')
         if executor == 'cpp':
-            raise ValueError('当前 C++ 执行器尚未输出目标轨迹 ID，请使用 Python 实时算法模式运行越线、进出和停留监测')
+            issues.append('当前 C++ 执行器尚未输出目标轨迹 ID')
         if sink_processing:
-            raise ValueError('连续轨迹插件暂不能与业务脚本或姿态分析同时启用，请分别创建任务')
+            issues.append('连续轨迹规则与业务脚本或姿态分析共用当前输出链路时可能不产出统计')
+    return issues
+
+
+def validate_post_pipeline_runtime(raw, task_type, tracking_enabled, executor='python', sink_processing=False):
+    """Validate structure and report, rather than raise for, runtime gaps."""
+    return post_pipeline_runtime_issues(
+        raw,
+        task_type,
+        tracking_enabled,
+        executor,
+        sink_processing,
+    )
