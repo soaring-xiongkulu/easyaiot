@@ -412,7 +412,7 @@ const scenes = [
 function applyScene(scene: typeof scenes[number]) {
   const meta = findPluginMeta(catalog.value, scene.plugin);
   if (!meta) return;
-  localSteps.value = toLocalSteps([DEFAULT_PIPELINE[0], { ...buildStepFromPlugin(meta), params: { ...scene.params }, fail_strategy: 'fail_closed' }, DEFAULT_PIPELINE[1]]);
+  localSteps.value = toLocalSteps([DEFAULT_PIPELINE[0], { ...buildStepFromPlugin(meta), params: { ...scene.params }, fail_strategy: 'fail_open' }, DEFAULT_PIPELINE[1]]);
   selectedIndex.value = 1;
 }
 
@@ -472,10 +472,10 @@ const selectedStep = computed(() => localSteps.value[selectedIndex.value] || nul
 const hasBoundaryPlugin = computed(() => localSteps.value.some(s => s.enabled !== false && TRACKING_PLUGINS.has(s.plugin)));
 const trackingWarning = computed(() => {
   if (!localSteps.value.some(s => s.enabled !== false && TRACKING_PLUGINS.has(s.plugin))) return '';
-  if (taskContext.value.executor === 'cpp') return '当前 C++ 执行器未输出轨迹 ID，请选择 Python 实时算法模式运行此场景。';
-  if (taskContext.value.sink_processing) return '连续轨迹监测暂不能与业务脚本或姿态分析同时启用，请分别创建任务。';
-  if (taskContext.value.task_type && taskContext.value.task_type !== 'realtime') return '越线、进出和停留监测需要连续视频，请选择实时算法任务。';
-  if (taskContext.value.tracking_enabled === false) return '请先在任务配置中开启目标追踪，再保存此场景。';
+  if (taskContext.value.executor === 'cpp') return '当前 C++ 执行器未输出轨迹 ID；规则可保存，运行时将自动跳过，不影响基础告警。';
+  if (taskContext.value.sink_processing) return '当前任务同时配置了业务脚本或姿态分析；规则可保存，无法执行时不影响主流程。';
+  if (taskContext.value.task_type && taskContext.value.task_type !== 'realtime') return '越线、进出和停留统计需要连续视频；规则可保存，无法执行时不影响主流程。';
+  if (taskContext.value.tracking_enabled === false) return '当前未开启目标追踪；规则可保存，无法执行时不影响主流程。';
   return '';
 });
 const selectedMeta = computed(() =>
@@ -666,11 +666,11 @@ function openDebugDrawer() {
 }
 
 function handleApply() {
-  if (trackingWarning.value) { createMessage.warning(trackingWarning.value); return; }
   const steps = fromLocalSteps(localSteps.value);
   const pipeline = isSameAsDefaultPipeline(steps) ? null : steps;
   onApplyRef.value?.(pipeline);
-  createMessage.success(pipeline ? '规则链已保存，提交任务后生效' : '已恢复默认规则链');
+  if (trackingWarning.value) createMessage.warning('规则链已保存；当前不具备的能力会在运行时自动跳过');
+  else createMessage.success(pipeline ? '规则链已保存，提交任务后生效' : '已恢复默认规则链');
   closeDrawer();
 }
 

@@ -2771,7 +2771,8 @@ const handleFieldValueChange = async (key: string, value: any) => {
       };
     }
   } else if (key === 'alert_event_enabled') {
-    // 如果关闭告警事件，同时关闭告警通知并清空后处理规则链
+    // 关闭告警事件只联动关闭告警通知。监测规则由几何工作区独立维护，表单提交时不带
+    // post_pipeline（见下方 delete values.post_pipeline），这里清的只是本地草稿，不会清空已保存的规则
     if (!value) {
       postPipeline.value = null;
       alertNotificationEnabled.value = false;

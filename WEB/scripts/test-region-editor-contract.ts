@@ -10,6 +10,35 @@ import {
   normalizeRegionModelScope,
   regionSyncSuccessMessage,
 } from '../src/views/camera/components/DeviceRegionDrawer/regionEditorContract';
+import { getRegionBindingRuntimeWarning } from '../src/views/camera/components/AlgorithmTask/regionPluginBindingPrerequisites';
+
+assert.equal(
+  getRegionBindingRuntimeWarning({
+    alert_event_enabled: true,
+    task_type: 'realtime',
+    executor: 'python',
+    tracking_enabled: true,
+  }, 'region_enter_exit'),
+  '',
+);
+assert.match(
+  getRegionBindingRuntimeWarning({
+    alert_event_enabled: true,
+    task_type: 'realtime',
+    executor: 'cpp',
+    tracking_enabled: true,
+  }, 'region_enter_exit'),
+  /配置仍可保存.*基础告警会继续/,
+);
+assert.equal(
+  getRegionBindingRuntimeWarning({
+    alert_event_enabled: true,
+    task_type: 'snap',
+    executor: 'cpp',
+    tracking_enabled: false,
+  }, 'headcount_gate'),
+  '',
+);
 
 const polygonPoints = [{ x: 0.2, y: 0.2 }];
 assert.equal(appendDistinctRegionPoint(polygonPoints, { x: 0.2, y: 0.2 }), false);
@@ -71,6 +100,7 @@ assert.equal(isRegionRevisionConflict({ response: { status: 400 } }), false);
 for (const relative of [
   'src/views/camera/components/DeviceRegionDrawer/index.vue',
   'src/views/camera/components/AlgorithmTask/DeviceRegionDetectionDrawer.vue',
+  'src/views/camera/components/AlgorithmTask/RegionPluginBindingPanel.vue',
   'src/views/camera/components/AlgorithmTask/index.vue',
 ]) {
   const filename = resolve(process.cwd(), relative);
@@ -78,6 +108,32 @@ for (const relative of [
   const parsed = parse(source, { filename });
   assert.deepEqual(parsed.errors, [], `${relative} must remain a valid Vue SFC`);
 }
+
+const bindingPanelSource = readFileSync(
+  resolve(process.cwd(), 'src/views/camera/components/AlgorithmTask/RegionPluginBindingPanel.vue'),
+  'utf8',
+);
+assert.doesNotMatch(bindingPanelSource, /saveAsPaused|disable_sink_processing|sinkConflict/);
+assert.match(bindingPanelSource, /不影响任务检测和基础告警/);
+
+const pipelineDrawerSource = readFileSync(
+  resolve(process.cwd(), 'src/views/camera/components/AlgorithmTask/PostPipelineDrawer.vue'),
+  'utf8',
+);
+assert.doesNotMatch(pipelineDrawerSource, /if \(trackingWarning\.value\) \{[^}]*return;/);
+
+// 监测规则由几何工作区独立维护：任务表单提交时必须剔除 post_pipeline，
+// 关闭告警事件也只能收起本地草稿，不能把已保存的规则随表单清空
+const taskModalSource = readFileSync(
+  resolve(process.cwd(), 'src/views/camera/components/AlgorithmTask/AlgorithmTaskModal.vue'),
+  'utf8',
+);
+assert.match(taskModalSource, /delete values\.post_pipeline;/);
+assert.doesNotMatch(taskModalSource, /values\.post_pipeline\s*=[^=]/);
+assert.match(
+  taskModalSource,
+  /key === 'alert_event_enabled'\) \{[\s\S]{0,400}?postPipeline\.value = null;/,
+);
 
 const taskListSource = readFileSync(
   resolve(process.cwd(), 'src/views/camera/components/AlgorithmTask/index.vue'),

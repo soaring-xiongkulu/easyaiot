@@ -17,7 +17,6 @@
     <a-tabs v-model:active-key="activeTab" size="small">
       <a-tab-pane key="rule" tab="规则设置">
         <a-alert v-if="warning" type="warning" show-icon :message="warning" />
-        <a-alert v-else-if="sinkConflict" type="warning" show-icon message="此连续轨迹规则需要关闭任务的业务脚本、姿态分析和姿态意图分析。可在下方确认关闭并绑定；如需保留这些功能，请使用独立任务。" />
         <a-alert
           v-if="state?.legacy_plugins.length"
           type="info"
@@ -34,7 +33,7 @@
           <span>{{ region.region_name }}</span
           ><b>→</b><span>{{ pluginName }}</span
           ><a-tag :color="bound ? 'green' : 'default'">{{
-            bound ? (bound.enabled === false ? '已暂停' : '已绑定') : '待绑定'
+            bound ? (bound.enabled === false ? '已暂停' : warning ? '已绑定·待运行条件' : '已绑定') : '待绑定'
           }}</a-tag>
         </div>
         <div v-if="plugin === 'line_cross'" class="field">
@@ -74,17 +73,10 @@
             v-model:checked="enabled"
           checked-children="启用"
             un-checked-children="暂停"
-          /><a-popconfirm
-            v-if="sinkConflict && !warning"
-            title="将关闭此任务的业务脚本、姿态分析和姿态意图分析，并保存当前规则。是否继续？"
-            @confirm="save(false, true)"
-          ><a-button type="primary" :loading="busy" :disabled="busy || saving || !state">
-            关闭冲突功能并{{ bound ? '保存规则' : '建立绑定' }}
-          </a-button></a-popconfirm><a-button
-            v-else
+          /><a-button
             type="primary"
             :loading="busy"
-            :disabled="busy || saving || !!warning || !state"
+            :disabled="busy || saving || !state"
             @click="save(false)"
             >{{ bound ? '保存规则' : '建立绑定' }}</a-button
           ><a-popconfirm
@@ -156,6 +148,7 @@ const ATabPane = ATabs.TabPane;
 import dayjs from 'dayjs';
 import { formatApiErrorMessage } from '@/views/camera/utils/apiErrorMessage';
 import type { DeviceDetectionRegion } from '@/api/device/device_detection_region';
+import { getRegionBindingRuntimeWarning } from './regionPluginBindingPrerequisites';
 import {
   savePostRegionBinding,
   getPostBusinessResults,
@@ -214,19 +207,7 @@ const eventOptions = [
 ];
 const warning = computed(() => {
   if (!props.state) return '正在加载规则配置';
-  const t = props.state.task;
-  if (!t.alert_event_enabled) return '请先在任务设置中开启告警事件并保存任务，再配置监测规则。';
-  if (
-    plugin.value !== 'headcount_gate' &&
-    (t.task_type !== 'realtime' || t.executor === 'cpp' || !t.tracking_enabled)
-  )
-    return '此规则需要 Python 实时模式并开启目标追踪，请先修改并保存任务设置。';
-  return '';
-});
-const sinkConflict = computed(() => {
-  const t = props.state?.task;
-  return enabled.value && plugin.value !== 'headcount_gate' && !!t &&
-    !!(t.post_process_enabled || t.pose_analysis_enabled || t.pose_intent_enabled);
+  return getRegionBindingRuntimeWarning(props.state.task, plugin.value);
 });
 function loadDraft() {
   failedDraft.value=false;
@@ -248,7 +229,7 @@ function loadDraft() {
   enabled.value = bound.value?.enabled !== false;
   feedback.value = '';
 }
-async function save(remove: boolean, disableSinkProcessing = false) {
+async function save(remove: boolean) {
   if (!props.state || props.region.id <= 0) return;
   busy.value = true;
   feedback.value = '';
@@ -259,13 +240,13 @@ async function save(remove: boolean, disableSinkProcessing = false) {
       params: params.value,
       enabled: enabled.value,
       remove,
-      disable_sink_processing: disableSinkProcessing,
     });
     emit('saved', state);
     failedDraft.value=false;
-    feedbackType.value = state.runtime_sync_status === 'pending' ? 'warning' : 'success';
-    feedback.value =
-      state.runtime_sync_status === 'pending'
+    feedbackType.value = warning.value || state.runtime_sync_status === 'pending' ? 'warning' : 'success';
+    feedback.value = warning.value
+      ? '规则已保存；当前运行条件下自动跳过，不影响任务检测和基础告警'
+      : state.runtime_sync_status === 'pending'
         ? '规则已保存，运行配置同步中'
         : state.runtime_sync_status === 'not_running'
           ? '规则已保存，将在任务启动时生效'
