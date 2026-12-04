@@ -218,7 +218,7 @@ sudo bash RUNTIME-RK3588/install_linux.sh build
 }
 ```
 
-板端不部署 POST 定制后处理，安装器因此让运行进程默认带着 `POST_ENABLED=false` 启动：不关掉它，POST 探活失败会按 closed 策略把告警全部抑制。确需让盒子的事件进入中心 POST 时再覆盖它，并一并提供 `NACOS_SERVER`（或 `POST_BASE_URL`），否则告警同样会被抑制：systemd 下用 `systemctl edit easyaiot-runtime-rk3588@.service` 加 drop-in；没有 systemd 时执行 `sudo env POST_ENABLED=true bash RUNTIME-RK3588/install_linux.sh start`。
+板端不部署 POST 定制后处理，安装器因此让运行进程默认带着 `POST_ENABLED=false` 启动，告警直接发布。确需让盒子的事件进入中心 POST 时再覆盖它，并一并提供 `NACOS_SERVER`（或 `POST_BASE_URL`）：systemd 下用 `systemctl edit easyaiot-runtime-rk3588@.service` 加 drop-in；没有 systemd 时执行 `sudo env POST_ENABLED=true bash RUNTIME-RK3588/install_linux.sh start`。POST 探活失败时默认 fail-open，告警带着旁路标记直接发布，不会阻塞；要求 POST 不可用即抑制告警时再显式设置 `POST_FAIL_STRATEGY=closed`。
 
 交叉编译时必须提供 aarch64 RK3588 工具链，并通过 `ROCKCHIP_SDK_ROOT` 指向包含 RKNN/RGA/MPP 头文件和库的 SDK sysroot。CMake 在非 aarch64 或依赖缺失时会直接报错。
 

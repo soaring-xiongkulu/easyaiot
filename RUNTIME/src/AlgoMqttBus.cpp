@@ -409,7 +409,7 @@ bool AlgoMqttBus::postFailoverOpen() {
         return strategy == "open";
     }
     const char* env = std::getenv("POST_FAILOVER_OPEN");
-    if (!env || !*env) return false;
+    if (!env || !*env) return true;
     std::string v(env);
     for (auto& c : v) {
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');

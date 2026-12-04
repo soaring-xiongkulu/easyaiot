@@ -26,7 +26,7 @@ public:
     static bool postEnabled();
     static bool postIngressEnabled();
 
-    /** POST_FAIL_STRATEGY=open or legacy POST_FAILOVER_OPEN=true; default fail-closed. */
+    /** POST_FAIL_STRATEGY=open or legacy POST_FAILOVER_OPEN=true; default fail-open. */
     static bool postFailoverOpen();
 
     /** Probe cluster: Nacos healthy instances, else GET {POST_BASE_URL}/readyz. */

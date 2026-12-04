@@ -82,6 +82,9 @@ class TaskModelRegionContractTest(unittest.TestCase):
             ({'POST_ENABLED': 'true', 'POST_INGRESS_TRANSPORT': 'mqtt', 'POST_FAIL_STRATEGY': 'closed'}, False, 'drop'),
             ({'POST_ENABLED': 'true', 'POST_INGRESS_TRANSPORT': 'off', 'POST_FAIL_STRATEGY': 'open'}, True, 'bypass'),
             ({'POST_ENABLED': 'true', 'POST_INGRESS_TRANSPORT': 'off', 'POST_FAIL_STRATEGY': 'closed'}, True, 'drop'),
+            # 未配置策略时默认 fail-open；旧开关显式关闭仍然生效。
+            ({'POST_ENABLED': 'true', 'POST_INGRESS_TRANSPORT': 'mqtt', 'POST_FAIL_STRATEGY': ''}, False, 'bypass'),
+            ({'POST_ENABLED': 'true', 'POST_INGRESS_TRANSPORT': 'mqtt', 'POST_FAIL_STRATEGY': '', 'POST_FAILOVER_OPEN': 'false'}, False, 'drop'),
         ]
         for env, ready, expected in cases:
             with self.subTest(env=env, ready=ready), \

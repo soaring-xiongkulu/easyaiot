@@ -7,7 +7,7 @@
   任务走 HTTP 告警时由拉起方调用 disable_post_for_http_alerts 置 POST_ENABLED=false
 - ALERT_HOOK_URL：总线关闭时的告警 hook 地址；未配置时按部署形态解析（edge → 本机 VIDEO）
 - POST_INGRESS_TRANSPORT：InferEvent 进入 POST 的通道，首期支持 mqtt/off
-- POST_FAIL_STRATEGY：POST 不可用时 closed（默认）或 open
+- POST_FAIL_STRATEGY：POST 不可用时 open（默认，直发基础告警）或 closed（抑制直发告警）
 - MQTT_BROKER_URLS：broker 列表（host:port，逗号分隔）
 - MQTT_ALGO_TENANT / MQTT_ALGO_USERNAME / MQTT_ALGO_PASSWORD / MQTT_ALGO_CLIENT_ID
 - COMPUTE_NODE_ID / NODE_ID：可选，写入 payload.node_id
@@ -283,11 +283,11 @@ def post_enabled() -> bool:
 
 
 def post_failover_open() -> bool:
-    """POST 不可用时是否 fail-open；新配置优先，默认 fail-closed。"""
+    """POST 不可用时是否 fail-open；可选后处理默认不阻断告警。"""
     strategy = (os.getenv('POST_FAIL_STRATEGY') or '').strip().lower()
     if strategy:
         return strategy == 'open'
-    val = (os.getenv('POST_FAILOVER_OPEN') or 'false').strip().lower()
+    val = (os.getenv('POST_FAILOVER_OPEN') or 'true').strip().lower()
     return val in {'1', 'true', 'yes', 'on'}
 
 

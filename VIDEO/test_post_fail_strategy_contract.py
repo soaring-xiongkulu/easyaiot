@@ -2,12 +2,24 @@
 import os
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 ROOT = Path(os.environ.get('EASYAIOT_CONTRACT_ROOT', Path(__file__).resolve().parents[1]))
 
 
 class PostFailStrategyProducerContractTest(unittest.TestCase):
+    def test_unconfigured_strategy_defaults_to_fail_open(self):
+        # 后处理是可选能力：未显式配置时，POST 不可用不能把基础告警整体拦住。
+        from app.utils import algo_mqtt_bus as bus
+
+        with patch.dict(os.environ, {'POST_FAIL_STRATEGY': '', 'POST_FAILOVER_OPEN': ''}, clear=True):
+            self.assertTrue(bus.post_failover_open())
+        for relative in ('RUNTIME/src/AlgoMqttBus.cpp', 'RUNTIME-RK3588/src/AlgoMqttBus.cpp'):
+            source = (ROOT / relative).read_text(encoding='utf-8')
+            with self.subTest(path=relative):
+                self.assertIn('if (!env || !*env) return true;', source)
+
     def test_all_python_producers_have_explicit_closed_drop_branch(self):
         relative_paths = [
             'VIDEO/services/realtime_algorithm_service/run_deploy.py',

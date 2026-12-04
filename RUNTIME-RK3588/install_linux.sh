@@ -434,7 +434,8 @@ After=network-online.target
 
 [Service]
 Type=simple
-# RUNTIME 未设置 POST_ENABLED 时按 true 处理，而板端没有 Nacos/POST：探活失败会按 closed 策略抑制全部告警。
+# RUNTIME 未设置 POST_ENABLED 时按 true 处理，而板端没有 Nacos/POST：保持关闭让告警直接发布，
+# 不必先等探活失败再按旁路直发（POST_FAIL_STRATEGY=closed 时甚至会全部抑制）。
 # 确需接入中心 POST 的定制后处理时，用 drop-in 覆盖（systemctl edit）。
 Environment=POST_ENABLED=false
 WorkingDirectory=${PREFIX}

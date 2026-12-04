@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """板端原生运行时的 POST 开关。
 
-RUNTIME 未设置 POST_ENABLED 时按 true 处理；板端没有 POST 服务，探活失败后 closed 策略会抑制全部告警。
+RUNTIME 未设置 POST_ENABLED 时按 true 处理；板端没有 POST 服务，保持关闭让告警直接发布，
+不必等探活失败后按旁路直发（POST_FAIL_STRATEGY=closed 时还会全部抑制）。
 安装器只有两条启动路径（systemd 模板实例、无 systemd 时的 nohup），两条都必须带上 POST_ENABLED=false。
 """
 import os

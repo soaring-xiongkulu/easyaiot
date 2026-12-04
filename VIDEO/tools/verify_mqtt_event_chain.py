@@ -108,8 +108,8 @@ def main() -> int:
             'ALERT_HOOK_URL' not in text and '/video/alert/hook' not in text,
         )
 
-    # 2b) 拉起算法子进程时，HTTP 告警形态下必须关闭 POST：否则 POST 未就绪按 closed 策略抑制，
-    #     告警根本到不了 publish_alert 的 HTTP 回退
+    # 2b) 拉起算法子进程时，HTTP 告警形态下必须关闭 POST：否则 POST 探活尚未翻转时告警会改投到不可用的
+    #     MQTT，探活失败后 closed 策略还会直接抑制，两种情况都到不了 publish_alert 的 HTTP 回退
     for rel in ('app/services/algorithm_task_daemon.py', 'app/services/patrol_session_service.py'):
         text = (VIDEO / rel).read_text(encoding='utf-8')
         check(f'{rel} HTTP 告警时关闭子进程 POST', 'disable_post_for_http_alerts(env)' in text)
