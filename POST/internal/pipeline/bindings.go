@@ -41,7 +41,12 @@ func boundRegionIDs(step config.PipelineStep) []int64 {
 
 func runBindings(opt Options, event contract.InferEvent, task config.TaskConfig, regions []config.Region) Result {
 	var common []config.PipelineStep
-	var matched []contract.Detection
+	// Bound rules are optional side subscriptions.  Seed the output with the
+	// original detections so a missing/non-matching/unsupported binding cannot
+	// suppress the task's ordinary alert path.  Triggered synthetic detections
+	// (for example a synthesized exit) are merged below.
+	matched := make([]contract.Detection, len(event.Detections))
+	copy(matched, event.Detections)
 	enrichment := map[string]any{}
 	var rules []map[string]any
 	var traces []StepTrace
@@ -49,18 +54,16 @@ func runBindings(opt Options, event contract.InferEvent, task config.TaskConfig,
 	for _, step := range task.EffectivePipeline() {
 		ids := boundRegionIDs(step)
 		if len(ids) == 0 {
-			if step.Plugin != "region_gate" {
-				if step.Plugin == "default_pass" {
-					params := map[string]any{}
-					for k, v := range step.Params {
-						if k != "monitoring_mode" {
-							params[k] = v
-						}
+			if step.Plugin == "default_pass" {
+				params := map[string]any{}
+				for k, v := range step.Params {
+					if k != "monitoring_mode" {
+						params[k] = v
 					}
-					step.Params = params
 				}
-				common = append(common, step)
+				step.Params = params
 			}
+			common = append(common, step)
 			continue
 		}
 		if !step.IsEnabled() {
@@ -107,7 +110,9 @@ func runBindings(opt Options, event contract.InferEvent, task config.TaskConfig,
 				exists := false
 				for _, old := range matched {
 					sameTarget := old.TrackID > 0 && det.TrackID > 0 && old.TrackID == det.TrackID
-					if old.TrackID <= 0 && det.TrackID <= 0 { sameTarget = old.BBox == det.BBox && old.ClassName == det.ClassName }
+					if old.TrackID <= 0 && det.TrackID <= 0 {
+						sameTarget = old.BBox == det.BBox && old.ClassName == det.ClassName
+					}
 					if sameTarget && sameDetectionModel(old, det) {
 						exists = true
 						break
