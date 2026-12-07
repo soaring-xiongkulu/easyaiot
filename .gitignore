@@ -116,6 +116,7 @@ RUNTIME/VERSION
 RUNTIME/models/*
 !RUNTIME/models/coco.names
 RUNTIME-RK3588/models/*.rknn
+!RUNTIME-RK3588/models/yolov8n-rk3588-int8.rknn
 RUNTIME-RK3588/models/yolov8n-rockchip-9out.onnx
 RUNTIME/config/task_*.ini
 # VIDEO stream-forward 运行时自动生成（含设备凭据，勿提交；示例见 forward.example.ini）

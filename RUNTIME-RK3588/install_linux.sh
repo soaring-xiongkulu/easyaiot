@@ -762,7 +762,7 @@ RUNTIME-RK3588 多路独立部署
 
 推荐流程：
   cp RUNTIME-RK3588/config/standalone.tasks.example.json ./rk3588.tasks.json
-  # 编辑 models（模型库）和 tasks（多路 RTSP；每路引用一个或多个模型）
+  # 内置模型已可用；编辑 tasks 中的 RTSP。新增业务模型时再扩展 models。
   sudo bash .scripts/docker/install_linux.sh rk3588 install ./rk3588.tasks.json
 
 约定与 RUNTIME 一致：realtime 一路 RTSP 一份 INI、一个受监管进程；一份 INI

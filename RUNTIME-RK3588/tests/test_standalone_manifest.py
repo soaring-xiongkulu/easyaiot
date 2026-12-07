@@ -72,6 +72,38 @@ class StandaloneManifestTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("未定义模型", result.stderr)
 
+    def test_builtin_model_alias_uses_default_model_directory(self):
+        (self.base / "builtin.rknn").write_bytes(b"builtin-model")
+        document = self.document()
+        document["models"] = {
+            "people": {"path": "builtin:builtin.rknn", "classes": "builtin:classes.names"},
+        }
+        document["tasks"] = [
+            {"id": "gate", "rtsp_url": "rtsp://camera/gate", "models": ["people"]},
+        ]
+        result, _ = self.run_compile(document)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_missing_rknn_has_actionable_message(self):
+        document = self.document()
+        document["models"]["people"]["path"] = "missing.rknn"
+        result, _ = self.run_compile(document)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("builtin:yolov8n-rk3588-int8.rknn", result.stderr)
+
+    def test_bundled_example_compiles_with_bundled_model(self):
+        output = self.base / "bundled-out"
+        result = subprocess.run([
+            "python3", str(SCRIPT), "compile",
+            "--manifest", str(ROOT / "config" / "standalone.tasks.example.json"),
+            "--output", str(output),
+            "--prefix", "/opt/easyaiot/RUNTIME-RK3588",
+            "--log-dir", "/var/log/easyaiot/runtime-rk3588",
+            "--default-classes", str(ROOT / "models" / "coco.names"),
+        ], text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("2 路 RTSP、1 个 RKNN 模型", result.stdout)
+
     def test_tasks_raise_no_alarm_by_default(self):
         result, output = self.run_compile(self.document())
         self.assertEqual(result.returncode, 0, result.stderr)

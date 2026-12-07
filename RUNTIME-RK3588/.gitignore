@@ -5,4 +5,5 @@
 __pycache__/
 *.pyc
 /models/*.rknn
+!/models/yolov8n-rk3588-int8.rknn
 /models/yolov8n-rockchip-9out.onnx

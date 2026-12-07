@@ -67,13 +67,32 @@ def boolean(value: Any, label: str) -> bool:
     return value
 
 
-def resolve_file(value: Any, label: str, manifest_dir: Path, suffix: str | None = None) -> Path:
+def resolve_file(
+    value: Any,
+    label: str,
+    manifest_dir: Path,
+    suffix: str | None = None,
+    builtin_dir: Path | None = None,
+) -> Path:
     raw = clean_text(value, label)
-    path = Path(raw).expanduser()
-    if not path.is_absolute():
-        path = manifest_dir / path
+    if raw.startswith("builtin:"):
+        filename = raw.removeprefix("builtin:")
+        require(bool(filename) and Path(filename).name == filename,
+                f"{label} 的 builtin: 只能引用内置模型目录中的文件名")
+        require(builtin_dir is not None, f"{label} 无法解析内置模型: {raw}")
+        path = builtin_dir / filename
+    else:
+        path = Path(raw).expanduser()
+        if not path.is_absolute():
+            path = manifest_dir / path
     path = path.resolve()
-    require(path.is_file(), f"{label} 不存在或不是文件: {path}")
+    missing_hint = ""
+    if suffix == ".rknn":
+        missing_hint = (
+            "；请使用发行包内置的 builtin:yolov8n-rk3588-int8.rknn，"
+            "或先运行 RUNTIME-RK3588/scripts/prepare_yolov8n_rk3588.sh 生成兼容模型"
+        )
+    require(path.is_file(), f"{label} 不存在或不是文件: {path}{missing_hint}")
     require(path.stat().st_size > 0, f"{label} 是空文件: {path}")
     if suffix:
         require(path.suffix.lower() == suffix, f"{label} 必须是 {suffix} 文件: {path}")
@@ -239,9 +258,15 @@ def compile_manifest(
     for raw_key, raw_model in raw_models.items():
         key = safe_id(raw_key, "模型键")
         require(isinstance(raw_model, dict), f"models.{key} 必须是对象")
-        source = resolve_file(raw_model.get("path"), f"models.{key}.path", manifest_dir, ".rknn")
+        source = resolve_file(
+            raw_model.get("path"), f"models.{key}.path", manifest_dir, ".rknn",
+            default_classes.parent,
+        )
         classes_value = raw_model.get("classes") or str(default_classes)
-        classes = resolve_file(classes_value, f"models.{key}.classes", manifest_dir)
+        classes = resolve_file(
+            classes_value, f"models.{key}.classes", manifest_dir,
+            builtin_dir=default_classes.parent,
+        )
         expected_sha = raw_model.get("sha256")
         if expected_sha:
             expected_sha = clean_text(expected_sha, f"models.{key}.sha256").lower()

@@ -10,7 +10,7 @@
     "enable_perf_query": false
   },
   "control_plane": {
-    "enabled": true,
+    "enabled": false,
     "url": "http://192.168.1.10:48080/admin-api/video/edge",
     "join_token": "请替换为中心平台 EDGE_ENROLL_TOKEN",
     "node_name": "园区北区-RK3588-01",
@@ -38,14 +38,9 @@
   },
   "models": {
     "person_vehicle": {
-      "path": "/home/rock/models/person-vehicle-int8.rknn",
-      "classes": "/home/rock/models/coco.names",
-      "business_model_id": 101
-    },
-    "helmet": {
-      "path": "/home/rock/models/helmet-int8.rknn",
-      "classes": "/home/rock/models/helmet.names",
-      "business_model_id": 102
+      "path": "builtin:yolov8n-rk3588-int8.rknn",
+      "classes": "builtin:coco.names",
+      "sha256": "249f097a108901fa9acbd74ac037f88a0a3d7e3be9ede7ddc07b824dcade3f1a"
     }
   },
   "tasks": [
@@ -54,7 +49,7 @@
       "device_id": "camera-north-gate",
       "device_name": "园区北门",
       "rtsp_url": "rtsp://user:password@192.168.1.101/stream1",
-      "models": ["person_vehicle", "helmet"],
+      "models": ["person_vehicle"],
       "control_port": 8201
     },
     {

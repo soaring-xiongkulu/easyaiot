@@ -19,6 +19,7 @@ $RUN install -d "$INSTALL_DIR/bin" "$INSTALL_DIR/config" "$INSTALL_DIR/models" "
 $RUN install -m 0755 "$SOURCE/bin/RUNTIME" "$INSTALL_DIR/bin/RUNTIME"
 $RUN install -m 0755 "$SOURCE/bin/RUNTIME-RK3588-BENCH" "$INSTALL_DIR/bin/RUNTIME-RK3588-BENCH"
 $RUN install -m 0644 "$SOURCE/config/config.example.ini" "$INSTALL_DIR/config/config.example.ini"
+$RUN install -m 0644 "$SOURCE/config/standalone.tasks.example.json" "$INSTALL_DIR/config/standalone.tasks.example.json"
 $RUN install -m 0644 "$SOURCE/README.md" "$INSTALL_DIR/README.md"
 $RUN install -m 0755 "$SOURCE/scripts/rk3588_preflight.sh" "$INSTALL_DIR/scripts/rk3588_preflight.sh"
 $RUN install -m 0755 "$SOURCE/scripts/smoke_runtime.sh" "$INSTALL_DIR/scripts/smoke_runtime.sh"
@@ -26,6 +27,9 @@ $RUN install -m 0755 "$SOURCE/scripts/convert_rknn_model.py" "$INSTALL_DIR/scrip
 $RUN install -m 0755 "$SOURCE/scripts/prepare_yolov8n_rk3588.sh" "$INSTALL_DIR/scripts/prepare_yolov8n_rk3588.sh"
 if compgen -G "$SOURCE/models/*.rknn" >/dev/null; then
   $RUN install -m 0644 "$SOURCE"/models/*.rknn "$INSTALL_DIR/models/"
+fi
+if compgen -G "$SOURCE/models/*.names" >/dev/null; then
+  $RUN install -m 0644 "$SOURCE"/models/*.names "$INSTALL_DIR/models/"
 fi
 [[ ! -f "$SOURCE/VERSION" ]] || $RUN install -m 0644 "$SOURCE/VERSION" "$INSTALL_DIR/VERSION"
 bash "$INSTALL_DIR/scripts/smoke_runtime.sh" "$INSTALL_DIR/bin/RUNTIME"
