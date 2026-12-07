@@ -74,19 +74,21 @@ bash RUNTIME-RK3588/install_linux.sh preflight
 
 输出 `RK3588_PREFLIGHT_OK` 再继续；缺节点或库时先按上面的“强制运行条件”补齐。
 
-### 2. 准备模型和类别文件
+### 2. 确认内置模型和类别文件
 
-运行时只接受 Rockchip Model Zoo 优化版 YOLOv8n INT8 RKNN（1 输入 9 输出）。把 `.rknn` 放到盒子上的一个固定目录，例如 `/opt/models`；类别文件可以直接用仓库自带的 [coco.names](models/coco.names)：
+发行包已经内置 Rockchip Model Zoo 优化版 YOLOv8n INT8 RKNN（1 输入 9 输出）和 [coco.names](models/coco.names)，可检测 COCO 中的人员、汽车、公交车、卡车等类别。先确认文件和校验值：
 
 ```bash
-ls -l /opt/models/yolov8n-rk3588-int8.rknn RUNTIME-RK3588/models/coco.names
+ls -lh RUNTIME-RK3588/models/yolov8n-rk3588-int8.rknn RUNTIME-RK3588/models/coco.names
+sha256sum RUNTIME-RK3588/models/yolov8n-rk3588-int8.rknn
+# 期望：249f097a108901fa9acbd74ac037f88a0a3d7e3be9ede7ddc07b824dcade3f1a
 ```
 
-没有 `.rknn` 时，先在转换机按下面的“RKNN 模型”一节生成，再把文件拷到盒子。
+示例中的 `builtin:` 会从本发行包的 `RUNTIME-RK3588/models` 解析文件，因此复制清单后不用再改模型路径。平台演示库中的人、安全帽、反光衣等 12 条记录仍是通用 `.pt`/单输出 `.onnx`，不是这套运行时可加载的 RKNN；需要按下面“RKNN 模型”的契约分别重新导出后才能加入清单。
 
 ### 3. 写一份最小任务清单
 
-第一次先不接平台，只跑一路视频；把模型路径和 RTSP 地址换成真实值：
+第一次先不接平台，只跑一路视频；保留内置模型引用，把 RTSP 地址换成真实值：
 
 ```bash
 cat > rk3588.tasks.json <<'JSON'
@@ -96,8 +98,9 @@ cat > rk3588.tasks.json <<'JSON'
   "remote_access": { "enabled": false },
   "models": {
     "person_vehicle": {
-      "path": "/opt/models/yolov8n-rk3588-int8.rknn",
-      "classes": "RUNTIME-RK3588/models/coco.names"
+      "path": "builtin:yolov8n-rk3588-int8.rknn",
+      "classes": "builtin:coco.names",
+      "sha256": "249f097a108901fa9acbd74ac037f88a0a3d7e3be9ede7ddc07b824dcade3f1a"
     }
   },
   "tasks": [
@@ -224,7 +227,7 @@ sudo bash RUNTIME-RK3588/install_linux.sh build
 
 ## RKNN 模型
 
-运行时只接受 **Rockchip Model Zoo 优化版 YOLOv8n INT8 RKNN**。它必须是 1 输入、9 输出：三个尺度各包含 DFL 框、分类分数和分数和张量。普通 Ultralytics 单输出 ONNX/RKNN、FP 模型以及其他输出契约会在启动时被拒绝，避免“能运行但结果错”或悄悄走低性能路径。
+运行时只接受 **Rockchip Model Zoo 优化版 YOLOv8n INT8 RKNN**。它必须是 1 输入、9 输出：三个尺度各包含 DFL 框、分类分数和分数和张量。普通 Ultralytics 单输出 ONNX/RKNN、FP 模型以及其他输出契约会在启动时被拒绝，避免“能运行但结果错”或悄悄走低性能路径。发行包内置模型由 RKNN-Toolkit2 2.3.2 生成；若盒子的 `librknnrt` 版本不兼容，使用匹配盒子运行库版本的 Toolkit2 重新生成。
 
 在安装 RKNN-Toolkit2 的转换机上下载官方优化 ONNX 并转换：
 

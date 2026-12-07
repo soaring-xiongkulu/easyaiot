@@ -51,19 +51,21 @@ bash RUNTIME-RK3588/install_linux.sh preflight
 
 Continue when it prints `RK3588_PREFLIGHT_OK`; a missing node or library means the host does not meet the conditions above.
 
-### 2. Prepare the model and class names
+### 2. Verify the bundled model and class names
 
-Only the Rockchip Model Zoo optimized YOLOv8n INT8 RKNN (one input, nine outputs) is accepted. Put the `.rknn` in a stable directory on the box, such as `/opt/models`; the repository already ships the [coco.names](models/coco.names) class file:
+The package includes a Rockchip Model Zoo optimized YOLOv8n INT8 RKNN (one input, nine outputs) and [coco.names](models/coco.names). It detects COCO classes such as people, cars, buses, and trucks. Verify the files first:
 
 ```bash
-ls -l /opt/models/yolov8n-rk3588-int8.rknn RUNTIME-RK3588/models/coco.names
+ls -lh RUNTIME-RK3588/models/yolov8n-rk3588-int8.rknn RUNTIME-RK3588/models/coco.names
+sha256sum RUNTIME-RK3588/models/yolov8n-rk3588-int8.rknn
+# expected: 249f097a108901fa9acbd74ac037f88a0a3d7e3be9ede7ddc07b824dcade3f1a
 ```
 
-If you do not have the `.rknn` yet, generate it on a conversion host as described under "Models", then copy it to the box.
+The manifest's `builtin:` references resolve files from this package's `RUNTIME-RK3588/models` directory. The twelve demo model records in the platform are generic `.pt` or single-output `.onnx` assets, not compatible RKNN files; each must be exported to the contract below before it can be added to a manifest.
 
 ### 3. Write a minimal manifest
 
-Start offline with one stream; replace the model path and RTSP URL with real values:
+Start offline with one stream; keep the bundled model reference and replace the RTSP URL:
 
 ```bash
 cat > rk3588.tasks.json <<'JSON'
@@ -73,8 +75,9 @@ cat > rk3588.tasks.json <<'JSON'
   "remote_access": { "enabled": false },
   "models": {
     "person_vehicle": {
-      "path": "/opt/models/yolov8n-rk3588-int8.rknn",
-      "classes": "RUNTIME-RK3588/models/coco.names"
+      "path": "builtin:yolov8n-rk3588-int8.rknn",
+      "classes": "builtin:coco.names",
+      "sha256": "249f097a108901fa9acbd74ac037f88a0a3d7e3be9ede7ddc07b824dcade3f1a"
     }
   },
   "tasks": [
@@ -174,7 +177,7 @@ The MQTT agent is installed only when platform enrollment is enabled, and frpc o
 
 ## Models
 
-Only the Rockchip Model Zoo optimized YOLOv8n INT8 `.rknn` contract is accepted: one input and nine outputs (DFL boxes, class scores, and score sum for three scales).
+Only the Rockchip Model Zoo optimized YOLOv8n INT8 `.rknn` contract is accepted: one input and nine outputs (DFL boxes, class scores, and score sum for three scales). The bundled model was built with RKNN-Toolkit2 2.3.2; rebuild it with the Toolkit2 version matching the box's `librknnrt` if that runtime is incompatible.
 
 ```bash
 ./RUNTIME-RK3588/scripts/prepare_yolov8n_rk3588.sh \

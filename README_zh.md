@@ -156,7 +156,7 @@ bash RUNTIME/install_linux.sh status               # 验收：二进制与节点
 
 ```bash
 cp RUNTIME-RK3588/config/standalone.tasks.example.json ./rk3588.tasks.json
-# 改清单：模型路径、RTSP 地址，并把 control_plane.enabled 设为 false（示例默认是 true）
+# 已内置 RK3588 INT8 模型；只需改 RTSP 地址，接入中心时再打开 control_plane.enabled
 bash .scripts/docker/install_linux.sh rk3588 config-check ./rk3588.tasks.json
 sudo bash .scripts/docker/install_linux.sh rk3588 install ./rk3588.tasks.json
 # 启动 / 停止 / 重启 / 状态（install 后已自动启动；可跟任务 ID 只操作一路）

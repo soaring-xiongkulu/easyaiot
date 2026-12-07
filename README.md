@@ -160,7 +160,7 @@ bash RUNTIME/install_linux.sh status               # Acceptance: binary and node
 
 ```bash
 cp RUNTIME-RK3588/config/standalone.tasks.example.json ./rk3588.tasks.json
-# Edit the manifest: model paths, RTSP URLs, and set control_plane.enabled to false (the example defaults to true)
+# The RK3588 INT8 model is bundled; edit the RTSP URLs. Enable control_plane only when joining a center.
 bash .scripts/docker/install_linux.sh rk3588 config-check ./rk3588.tasks.json
 sudo bash .scripts/docker/install_linux.sh rk3588 install ./rk3588.tasks.json
 # Start / stop / restart / status (already running after install; append a task ID to operate one stream)
