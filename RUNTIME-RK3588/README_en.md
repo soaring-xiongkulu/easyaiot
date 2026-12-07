@@ -177,7 +177,12 @@ The MQTT agent is installed only when platform enrollment is enabled, and frpc o
 
 ## Models
 
-Only the Rockchip Model Zoo optimized YOLOv8n INT8 `.rknn` contract is accepted: one input and nine outputs (DFL boxes, class scores, and score sum for three scales). The bundled model was built with RKNN-Toolkit2 2.3.2; rebuild it with the Toolkit2 version matching the box's `librknnrt` if that runtime is incompatible.
+Only RK3588-specific INT8 `.rknn` files are accepted, with one of two output contracts:
+
+- **YOLOv8/YOLO11** (the Rockchip Model Zoo convention): one input and nine outputs (DFL boxes, class scores, and score sum for three scales). The bundled YOLOv8n uses this contract.
+- **YOLO26**: one input and two outputs, the decoded N-channel class scores and the 4-channel boxes.
+
+Generic Ultralytics single-output ONNX/RKNN files, FP models, and any other output contract are rejected at startup, so a model never runs with wrong results or drops to a slow path. The bundled model was built with RKNN-Toolkit2 2.3.2; rebuild it with the Toolkit2 version matching the box's `librknnrt` if that runtime is incompatible.
 
 ```bash
 ./RUNTIME-RK3588/scripts/prepare_yolov8n_rk3588.sh \
@@ -185,6 +190,18 @@ Only the Rockchip Model Zoo optimized YOLOv8n INT8 `.rknn` contract is accepted:
 ```
 
 The script downloads Rockchip's optimized nine-output ONNX, validates the graph contract, and converts it for RK3588 INT8 with optimization level 3.
+
+For a self-trained YOLOv8/YOLO11 or YOLO26 model, first rewrite the Ultralytics single-output detection ONNX into one of the contracts above with `optimize_yolo_onnx.py`, then convert it:
+
+```bash
+python3 ./RUNTIME-RK3588/scripts/optimize_yolo_onnx.py \
+  /path/to/yolo26n.onnx /path/to/yolo26n-optimized.onnx --verify
+python3 ./RUNTIME-RK3588/scripts/convert_rknn_model.py \
+  /path/to/yolo26n-optimized.onnx /opt/models/yolo26n-rk3588-int8.rknn \
+  --dataset calibration.txt
+```
+
+`optimize_yolo_onnx.py` picks the layout from the box channel count of the detection heads (four box channels means YOLO26, otherwise DFL); pass `--mode` to choose explicitly. `--verify` needs ONNX Runtime and compares the outputs before and after the rewrite on random input. Both scripts are also installed under `scripts/` in the package.
 
 ## Runtime configuration
 

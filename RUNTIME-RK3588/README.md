@@ -227,7 +227,12 @@ sudo bash RUNTIME-RK3588/install_linux.sh build
 
 ## RKNN 模型
 
-运行时只接受 **Rockchip Model Zoo 优化版 YOLOv8n INT8 RKNN**。它必须是 1 输入、9 输出：三个尺度各包含 DFL 框、分类分数和分数和张量。普通 Ultralytics 单输出 ONNX/RKNN、FP 模型以及其他输出契约会在启动时被拒绝，避免“能运行但结果错”或悄悄走低性能路径。发行包内置模型由 RKNN-Toolkit2 2.3.2 生成；若盒子的 `librknnrt` 版本不兼容，使用匹配盒子运行库版本的 Toolkit2 重新生成。
+运行时只接受 RK3588 专用 INT8 `.rknn`，输出契约有两种：
+
+- **YOLOv8/YOLO11**（Rockchip Model Zoo 优化版约定）：1 输入、9 输出，三个尺度各包含 DFL 框、分类分数和分数和张量。发行包内置的 YOLOv8n 就是这种。
+- **YOLO26**：1 输入、2 输出，分别是已解码的 N 通道分类分数和 4 通道框。
+
+普通 Ultralytics 单输出 ONNX/RKNN、FP 模型以及其他输出契约会在启动时被拒绝，避免“能运行但结果错”或悄悄走低性能路径。发行包内置模型由 RKNN-Toolkit2 2.3.2 生成；若盒子的 `librknnrt` 版本不兼容，使用匹配盒子运行库版本的 Toolkit2 重新生成。
 
 在安装 RKNN-Toolkit2 的转换机上下载官方优化 ONNX 并转换：
 
@@ -237,6 +242,18 @@ sudo bash RUNTIME-RK3588/install_linux.sh build
 ```
 
 `calibration.txt` 每行一个有代表性的现场图片路径。脚本采用 Rockchip Model Zoo 的 YOLOv8 九输出优化模型约定，目标固定为 `rk3588`、INT8、优化等级 3，并在转换前验证 1 输入/9 输出契约。
+
+自训练的 YOLOv8/YOLO11 或 YOLO26 模型，先用 `optimize_yolo_onnx.py` 把 Ultralytics 导出的单输出检测 ONNX 改写成上述契约，再转换：
+
+```bash
+python3 ./RUNTIME-RK3588/scripts/optimize_yolo_onnx.py \
+  /path/to/yolo26n.onnx /path/to/yolo26n-optimized.onnx --verify
+python3 ./RUNTIME-RK3588/scripts/convert_rknn_model.py \
+  /path/to/yolo26n-optimized.onnx /opt/models/yolo26n-rk3588-int8.rknn \
+  --dataset calibration.txt
+```
+
+`optimize_yolo_onnx.py` 按检测头的框通道数自动选择布局：框通道为 4 时按 YOLO26 处理，否则按 DFL 处理，也可以用 `--mode` 显式指定。`--verify` 需要 ONNX Runtime，会用随机输入对照改写前后的输出。两个脚本也随发行包安装在 `scripts/` 目录。
 
 ## 配置
 
