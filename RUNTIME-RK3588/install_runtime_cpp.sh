@@ -25,6 +25,7 @@ $RUN install -m 0755 "$SOURCE/scripts/rk3588_preflight.sh" "$INSTALL_DIR/scripts
 $RUN install -m 0755 "$SOURCE/scripts/smoke_runtime.sh" "$INSTALL_DIR/scripts/smoke_runtime.sh"
 $RUN install -m 0755 "$SOURCE/scripts/convert_rknn_model.py" "$INSTALL_DIR/scripts/convert_rknn_model.py"
 $RUN install -m 0755 "$SOURCE/scripts/prepare_yolov8n_rk3588.sh" "$INSTALL_DIR/scripts/prepare_yolov8n_rk3588.sh"
+$RUN install -m 0755 "$SOURCE/scripts/optimize_yolo_onnx.py" "$INSTALL_DIR/scripts/optimize_yolo_onnx.py"
 if compgen -G "$SOURCE/models/*.rknn" >/dev/null; then
   $RUN install -m 0644 "$SOURCE"/models/*.rknn "$INSTALL_DIR/models/"
 fi

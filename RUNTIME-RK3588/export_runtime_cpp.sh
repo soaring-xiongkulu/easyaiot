@@ -22,6 +22,7 @@ install -m 0755 "$ROOT/scripts/rk3588_preflight.sh" "$STAGE/scripts/rk3588_prefl
 install -m 0755 "$ROOT/scripts/smoke_runtime.sh" "$STAGE/scripts/smoke_runtime.sh"
 install -m 0755 "$ROOT/scripts/convert_rknn_model.py" "$STAGE/scripts/convert_rknn_model.py"
 install -m 0755 "$ROOT/scripts/prepare_yolov8n_rk3588.sh" "$STAGE/scripts/prepare_yolov8n_rk3588.sh"
+install -m 0755 "$ROOT/scripts/optimize_yolo_onnx.py" "$STAGE/scripts/optimize_yolo_onnx.py"
 find "$ROOT/models" -maxdepth 1 -type f \( -name '*.rknn' -o -name '*.names' \) \
   -exec install -m 0644 {} "$STAGE/models/" \;
 printf 'version=%s\narch=%s\nplatform=rk3588\n' "$VERSION" "$ARCH" > "$STAGE/VERSION"

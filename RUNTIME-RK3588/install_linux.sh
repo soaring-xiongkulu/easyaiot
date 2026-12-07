@@ -231,6 +231,7 @@ install_runtime_files() {
   as_root install -m 0755 "$ROOT/scripts/smoke_runtime.sh" "$PREFIX/scripts/smoke_runtime.sh"
   as_root install -m 0755 "$ROOT/scripts/convert_rknn_model.py" "$PREFIX/scripts/convert_rknn_model.py"
   as_root install -m 0755 "$ROOT/scripts/prepare_yolov8n_rk3588.sh" "$PREFIX/scripts/prepare_yolov8n_rk3588.sh"
+  as_root install -m 0755 "$ROOT/scripts/optimize_yolo_onnx.py" "$PREFIX/scripts/optimize_yolo_onnx.py"
   as_root install -m 0755 "$MANIFEST_TOOL" "$PREFIX/scripts/standalone_manifest.py"
   as_root install -m 0755 "$ROOT/scripts/edge_agent.py" "$PREFIX/scripts/edge_agent.py"
 
