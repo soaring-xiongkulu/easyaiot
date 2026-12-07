@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Convert Rockchip's optimized nine-output YOLOv8 ONNX to RK3588 RKNN.
+"""Convert an EasyAIoT/Rockchip optimized detection ONNX to RK3588 RKNN.
 
 Run this on the RKNN-Toolkit2 conversion host, not inside the runtime process.
 The default is INT8 because it is the high-throughput RK3588 deployment path.
+Accepted layouts are YOLOv8/YOLO11 DFL with nine outputs and YOLO26 with two
+decoded outputs. Use optimize_yolo_onnx.py before this script.
 """
 
 from __future__ import annotations
@@ -12,8 +14,8 @@ from pathlib import Path
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Rockchip YOLOv8 9-output ONNX -> RK3588 INT8 RKNN")
-    parser.add_argument("input", type=Path, help="Rockchip optimized 9-output YOLOv8 ONNX")
+    parser = argparse.ArgumentParser(description="RKNN-friendly YOLO ONNX -> RK3588 INT8 RKNN")
+    parser.add_argument("input", type=Path, help="optimized 9-output DFL or 2-output YOLO26 ONNX")
     parser.add_argument("output", type=Path, help="output .rknn")
     parser.add_argument("--dataset", type=Path, help="INT8 calibration list, one image path per line")
     parser.add_argument("--verbose", action="store_true")
@@ -29,13 +31,21 @@ def main() -> int:
     try:
         import onnx
     except ImportError as exc:
-        raise SystemExit("the onnx package is required to validate the 9-output contract") from exc
-    graph = onnx.load(str(args.input), load_external_data=False).graph
-    if len(graph.input) != 1 or len(graph.output) != 9:
+        raise SystemExit("the onnx package is required to validate the output contract") from exc
+    model = onnx.load(str(args.input), load_external_data=False)
+    graph = model.graph
+    output_count = len(graph.output)
+    metadata = {item.key: item.value for item in model.metadata_props}
+    layout = metadata.get("easyaiot_layout", "")
+    if len(graph.input) != 1 or output_count not in (2, 9):
         parser.error(
-            f"expected Rockchip optimized YOLOv8 with 1 input/9 outputs; "
-            f"got {len(graph.input)} input(s)/{len(graph.output)} output(s)"
+            f"expected an optimized model with 1 input and 9 DFL or 2 YOLO26 outputs; "
+            f"got {len(graph.input)} input(s)/{output_count} output(s)"
         )
+    if output_count == 9 and layout not in ("", "yolo-dfl-int8-9out"):
+        parser.error(f"nine-output model has unexpected layout metadata: {layout}")
+    if output_count == 2 and layout != "yolo26-e2e-int8-2out":
+        parser.error("two-output models must be produced by optimize_yolo_onnx.py in YOLO26 mode")
 
     try:
         from rknn.api import RKNN
@@ -67,7 +77,7 @@ def main() -> int:
             raise RuntimeError(f"rknn.export_rknn failed: {ret}")
     finally:
         rknn.release()
-    print(f"RKNN_OK: {args.output}")
+    print(f"RKNN_OK: {args.output} layout={layout or 'yolo-dfl-int8-9out'}")
     return 0
 
 

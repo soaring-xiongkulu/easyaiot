@@ -49,8 +49,14 @@ private:
     int parseYolov8Output(const runtime::rk3588::FrameView& frame,
                           float scale, int padX, int padY,
                           std::vector<DetectObject>& objects);
+    int parseYolo26Output(const runtime::rk3588::FrameView& frame,
+                          float scale, int padX, int padY,
+                          std::vector<DetectObject>& objects);
     int8_t outputValue(size_t outputIndex, int channel, int y, int x) const;
+    int8_t outputFlatValue(size_t outputIndex, int channel, size_t candidate) const;
     float dequantize(size_t outputIndex, int8_t value) const;
+    static int outputChannels(const rknn_tensor_attr& attr);
+    static size_t outputCandidates(const rknn_tensor_attr& attr);
     void release();
     static int rgaFormat(runtime::rk3588::FrameFormat format);
     static bool hasRknnExtension(const std::string& path);

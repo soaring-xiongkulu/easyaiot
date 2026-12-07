@@ -121,8 +121,8 @@ int YoloEngine::LoadModel(const std::string& modelPath,
 
     rknn_input_output_num io{};
     if (rknn_query(context_, RKNN_QUERY_IN_OUT_NUM, &io, sizeof(io)) != RKNN_SUCC ||
-        io.n_input != 1 || io.n_output != 9) {
-        LOG(ERROR) << "[RKNN] 仅支持 Rockchip 优化版 YOLOv8 1 输入/9 输出 INT8 模型，实际 input="
+        io.n_input != 1 || (io.n_output != 9 && io.n_output != 2)) {
+        LOG(ERROR) << "[RKNN] 仅支持 1 输入/9 输出 YOLOv8/11 或 1 输入/2 输出 YOLO26 INT8 模型，实际 input="
                    << io.n_input << " output=" << io.n_output;
         release();
         return -5;
@@ -184,31 +184,68 @@ int YoloEngine::LoadModel(const std::string& modelPath,
         }
         const auto& logical = outputAttrs_[index];
         const auto& native = outputNativeAttrs_[index];
-        if (logical.n_dims != 4 || logical.fmt != RKNN_TENSOR_NCHW ||
-            native.type != RKNN_TENSOR_INT8 ||
+        if (native.type != RKNN_TENSOR_INT8 ||
             native.qnt_type != RKNN_TENSOR_QNT_AFFINE_ASYMMETRIC ||
             native.scale <= 0.0f ||
             (native.fmt != RKNN_TENSOR_NCHW && native.fmt != RKNN_TENSOR_NC1HWC2)) {
             LOG(ERROR) << "[RKNN] 输出 " << index
-                       << " 不是 YOLOv8 RK3588 INT8 NCHW/NC1HWC2 张量";
+                       << " 不是 RK3588 INT8 affine NCHW/NC1HWC2 张量";
+            release();
+            return -11;
+        }
+        if (io.n_output == 9 &&
+            (logical.n_dims != 4 || logical.fmt != RKNN_TENSOR_NCHW)) {
+            LOG(ERROR) << "[RKNN] DFL 输出 " << index << " 必须是四维 NCHW";
+            release();
+            return -11;
+        }
+        if (io.n_output == 2 &&
+            (logical.n_dims < 3 || logical.n_dims > 4 || outputChannels(logical) <= 0 ||
+             outputCandidates(logical) == 0)) {
+            LOG(ERROR) << "[RKNN] YOLO26 输出 " << index << " 形状无效";
             release();
             return -11;
         }
     }
-    const uint32_t expectedClassCount = outputAttrs_[1].dims[1];
-    for (int branch = 0; branch < 3; ++branch) {
-        const auto& boxes = outputAttrs_[static_cast<size_t>(branch * 3)];
-        const auto& scores = outputAttrs_[static_cast<size_t>(branch * 3 + 1)];
-        const auto& scoreSum = outputAttrs_[static_cast<size_t>(branch * 3 + 2)];
-        if (boxes.dims[1] == 0 || boxes.dims[1] % 4 != 0 ||
-            boxes.dims[2] != scores.dims[2] || boxes.dims[3] != scores.dims[3] ||
-            scores.dims[1] != expectedClassCount ||
-            scoreSum.dims[1] != 1 || scoreSum.dims[2] != boxes.dims[2] ||
-            scoreSum.dims[3] != boxes.dims[3]) {
-            LOG(ERROR) << "[RKNN] YOLOv8 第 " << branch << " 个检测分支形状不匹配";
+    uint32_t expectedClassCount = 0;
+    size_t candidates = 0;
+    if (io.n_output == 9) {
+        expectedClassCount = outputAttrs_[1].dims[1];
+        for (int branch = 0; branch < 3; ++branch) {
+            const auto& boxes = outputAttrs_[static_cast<size_t>(branch * 3)];
+            const auto& scores = outputAttrs_[static_cast<size_t>(branch * 3 + 1)];
+            const auto& scoreSum = outputAttrs_[static_cast<size_t>(branch * 3 + 2)];
+            if (boxes.dims[1] == 0 || boxes.dims[1] % 4 != 0 ||
+                boxes.dims[2] != scores.dims[2] || boxes.dims[3] != scores.dims[3] ||
+                scores.dims[1] != expectedClassCount ||
+                scoreSum.dims[1] != 1 || scoreSum.dims[2] != boxes.dims[2] ||
+                scoreSum.dims[3] != boxes.dims[3]) {
+                LOG(ERROR) << "[RKNN] YOLOv8/11 第 " << branch << " 个检测分支形状不匹配";
+                release();
+                return -12;
+            }
+            candidates += static_cast<size_t>(boxes.dims[2]) * boxes.dims[3];
+        }
+        modelLayout_ = "yolo-dfl-int8-9out";
+    } else {
+        int scoreIndex = -1;
+        int boxIndex = -1;
+        for (int index = 0; index < 2; ++index) {
+            const int channels = outputChannels(outputAttrs_[static_cast<size_t>(index)]);
+            if (channels == 4) boxIndex = index;
+            else if (channels > 0) scoreIndex = index;
+        }
+        if (boxIndex < 0 || scoreIndex < 0 ||
+            outputCandidates(outputAttrs_[static_cast<size_t>(boxIndex)]) !=
+                outputCandidates(outputAttrs_[static_cast<size_t>(scoreIndex)])) {
+            LOG(ERROR) << "[RKNN] YOLO26 必须包含候选数相同的 4 通道框和 N 通道分数输出";
             release();
             return -12;
         }
+        expectedClassCount = static_cast<uint32_t>(
+            outputChannels(outputAttrs_[static_cast<size_t>(scoreIndex)]));
+        candidates = outputCandidates(outputAttrs_[static_cast<size_t>(boxIndex)]);
+        modelLayout_ = "yolo26-e2e-int8-2out";
     }
 
     inputNativeAttr_.type = RKNN_TENSOR_UINT8;
@@ -259,11 +296,6 @@ int YoloEngine::LoadModel(const std::string& modelPath,
         }
     }
 
-    size_t candidates = 0;
-    for (int branch = 0; branch < 3; ++branch) {
-        const auto& boxes = outputAttrs_[static_cast<size_t>(branch * 3)];
-        candidates += static_cast<size_t>(boxes.dims[2]) * boxes.dims[3];
-    }
     scratchBoxes_.reserve(candidates);
     scratchScores_.reserve(candidates);
     scratchClassIds_.reserve(candidates);
@@ -288,11 +320,11 @@ int YoloEngine::LoadModel(const std::string& modelPath,
     }
     loadedModelPath_ = modelPath;
     inferEp_ = "rknn-core" + std::to_string(core);
-    modelLayout_ = "yolov8-dfl-int8-9out";
     perfQueryEnabled_ = enablePerfQuery;
     runCounter_ = 0;
     ready_ = true;
-    LOG(INFO) << "[RKNN] YOLOv8n INT8 模型加载完成 model=" << modelPath
+    LOG(INFO) << "[RKNN] INT8 模型加载完成 layout=" << modelLayout_
+              << " model=" << modelPath
               << " input=" << inputWidth_ << "x" << inputHeight_
               << " candidates=" << candidates << " ep=" << inferEp_;
     return 0;
@@ -413,6 +445,54 @@ int8_t YoloEngine::outputValue(size_t outputIndex, int channel, int y, int x) co
         (static_cast<size_t>(channel) * height + static_cast<size_t>(y)) * width +
         static_cast<size_t>(x);
     return data[index];
+}
+
+int YoloEngine::outputChannels(const rknn_tensor_attr& attr) {
+    if (attr.n_dims < 2) return 0;
+    if (attr.fmt == RKNN_TENSOR_NHWC) {
+        return static_cast<int>(attr.dims[attr.n_dims - 1]);
+    }
+    return static_cast<int>(attr.dims[1]);
+}
+
+size_t YoloEngine::outputCandidates(const rknn_tensor_attr& attr) {
+    if (attr.n_dims < 3) return 0;
+    size_t count = 1;
+    if (attr.fmt == RKNN_TENSOR_NHWC) {
+        for (uint32_t index = 1; index + 1 < attr.n_dims; ++index) {
+            count *= attr.dims[index];
+        }
+    } else {
+        for (uint32_t index = 2; index < attr.n_dims; ++index) {
+            count *= attr.dims[index];
+        }
+    }
+    return count;
+}
+
+int8_t YoloEngine::outputFlatValue(size_t outputIndex,
+                                   int channel,
+                                   size_t candidate) const {
+    const auto& native = outputNativeAttrs_[outputIndex];
+    const int8_t* data = static_cast<const int8_t*>(outputMems_[outputIndex]->virt_addr);
+    if (native.fmt == RKNN_TENSOR_NC1HWC2 && native.n_dims == 5) {
+        const size_t c2 = native.dims[4];
+        const size_t height = native.dims[2];
+        const size_t width = native.dims[3];
+        const size_t y = candidate / width;
+        const size_t x = candidate % width;
+        const size_t index =
+            (((static_cast<size_t>(channel) / c2) * height + y) * width + x) * c2 +
+            static_cast<size_t>(channel) % c2;
+        return data[index];
+    }
+    if (native.fmt == RKNN_TENSOR_NHWC) {
+        const size_t channels = native.dims[native.n_dims - 1];
+        return data[candidate * channels + static_cast<size_t>(channel)];
+    }
+    size_t spatial = 1;
+    for (uint32_t index = 2; index < native.n_dims; ++index) spatial *= native.dims[index];
+    return data[static_cast<size_t>(channel) * spatial + candidate];
 }
 
 float YoloEngine::dequantize(size_t outputIndex, int8_t value) const {
@@ -555,6 +635,92 @@ int YoloEngine::parseYolov8Output(const runtime::rk3588::FrameView& frame,
     return 0;
 }
 
+int YoloEngine::parseYolo26Output(const runtime::rk3588::FrameView& frame,
+                                  float scale,
+                                  int padX,
+                                  int padY,
+                                  std::vector<DetectObject>& detections) {
+    detections.clear();
+    scratchBoxes_.clear();
+    scratchScores_.clear();
+    scratchClassIds_.clear();
+
+    size_t boxIndex = 0;
+    size_t scoreIndex = 0;
+    for (size_t index = 0; index < outputAttrs_.size(); ++index) {
+        if (outputChannels(outputAttrs_[index]) == 4) boxIndex = index;
+        else scoreIndex = index;
+    }
+    const int classCount = outputChannels(outputAttrs_[scoreIndex]);
+    const size_t candidateCount = outputCandidates(outputAttrs_[boxIndex]);
+    const auto& scoreNative = outputNativeAttrs_[scoreIndex];
+    const int rawThreshold = std::clamp(
+        static_cast<int>(std::lround(scoreThreshold_ / scoreNative.scale)) + scoreNative.zp,
+        -128, 127);
+
+    for (size_t candidate = 0; candidate < candidateCount; ++candidate) {
+        int bestClass = -1;
+        int bestRawScore = -129;
+        for (int classId = 0; classId < classCount; ++classId) {
+            const int raw = outputFlatValue(scoreIndex, classId, candidate);
+            if (raw > bestRawScore) {
+                bestRawScore = raw;
+                bestClass = classId;
+            }
+        }
+        if (bestClass < 0 || bestRawScore < rawThreshold) continue;
+
+        const float x1 = dequantize(boxIndex, outputFlatValue(boxIndex, 0, candidate));
+        const float y1 = dequantize(boxIndex, outputFlatValue(boxIndex, 1, candidate));
+        const float x2 = dequantize(boxIndex, outputFlatValue(boxIndex, 2, candidate));
+        const float y2 = dequantize(boxIndex, outputFlatValue(boxIndex, 3, candidate));
+        if (!std::isfinite(x1) || !std::isfinite(y1) ||
+            !std::isfinite(x2) || !std::isfinite(y2) || x2 <= x1 || y2 <= y1) {
+            continue;
+        }
+        scratchBoxes_.emplace_back(x1, y1, x2 - x1, y2 - y1);
+        scratchScores_.push_back(std::clamp(
+            dequantize(scoreIndex, static_cast<int8_t>(bestRawScore)), 0.0f, 1.0f));
+        scratchClassIds_.push_back(bestClass);
+    }
+
+    scratchOrder_.resize(scratchBoxes_.size());
+    std::iota(scratchOrder_.begin(), scratchOrder_.end(), 0);
+    const size_t keepCount = std::min<size_t>(300, scratchOrder_.size());
+    std::partial_sort(
+        scratchOrder_.begin(), scratchOrder_.begin() + keepCount, scratchOrder_.end(),
+        [&](size_t left, size_t right) { return scratchScores_[left] > scratchScores_[right]; });
+
+    auto className = [&](int index) {
+        return index >= 0 && index < static_cast<int>(classes_.size())
+            ? classes_[static_cast<size_t>(index)]
+            : "class_" + std::to_string(index);
+    };
+    auto restoreX = [&](float coordinate) {
+        return std::clamp((coordinate - padX) / scale, 0.0f,
+                          static_cast<float>(frame.width));
+    };
+    auto restoreY = [&](float coordinate) {
+        return std::clamp((coordinate - padY) / scale, 0.0f,
+                          static_cast<float>(frame.height));
+    };
+    detections.reserve(std::max(detections.capacity(), keepCount));
+    for (size_t order = 0; order < keepCount; ++order) {
+        const size_t index = scratchOrder_[order];
+        const cv::Rect2f& box = scratchBoxes_[index];
+        DetectObject detection{};
+        detection.x1 = static_cast<int>(restoreX(box.x));
+        detection.y1 = static_cast<int>(restoreY(box.y));
+        detection.x2 = static_cast<int>(restoreX(box.x + box.width));
+        detection.y2 = static_cast<int>(restoreY(box.y + box.height));
+        detection.class_score = scratchScores_[index];
+        detection.class_id = scratchClassIds_[index];
+        detection.class_name = className(detection.class_id);
+        detections.push_back(std::move(detection));
+    }
+    return 0;
+}
+
 int YoloEngine::Run(const runtime::rk3588::FrameView& frame,
                     std::vector<DetectObject>& objects) {
     if (!ready_) return -1;
@@ -575,6 +741,9 @@ int YoloEngine::Run(const runtime::rk3588::FrameView& frame,
         if (rknn_query(context_, RKNN_QUERY_PERF_RUN, &perf, sizeof(perf)) == RKNN_SUCC) {
             lastNpuDurationUs_ = perf.run_duration;
         }
+    }
+    if (modelLayout_ == "yolo26-e2e-int8-2out") {
+        return parseYolo26Output(frame, lastScale_, lastPadX_, lastPadY_, objects);
     }
     return parseYolov8Output(frame, lastScale_, lastPadX_, lastPadY_, objects);
 }
