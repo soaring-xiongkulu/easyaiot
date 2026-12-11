@@ -352,6 +352,7 @@ function formatTaskTypeLabel(item: { task_type?: string; executor?: string; runt
     if (target === 'bm1688') {
       return `${base}（低时延 · BM1688）`;
     }
+    if (target === 'ascend') return `${base}（低时延 · 昇腾）`;
     return `${base}（低时延）`;
   }
   return `${base}（全功能）`;
