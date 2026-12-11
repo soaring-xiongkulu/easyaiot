@@ -708,8 +708,10 @@ class AlgorithmTaskDaemon:
     def _get_cpp_deploy_args_for_ini(self, runtime_ini: str) -> tuple:
         """按指定 ini 构造 RUNTIME 启动参数。"""
         from app.services.runtime_config_service import (
+            HARDWARE_RUNTIME_TARGETS,
             resolve_runtime_target,
             runtime_bin_env_key,
+            runtime_launch_command,
             runtime_library_path_env,
         )
         runtime_target = resolve_runtime_target(None, self._runtime_target)
@@ -731,7 +733,7 @@ class AlgorithmTaskDaemon:
             self._log(f'RUNTIME 配置不存在: {runtime_ini}', 'ERROR')
             return None, None, None
 
-        cmds = [runtime_bin, runtime_ini]
+        cmds = runtime_launch_command(runtime_bin, runtime_ini, runtime_target)
         cwd = os.path.dirname(runtime_bin) or os.getcwd()
         env = os.environ.copy()
         env['TASK_ID'] = str(self._task_id)
@@ -752,8 +754,8 @@ class AlgorithmTaskDaemon:
         if self._extra_env:
             env.update(self._extra_env)
         disable_post_for_http_alerts(env)
-        # RK/BM 使用自身 NPU/TPU；NVIDIA 显式走 CUDA，但三种专用运行时都不加载 ORT。
-        if runtime_target in ('rk3588', 'bm1688'):
+        # 非 CUDA 硬件运行时使用自己的 NPU/TPU。
+        if runtime_target in ('rk3588', 'bm1688', 'ascend'):
             env['USE_GPU'] = 'false'
             env['RUNTIME_PREFER_GPU'] = 'false'
         else:
@@ -764,17 +766,13 @@ class AlgorithmTaskDaemon:
         # Ensure target-specific libs are visible
         try:
             lib_path = runtime_library_path_env(runtime_target)
-            if lib_path:
-                if runtime_target in ('rk3588', 'bm1688', 'nvidia'):
-                    # 不继承进程级通用 ONNX 路径；NVIDIA 的 CUDA/TensorRT 已由专用解析器给出
-                    env['LD_LIBRARY_PATH'] = lib_path
-                else:
-                    existing = (env.get('LD_LIBRARY_PATH') or '').strip()
-                    if existing:
-                        # prepend resolved path but keep existing
-                        env['LD_LIBRARY_PATH'] = lib_path if lib_path == existing else f'{lib_path}:{existing}'
-                    else:
-                        env['LD_LIBRARY_PATH'] = lib_path
+            if runtime_target == 'ascend' or (lib_path and runtime_target in HARDWARE_RUNTIME_TARGETS):
+                env['LD_LIBRARY_PATH'] = lib_path
+            elif lib_path:
+                existing = (env.get('LD_LIBRARY_PATH') or '').strip()
+                env['LD_LIBRARY_PATH'] = (
+                    f'{lib_path}:{existing}' if existing and existing != lib_path else lib_path
+                )
         except Exception as e:
             self._log(f'构建 LD_LIBRARY_PATH 失败: {e}', 'WARNING')
         self._log(

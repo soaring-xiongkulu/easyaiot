@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shlex
 import signal
 import subprocess
 import threading
@@ -529,7 +530,7 @@ def _build_shard_env(
         if not local:
             env['RUNTIME_BIN'] = remote_runtime_bin(target)
             env['LD_LIBRARY_PATH'] = remote_runtime_library_path(target)
-        if target in ('rk3588', 'bm1688'):
+        if target in ('rk3588', 'bm1688', 'ascend'):
             env['USE_GPU'] = 'false'
             env['RUNTIME_PREFER_GPU'] = 'false'
         else:
@@ -549,6 +550,7 @@ def _deploy_shard_locally(
         ensure_runtime_bin_ready,
         generate_runtime_inis,
         resolve_runtime_target,
+        runtime_launch_command,
         runtime_library_path_env,
     )
 
@@ -584,21 +586,24 @@ def _deploy_shard_locally(
     ))
     env['RUNTIME_BIN'] = runtime_bin
     lib_path = runtime_library_path_env(runtime_target)
-    if lib_path:
+    if runtime_target == 'ascend':
+        env['LD_LIBRARY_PATH'] = lib_path
+    elif lib_path:
         if runtime_target in ('rk3588', 'bm1688', 'nvidia'):
             env['LD_LIBRARY_PATH'] = lib_path
         else:
             existing = (env.get('LD_LIBRARY_PATH') or '').strip()
             env['LD_LIBRARY_PATH'] = f'{lib_path}:{existing}' if existing else lib_path
 
-    if len(ini_paths) == 1:
-        cmd = [runtime_bin, ini_paths[0]]
+    commands = [runtime_launch_command(runtime_bin, path, runtime_target) for path in ini_paths]
+    if len(commands) == 1:
+        cmd = commands[0]
     else:
-        ini_args = ' '.join(f'"{p}"' for p in ini_paths)
+        launches = ''.join(f'{shlex.join(command)} & pids+=($!); ' for command in commands)
         script = (
             'set -e; pids=(); '
-            f'for f in {ini_args}; do "{runtime_bin}" "$f" & pids+=($!); done; '
             'trap \'kill "${pids[@]}" 2>/dev/null || true\' EXIT TERM INT; '
+            f'{launches}'
             'wait'
         )
         cmd = ['/bin/bash', '-lc', script]

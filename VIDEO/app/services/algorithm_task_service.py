@@ -917,6 +917,7 @@ def create_algorithm_task(task_name: str,
             parse_runtime_target,
             resolve_runtime_target,
             validate_runtime_model_contract,
+            validate_runtime_task_policy,
         )
         executor = normalize_executor(executor)
         runtime_target = parse_runtime_target(runtime_target)
@@ -925,19 +926,7 @@ def create_algorithm_task(task_name: str,
                 raise ValueError(f'executor=cpp 不支持任务类型: {task_type}')
             effective_policy = schedule_policy or 'local'
             resolved_target = resolve_runtime_target(None, runtime_target)
-            if resolved_target in ('bm1688', 'nvidia') and task_type != 'realtime':
-                module = 'RUNTIME-NVIDIA' if resolved_target == 'nvidia' else 'RUNTIME-BM1688'
-                raise ValueError(f'{module} 当前只开放实时 C++ 任务，抓拍/巡检不会静默退化执行')
-            if effective_policy != 'local' and resolved_target in ('rk3588', 'bm1688', 'nvidia'):
-                module = {
-                    'rk3588': 'RUNTIME-RK3588',
-                    'bm1688': 'RUNTIME-BM1688',
-                    'nvidia': 'RUNTIME-NVIDIA',
-                }[resolved_target]
-                raise ValueError(
-                    f'{module} 硬件运行时只支持本机调度（edge + {module}）。'
-                    '远程节点调度请显式选择通用 RUNTIME，或将调度策略改为本机'
-                )
+            validate_runtime_task_policy(resolved_target, task_type, effective_policy)
             validate_runtime_model_contract(resolved_target, model_ids)
             # 本机需已编译目标芯片运行时；远程依赖 iot-node 分发到节点
             if effective_policy == 'local':
@@ -1271,6 +1260,7 @@ def update_algorithm_task(task_id: int, **kwargs) -> AlgorithmTask:
                 parse_runtime_target,
                 resolve_runtime_target,
                 validate_runtime_model_contract,
+                validate_runtime_task_policy,
             )
             if 'executor' in kwargs:
                 kwargs['executor'] = normalize_executor(kwargs.get('executor'))
@@ -1290,19 +1280,7 @@ def update_algorithm_task(task_id: int, **kwargs) -> AlgorithmTask:
                 if effective_type not in ('realtime', 'snap', 'patrol'):
                     raise ValueError(f'executor=cpp 不支持任务类型: {effective_type}')
                 resolved_target = resolve_runtime_target(None, effective_target_raw)
-                if resolved_target in ('bm1688', 'nvidia') and effective_type != 'realtime':
-                    module = 'RUNTIME-NVIDIA' if resolved_target == 'nvidia' else 'RUNTIME-BM1688'
-                    raise ValueError(f'{module} 当前只开放实时 C++ 任务，抓拍/巡检不会静默退化执行')
-                if (effective_policy or 'local') != 'local' and resolved_target in ('rk3588', 'bm1688', 'nvidia'):
-                    module = {
-                        'rk3588': 'RUNTIME-RK3588',
-                        'bm1688': 'RUNTIME-BM1688',
-                        'nvidia': 'RUNTIME-NVIDIA',
-                    }[resolved_target]
-                    raise ValueError(
-                        f'{module} 硬件运行时只支持本机调度（edge + {module}）。'
-                        '远程节点调度请显式选择通用 RUNTIME，或将调度策略改为本机'
-                    )
+                validate_runtime_task_policy(resolved_target, effective_type, effective_policy)
                 effective_model_ids = _normalize_task_model_ids(
                     kwargs.get('model_ids', getattr(task, 'model_ids', None))
                 )

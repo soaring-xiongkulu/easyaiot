@@ -663,8 +663,10 @@ def _build_stream_forward_deploy_env(
             env['LD_LIBRARY_PATH'] = REMOTE_RUNTIME_LD_LIBRARY_PATH
         else:
             runtime_target = resolve_runtime_target(task)
+            if runtime_target == 'ascend':
+                runtime_target = 'generic'
             env['EASYAIOT_RUNTIME_TARGET'] = runtime_target
-            env['RUNTIME_BIN'] = resolve_runtime_bin(task)
+            env['RUNTIME_BIN'] = resolve_runtime_bin(task, runtime_target=runtime_target)
             env['RUNTIME_CONFIG_DIR'] = str(runtime_config_dir(runtime_target))
             if runtime_target in ('rk3588', 'bm1688'):
                 env['USE_GPU'] = 'false'
@@ -1680,7 +1682,7 @@ def restart_stream_forward_task_services(task_id: int) -> bool:
 
 def start_stream_forward_task(task_id: int):
     """启动推流转发任务（本机守护进程或远程节点/设备级分片）"""
-    from app.services.runtime_config_service import ensure_runtime_bin_ready
+    from app.services.runtime_config_service import ensure_runtime_bin_ready, resolve_runtime_target
 
     task = StreamForwardTask.query.get(task_id)
     if not task:
@@ -1689,7 +1691,10 @@ def start_stream_forward_task(task_id: int):
     remote_deploy = _use_remote_deploy(task)
     if _requires_local_runtime(task, remote_deploy=remote_deploy):
         try:
-            ensure_runtime_bin_ready(task)
+            runtime_target = resolve_runtime_target(task)
+            ensure_runtime_bin_ready(
+                task, runtime_target='generic' if runtime_target == 'ascend' else runtime_target,
+            )
         except Exception as e:
             # 桌面预构建镜像不一定携带 RUNTIME；worker 会自动退回已有 FFmpeg native relay。
             logger.warning('高性能推流转发 RUNTIME 不可用，回退 FFmpeg: %s', e)

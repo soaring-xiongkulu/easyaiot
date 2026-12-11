@@ -14,9 +14,12 @@ import json
 import logging
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
@@ -39,6 +42,12 @@ RUNTIME_TARGET_GENERIC = 'generic'
 RUNTIME_TARGET_RK3588 = 'rk3588'
 RUNTIME_TARGET_BM1688 = 'bm1688'
 RUNTIME_TARGET_NVIDIA = 'nvidia'
+RUNTIME_TARGET_ASCEND = 'ascend'
+HARDWARE_RUNTIME_TARGETS = (
+    RUNTIME_TARGET_RK3588, RUNTIME_TARGET_BM1688, RUNTIME_TARGET_NVIDIA, RUNTIME_TARGET_ASCEND,
+)
+REALTIME_ONLY_RUNTIME_TARGETS = (RUNTIME_TARGET_BM1688, RUNTIME_TARGET_NVIDIA, RUNTIME_TARGET_ASCEND)
+_ASCEND_SOC = re.compile(r'\b(?:ascend[\s_-]*)?310[bp]\d*\b', re.IGNORECASE)
 
 # RK3588 的 /proc/device-tree 是 sysfs 的符号链接；容器里通常只能看到 sysfs，
 # 因此设备树探测必须同时覆盖两种布局。
@@ -62,6 +71,14 @@ _RUNTIME_TARGET_ALIASES = {
     'runtime-nvidia': RUNTIME_TARGET_NVIDIA,
     'tensorrt': RUNTIME_TARGET_NVIDIA,
     'nvdec': RUNTIME_TARGET_NVIDIA,
+    'ascend': RUNTIME_TARGET_ASCEND,
+    'runtime-ascend': RUNTIME_TARGET_ASCEND,
+    'ascend310b': RUNTIME_TARGET_ASCEND,
+    'ascend310p': RUNTIME_TARGET_ASCEND,
+    'ascend-310b': RUNTIME_TARGET_ASCEND,
+    'ascend-310p': RUNTIME_TARGET_ASCEND,
+    '310b': RUNTIME_TARGET_ASCEND,
+    '310p': RUNTIME_TARGET_ASCEND,
     'generic': RUNTIME_TARGET_GENERIC,
     'runtime': RUNTIME_TARGET_GENERIC,
     'onnx': RUNTIME_TARGET_GENERIC,
@@ -121,15 +138,34 @@ def _host_is_nvidia() -> bool:
     )
 
 
+@lru_cache(maxsize=1)
+def _host_is_ascend() -> bool:
+    """Use the SoC name to avoid routing other Davinci devices to the 310B/310P runtime."""
+    smi = shutil.which('npu-smi')
+    if not smi or not any(re.fullmatch(r'davinci\d+', p.name) for p in Path('/dev').glob('davinci*')):
+        return False
+    try:
+        result = subprocess.run([smi, 'info'], capture_output=True, text=True, timeout=3, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return bool(_ASCEND_SOC.search(result.stdout))
+
+
+def _runtime_target_alias(raw: str) -> Optional[str]:
+    if re.fullmatch(r'(?:ascend-?)?310[bp]\d+', raw):
+        return RUNTIME_TARGET_ASCEND
+    return _RUNTIME_TARGET_ALIASES.get(raw)
+
+
 def parse_runtime_target(value) -> str:
     """校验外部传入的运行时目标；未知芯片必须显式失败，不能静默改成 auto。"""
     raw = str(value or RUNTIME_TARGET_AUTO).strip().lower().replace('_', '-')
     if raw in ('', RUNTIME_TARGET_AUTO):
         return RUNTIME_TARGET_AUTO
-    target = _RUNTIME_TARGET_ALIASES.get(raw)
+    target = _runtime_target_alias(raw)
     if target is None:
         raise ValueError(
-            f'不支持的芯片算法运行时: {value}。可选: auto / rk3588 / bm1688 / nvidia / generic'
+            f'不支持的芯片算法运行时: {value}。可选: auto / rk3588 / bm1688 / nvidia / ascend / generic'
         )
     return target
 
@@ -139,7 +175,7 @@ def normalize_runtime_target(value) -> str:
     raw = str(value or RUNTIME_TARGET_AUTO).strip().lower().replace('_', '-')
     if raw == RUNTIME_TARGET_AUTO:
         return RUNTIME_TARGET_AUTO
-    return _RUNTIME_TARGET_ALIASES.get(raw, RUNTIME_TARGET_AUTO)
+    return _runtime_target_alias(raw) or RUNTIME_TARGET_AUTO
 
 
 def resolve_runtime_target(task: Optional[AlgorithmTask] = None, requested: Optional[str] = None) -> str:
@@ -159,15 +195,17 @@ def resolve_runtime_target(task: Optional[AlgorithmTask] = None, requested: Opti
             target = RUNTIME_TARGET_BM1688
         elif _host_is_nvidia():
             target = RUNTIME_TARGET_NVIDIA
+        elif _host_is_ascend():
+            target = RUNTIME_TARGET_ASCEND
         else:
             target = RUNTIME_TARGET_GENERIC
     return target
 
 
 def resolve_remote_runtime_target(task: Optional[AlgorithmTask] = None) -> str:
-    """远程 iot-node 目前只分发通用 RUNTIME；RK3588 必须显式拒绝而非静默降级。"""
+    """远程 iot-node 目前只分发通用 RUNTIME。"""
     requested = normalize_runtime_target(getattr(task, 'runtime_target', None) if task is not None else None)
-    if requested in (RUNTIME_TARGET_RK3588, RUNTIME_TARGET_BM1688, RUNTIME_TARGET_NVIDIA):
+    if requested in HARDWARE_RUNTIME_TARGETS:
         module = runtime_module_name(requested)
         raise ValueError(
             f'{module} 硬件运行时当前只支持 edge 本机调度。'
@@ -181,7 +219,7 @@ def resolve_remote_runtime_target(task: Optional[AlgorithmTask] = None) -> str:
 def validate_runtime_model_contract(runtime_target, model_ids: Any) -> str:
     """创建/更新任务时尽早校验芯片与模型契约，避免启动时才失败。"""
     target = resolve_runtime_target(None, runtime_target)
-    if target not in (RUNTIME_TARGET_RK3588, RUNTIME_TARGET_BM1688, RUNTIME_TARGET_NVIDIA):
+    if target not in HARDWARE_RUNTIME_TARGETS:
         return target
 
     if isinstance(model_ids, str):
@@ -191,6 +229,8 @@ def validate_runtime_model_contract(runtime_target, model_ids: Any) -> str:
             raw_ids = []
     else:
         raw_ids = list(model_ids or [])
+    if target == RUNTIME_TARGET_ASCEND and not isinstance(raw_ids, list):
+        raise ValueError('昇腾任务的模型 ID 必须为列表')
     parsed: List[int] = []
     for value in raw_ids:
         try:
@@ -201,6 +241,8 @@ def validate_runtime_model_contract(runtime_target, model_ids: Any) -> str:
         raise ValueError(
             f'{runtime_module_name(target)} 算法任务必须选择至少一个芯片模型'
         )
+    if target == RUNTIME_TARGET_ASCEND and (len(parsed) != len(raw_ids) or 0 in parsed or len(parsed) > 16):
+        raise ValueError('昇腾任务最多支持 16 个模型，模型 ID 必须为已登记的 OM 模型或内置 yolov8n(-2)')
     unsupported = sorted({model_id for model_id in parsed if model_id < 0 and model_id != -2})
     if unsupported:
         raise ValueError(
@@ -218,7 +260,19 @@ def runtime_module_name(target: Optional[str] = None) -> str:
         return 'RUNTIME-BM1688'
     if resolved == RUNTIME_TARGET_NVIDIA:
         return 'RUNTIME-NVIDIA'
+    if resolved == RUNTIME_TARGET_ASCEND:
+        return 'RUNTIME-ASCEND'
     return 'RUNTIME'
+
+
+def validate_runtime_task_policy(target: str, task_type: str, schedule_policy: Optional[str]) -> None:
+    if target in REALTIME_ONLY_RUNTIME_TARGETS and task_type != 'realtime':
+        raise ValueError(f'{runtime_module_name(target)} 当前只开放实时 C++ 任务')
+    if target in HARDWARE_RUNTIME_TARGETS and (schedule_policy or 'local') != 'local':
+        raise ValueError(
+            f'{runtime_module_name(target)} 硬件运行时只支持本机调度。'
+            '远程节点调度请显式选择通用 RUNTIME，或将调度策略改为本机'
+        )
 
 
 def _runtime_module_name(target: str) -> str:
@@ -233,6 +287,8 @@ def runtime_bin_env_key(target: Optional[str] = None) -> str:
         return 'RUNTIME_BM1688_BIN'
     if resolved == RUNTIME_TARGET_NVIDIA:
         return 'RUNTIME_NVIDIA_BIN'
+    if resolved == RUNTIME_TARGET_ASCEND:
+        return 'RUNTIME_ASCEND_BIN'
     return 'RUNTIME_BIN'
 
 
@@ -322,7 +378,7 @@ def apply_runtime_deploy_env(target: Optional[str] = None) -> None:
 def resolve_runtime_bin(task: Optional[AlgorithmTask] = None, *, runtime_target: Optional[str] = None) -> str:
     target = resolve_runtime_target(task, runtime_target)
     apply_runtime_deploy_env(target)
-    if task is not None:
+    if task is not None and target != RUNTIME_TARGET_ASCEND:
         custom = (getattr(task, 'runtime_bin_path', None) or '').strip()
         if custom and os.path.isfile(custom) and os.access(custom, os.X_OK):
             return custom
@@ -340,7 +396,7 @@ def resolve_runtime_bin(task: Optional[AlgorithmTask] = None, *, runtime_target:
         if 'RUNTIME-NVIDIA' in shared_bin:
             env_bin = shared_bin
     if env_bin and os.path.isfile(env_bin) and os.access(env_bin, os.X_OK):
-        return env_bin
+        return str(Path(env_bin).resolve()) if target == RUNTIME_TARGET_ASCEND else env_bin
 
     root = _repo_root()
     module = _runtime_module_name(target)
@@ -355,6 +411,24 @@ def resolve_runtime_bin(task: Optional[AlgorithmTask] = None, *, runtime_target:
         if path.is_file() and os.access(path, os.X_OK):
             return str(path)
     return str(candidates[2] if (root / module).is_dir() else candidates[0])
+
+
+def runtime_launch_command(runtime_bin: str, ini_path: str, target: str) -> List[str]:
+    if target != RUNTIME_TARGET_ASCEND:
+        return [runtime_bin, ini_path]
+    module = 'RUNTIME-ASCEND'
+    candidates = (
+        Path(runtime_bin).parent / 'cann_env.sh',
+        _repo_root() / module / 'scripts' / 'cann_env.sh',
+        Path('/opt/easyaiot') / module / 'scripts' / 'cann_env.sh',
+    )
+    script = next((candidate for candidate in candidates if candidate.is_file()), None)
+    if script is None:
+        raise ValueError('找不到 RUNTIME-ASCEND 的 cann_env.sh，请安装完整的运行时')
+    return [
+        'bash', '-c', 'set -e; source "$1"; load_cann_env; shift; exec "$@"',
+        'runtime-ascend', str(script), runtime_bin, ini_path,
+    ]
 
 
 def _runtime_bin_exists(
@@ -415,9 +489,7 @@ def try_auto_build_runtime(*, reason: str = '', runtime_target: Optional[str] = 
             return True
 
         why = f'（{reason}）' if reason else ''
-        action = 'build' if target in (
-            RUNTIME_TARGET_RK3588, RUNTIME_TARGET_BM1688, RUNTIME_TARGET_NVIDIA
-        ) else 'install'
+        action = 'build' if target in HARDWARE_RUNTIME_TARGETS else 'install'
         logger.info('未检测到 %s 二进制%s，自动执行: bash %s %s …', module, why, install_sh, action)
         print(
             f'[VIDEO] 未检测到 {module}，开始自动编译（可能需数分钟）…\n'
@@ -495,6 +567,11 @@ def ensure_runtime_bin_ready(
             path = _runtime_bin_exists(task, runtime_target=target)
     if not path:
         expected = resolve_runtime_bin(task, runtime_target=target)
+        if target == RUNTIME_TARGET_ASCEND:
+            raise ValueError(
+                f'{module} 二进制不存在: {expected}。请在昇腾设备执行 '
+                'bash RUNTIME-ASCEND/install_linux.sh build，或设置 RUNTIME_ASCEND_BIN'
+            )
         raise ValueError(
             f'{module} 二进制不存在: {expected}。'
             f'请先执行 VIDEO/scripts/ensure_runtime_cpp.sh，'
@@ -564,9 +641,7 @@ def read_runtime_version_info(
         'ready': bool(bin_path),
         'target': target,
         'module': module,
-        'hardwareOnly': target in (
-            RUNTIME_TARGET_RK3588, RUNTIME_TARGET_BM1688, RUNTIME_TARGET_NVIDIA
-        ),
+        'hardwareOnly': target in HARDWARE_RUNTIME_TARGETS,
         'binPath': bin_path,
         'version': version,
         'git': parsed.get('git') or (os.getenv('RUNTIME_GIT') or '').strip() or None,
@@ -1630,6 +1705,68 @@ def _resolve_tensorrt_models_with_ids(
     )
 
 
+def _resolve_ascend_model(model_id: int, model_dir: Path) -> Tuple[str, str]:
+    model = model_dir / 'model.om'
+    names = model_dir / 'model.names'
+    if model.is_file() and model.stat().st_size and names.is_file() and names.stat().st_size:
+        return str(model), str(names)
+
+    record = _fetch_model_record(model_id) or {}
+    ref = str(record.get('model_path') or '').strip()
+    local_model = Path(ref)
+    if local_model.is_absolute() and local_model.suffix == '.om' and local_model.is_file():
+        for labels in (local_model.with_suffix('.names'), local_model.with_suffix('.txt')):
+            if labels.is_file() and labels.stat().st_size and local_model.stat().st_size:
+                return str(local_model), str(labels)
+    model_dir.mkdir(parents=True, exist_ok=True)
+    names = _write_names_file(model_dir, record)
+    if not names:
+        raise ValueError(f'昇腾模型 {model_id} 缺少类别标签，请按训练索引顺序登记')
+    if local_model.is_absolute() and local_model.suffix == '.om' and local_model.is_file():
+        if local_model.stat().st_size:
+            return str(local_model), str(names)
+    from app.services.minio_service import ModelService
+
+    for bucket, key in _resolve_object_ref_candidates(ref):
+        if Path(key).suffix.lower() != '.om':
+            continue
+        with tempfile.TemporaryDirectory(dir=model_dir) as staging:
+            staged = Path(staging) / model.name
+            ok, error = ModelService.download_from_minio(bucket, key, str(staged))
+            if ok and staged.is_file() and staged.stat().st_size:
+                staged.replace(model)
+                return str(model), str(names)
+            logger.warning('昇腾 OM 权重下载失败 model_id=%s: %s', model_id, error)
+    raise ValueError(f'昇腾模型 {model_id} 不可用，请登记与设备型号匹配的 ATC .om 模型')
+
+
+def _resolve_ascend_models_with_ids(task: AlgorithmTask) -> List[Tuple[int, str, str]]:
+    raw = getattr(task, 'model_ids', None)
+    validate_runtime_model_contract(RUNTIME_TARGET_ASCEND, raw)
+    model_ids = json.loads(raw) if isinstance(raw, str) else raw
+    module = _repo_root() / 'RUNTIME-ASCEND'
+    if not module.is_dir():
+        module = Path('/opt/easyaiot/RUNTIME-ASCEND')
+    resolved = []
+    for value in model_ids:
+        model_id = int(value)
+        if model_id == -2:
+            model = Path(os.getenv('RUNTIME_ASCEND_MODEL_PATH') or module / 'models' / 'yolov8n.om')
+            names = Path(os.getenv('RUNTIME_ASCEND_CLASSES_PATH') or module / 'models' / 'coco.names')
+            if model.suffix != '.om' or not model.is_file() or not model.stat().st_size:
+                raise ValueError('请先为当前昇腾设备转换内置 YOLOv8n 的 OM 模型，或配置 RUNTIME_ASCEND_MODEL_PATH')
+            if not names.is_file() or not names.stat().st_size:
+                raise ValueError('内置昇腾模型缺少类别文件，请检查 RUNTIME_ASCEND_CLASSES_PATH')
+            resolved.append((model_id, str(model.resolve()), str(names.resolve())))
+        else:
+            model_dir = _resolve_custom_model_dir(model_id, prefer_cluster=False)
+            if model_dir is None:
+                raise ValueError(f'无法定位昇腾模型 {model_id} 的本地模型目录')
+            model_path, names_path = _resolve_ascend_model(model_id, model_dir)
+            resolved.append((model_id, str(Path(model_path).resolve()), str(Path(names_path).resolve())))
+    return resolved
+
+
 def _resolve_model_paths(task: AlgorithmTask, prefer_cluster: bool = False) -> List[Tuple[str, str]]:
     """兼容旧调用方，仅返回模型文件和类别文件；业务模型 ID 由生成器单独透传。"""
     return [
@@ -1675,6 +1812,8 @@ def runtime_config_dir(target: Optional[str] = None) -> Path:
             shared = (os.getenv('RUNTIME_CONFIG_DIR') or '').strip()
             if shared and 'RUNTIME-NVIDIA' in shared:
                 env_dir = shared
+    elif resolved == RUNTIME_TARGET_ASCEND:
+        env_dir = (os.getenv('RUNTIME_ASCEND_CONFIG_DIR') or '').strip()
     else:
         env_dir = (os.getenv('RUNTIME_CONFIG_DIR') or '').strip()
 
@@ -1690,7 +1829,7 @@ def runtime_config_dir(target: Optional[str] = None) -> Path:
             candidates[0],
         )
     path.mkdir(parents=True, exist_ok=True)
-    return path
+    return path.resolve() if resolved == RUNTIME_TARGET_ASCEND else path
 
 
 def _regions_ini_block(devices: List[Device], task_id: int) -> str:
@@ -2020,6 +2159,63 @@ enable_alarm={'true' if task.alert_event_enabled else 'false'}
 """
 
 
+def _build_ascend_runtime_ini(
+    task: AlgorithmTask, device: Device, source: str, models: List[Tuple[int, str, str]],
+    control_port: int, frame_skip: int, confidence: float, cooldown: int,
+    heartbeat_url: str, alert_hook_url: str, algorithm_name: str,
+) -> str:
+    from app.utils.alert_class_filter import parse_alert_class_names
+
+    model_lines = []
+    for index, (model_id, model_path, names_path) in enumerate(models):
+        suffix = f'_{index}' if index else ''
+        model_lines.extend((
+            f'model_path{suffix}={model_path}',
+            f'classes_path{suffix}={names_path}',
+            f'model_id{suffix}={model_id}',
+        ))
+    device_id = (os.getenv('RUNTIME_ASCEND_DEVICE_ID') or '0').strip()
+    if not device_id.isascii() or not device_id.isdecimal() or int(device_id) > 255:
+        raise ValueError('RUNTIME_ASCEND_DEVICE_ID 必须是 0–255 的整数')
+    if frame_skip > 1000:
+        raise ValueError('昇腾任务的推理帧间隔不能超过 1000')
+    labels = json.dumps(parse_alert_class_names(getattr(task, 'alert_class_names', None)), ensure_ascii=False)
+    model_block = '\n'.join(model_lines)
+    device_name = ' '.join(str(device.name or device.id).splitlines())
+    return f"""[video]
+rtsp_url={source}
+
+[ai]
+{model_block}
+frame_skip={frame_skip}
+
+[ascend]
+device_id={int(device_id)}
+vdec_channel=auto
+
+[task]
+id={task.id}
+control_port={control_port}
+
+[video_task]
+task_type=realtime
+device_id={device.id}
+device_name={device_name}
+algorithm_name={' '.join(algorithm_name.splitlines())}
+heartbeat_url={heartbeat_url}
+
+[alarm]
+enable={'true' if task.alert_event_enabled else 'false'}
+alert_hook_url={alert_hook_url}
+alert_class_names={labels}
+confidence_threshold={confidence}
+cooldown_time={cooldown}
+
+[features]
+enable_rtmp=false
+"""
+
+
 def generate_runtime_inis(
     task: AlgorithmTask,
     log_path: str,
@@ -2071,7 +2267,7 @@ def generate_runtime_inis(
         raise ValueError(f'任务 {task.id} 的设备均无可用 RTSP/source 地址')
 
     runtime_target = resolve_runtime_target(task, runtime_target)
-    if runtime_target in (RUNTIME_TARGET_BM1688, RUNTIME_TARGET_NVIDIA) and task_type != 'realtime':
+    if runtime_target in REALTIME_ONLY_RUNTIME_TARGETS and task_type != 'realtime':
         raise ValueError(f'{runtime_module_name(runtime_target)} 当前只开放 realtime 任务')
     if runtime_target == RUNTIME_TARGET_RK3588:
         models = _resolve_rknn_models_with_ids(task, prefer_cluster=prefer_cluster_model)
@@ -2082,6 +2278,11 @@ def generate_runtime_inis(
     elif runtime_target == RUNTIME_TARGET_NVIDIA:
         models = _resolve_tensorrt_models_with_ids(task, prefer_cluster=prefer_cluster_model)
         required_suffixes = ('.engine', '.plan')
+    elif runtime_target == RUNTIME_TARGET_ASCEND:
+        if prefer_cluster_model or not write_local:
+            raise ValueError('RUNTIME-ASCEND 仅支持本机执行')
+        models = _resolve_ascend_models_with_ids(task)
+        required_suffixes = ('.om',)
     else:
         models = _resolve_models_with_ids(task, prefer_cluster=prefer_cluster_model)
         required_suffixes = ('.onnx',)
@@ -2122,6 +2323,8 @@ def generate_runtime_inis(
     mqtt_password = (os.getenv('MQTT_ALGO_PASSWORD') or '').strip()
     mqtt_tenant = (os.getenv('MQTT_ALGO_TENANT') or 'default').strip()
     algo_bus_transport = (os.getenv('ALGO_BUS_TRANSPORT') or 'mqtt').strip() or 'mqtt'
+    if runtime_target == RUNTIME_TARGET_ASCEND:
+        algo_bus_transport = 'http'
     alert_hook_url = ''
     # RUNTIME 人脸/车牌链路桥：realtime + 启用人脸/车牌匹配 + 配置对应库 → C++ 需向 VIDEO hook
     # 补投 face_feed_only / plate_feed_only 告警（MQTT/InferEvent 路径下 hook 不参与主告警流），
@@ -2211,18 +2414,22 @@ def generate_runtime_inis(
     contents: List[str] = []
     for device, device_index, devices_for_json in targets:
         rtsp_url = resolved_urls[str(device.id)]
-        rtmp_out = _resolve_ai_rtmp_url(device, task)
         enable_rtmp = False
-        if task_type == 'realtime':
-            if rtmp_out:
-                enable_rtmp = True
-            else:
+        if runtime_target == RUNTIME_TARGET_ASCEND:
+            rtmp_out = ''
+            if not rtsp_url.startswith(('rtsp://', 'rtsps://')):
+                input_file = Path(rtsp_url)
+                if not input_file.is_file():
+                    raise ValueError(f'昇腾设备 {device.id} 需要 RTSP/RTSPS 输入或本地视频文件')
+                rtsp_url = str(input_file.resolve())
+        else:
+            rtmp_out = _resolve_ai_rtmp_url(device, task)
+            enable_rtmp = bool(rtmp_out)
+            if task_type == 'realtime' and not enable_rtmp:
                 raise ValueError(
                     f'realtime 任务 {task.id} 无法解析 AI 推流地址（ai_rtmp）。'
                     f'请为设备 {device.id} 配置 ai_rtmp_stream，或确保 SRS/媒体节点可用以便自动生成 rtmp://…/ai/{device.id}'
                 )
-        elif rtmp_out:
-            enable_rtmp = True
 
         if task_type == 'realtime' and per_device:
             control_port = _realtime_device_control_port(int(task.id), device_index)
@@ -2261,42 +2468,48 @@ def generate_runtime_inis(
                 control_port,
             )
 
-        content = _build_runtime_ini_text(
-            task,
-            task_type=task_type,
-            device=device,
-            devices_for_json=devices_for_json,
-            rtsp_url=rtsp_url,
-            rtmp_out=rtmp_out or '',
-            enable_rtmp=enable_rtmp,
-            models=models,
-            log_path=device_log,
-            alert_image_dir=alert_image_dir,
-            control_port=control_port,
-            frame_skip=frame_skip,
-            conf=conf,
-            cooldown=cooldown,
-            algo_name=algo_name,
-            prefer_gpu=prefer_gpu,
-            force_cpu=force_cpu,
-            gpu_device_id=gpu_device_id,
-            cron=cron,
-            patrol_mode=patrol_mode,
-            patrol_interval=patrol_interval,
-            patrol_pool=patrol_pool,
-            hook_tt=hook_tt,
-            mqtt_broker_urls=mqtt_broker_urls,
-            mqtt_username=mqtt_username,
-            mqtt_password=mqtt_password,
-            mqtt_client_id=mqtt_client_id,
-            mqtt_tenant=mqtt_tenant,
-            algo_bus_transport=algo_bus_transport,
-            alert_hook_url=alert_hook_url,
-            compute_node_id=compute_node_id,
-            resolved_urls=resolved_urls,
-            heartbeat_url=resolved_heartbeat_url,
-            runtime_target=runtime_target,
-        )
+        if runtime_target == RUNTIME_TARGET_ASCEND:
+            content = _build_ascend_runtime_ini(
+                task, device, rtsp_url, models, control_port, frame_skip, conf, cooldown,
+                resolved_heartbeat_url, alert_hook_url, algo_name,
+            )
+        else:
+            content = _build_runtime_ini_text(
+                task,
+                task_type=task_type,
+                device=device,
+                devices_for_json=devices_for_json,
+                rtsp_url=rtsp_url,
+                rtmp_out=rtmp_out or '',
+                enable_rtmp=enable_rtmp,
+                models=models,
+                log_path=device_log,
+                alert_image_dir=alert_image_dir,
+                control_port=control_port,
+                frame_skip=frame_skip,
+                conf=conf,
+                cooldown=cooldown,
+                algo_name=algo_name,
+                prefer_gpu=prefer_gpu,
+                force_cpu=force_cpu,
+                gpu_device_id=gpu_device_id,
+                cron=cron,
+                patrol_mode=patrol_mode,
+                patrol_interval=patrol_interval,
+                patrol_pool=patrol_pool,
+                hook_tt=hook_tt,
+                mqtt_broker_urls=mqtt_broker_urls,
+                mqtt_username=mqtt_username,
+                mqtt_password=mqtt_password,
+                mqtt_client_id=mqtt_client_id,
+                mqtt_tenant=mqtt_tenant,
+                algo_bus_transport=algo_bus_transport,
+                alert_hook_url=alert_hook_url,
+                compute_node_id=compute_node_id,
+                resolved_urls=resolved_urls,
+                heartbeat_url=resolved_heartbeat_url,
+                runtime_target=runtime_target,
+            )
         contents.append(content)
         if write_local:
             ini_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2612,7 +2825,7 @@ def runtime_library_path_env(target: Optional[str] = None) -> str:
     resolved = resolve_runtime_target(None, target)
     apply_runtime_deploy_env(resolved)
     parts: List[str] = []
-    if resolved in (RUNTIME_TARGET_RK3588, RUNTIME_TARGET_BM1688):
+    if resolved in (RUNTIME_TARGET_RK3588, RUNTIME_TARGET_BM1688, RUNTIME_TARGET_ASCEND):
         parts.extend(_deploy_env_library_paths(resolved))
         module = _runtime_module_name(resolved)
         for lib_dir in (

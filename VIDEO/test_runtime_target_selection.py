@@ -1,5 +1,7 @@
 """芯片算法运行时选择（generic / RK3588 / BM1688 / NVIDIA）回归测试。"""
+import configparser
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -346,6 +348,84 @@ class NvidiaRuntimeIniTest(unittest.TestCase):
         task.runtime_target = 'nvidia'
         with self.assertRaisesRegex(ValueError, 'realtime'):
             rcs.generate_runtime_inis(task, log_path='', write_local=False)
+
+
+class AscendRuntimeTaskTest(unittest.TestCase):
+    def test_detects_supported_socs_and_rejects_other_ascend_devices(self):
+        for name, expected in (('310B4', True), ('Ascend310P3', True), ('Ascend910B', False)):
+            with self.subTest(name=name), patch.object(rcs.shutil, 'which', return_value='/bin/npu-smi'), \
+                    patch.object(Path, 'glob', return_value=[Path('/dev/davinci0')]), \
+                    patch.object(rcs.subprocess, 'run', return_value=SimpleNamespace(stdout=f'| {name} |')):
+                self.assertEqual(rcs._host_is_ascend.__wrapped__(), expected)
+        with patch.dict(os.environ, {}, clear=True), patch.object(rcs, '_host_is_rk3588', return_value=False), \
+                patch.object(rcs, '_host_is_bm1688', return_value=False), \
+                patch.object(rcs, '_host_is_nvidia', return_value=False), \
+                patch.object(rcs, '_host_is_ascend', return_value=True):
+            self.assertEqual(rcs.resolve_runtime_target(requested='auto'), 'ascend')
+
+    def test_task_scope_and_model_limit(self):
+        for alias in ('ascend-310b', 'Ascend310P3'):
+            self.assertEqual(rcs.parse_runtime_target(alias), 'ascend')
+        with self.assertRaisesRegex(ValueError, '本机调度'):
+            rcs.resolve_remote_runtime_target(SimpleNamespace(runtime_target='ascend310p'))
+        with self.assertRaisesRegex(ValueError, '只开放实时'):
+            rcs.validate_runtime_task_policy('ascend', 'snap', 'local')
+        with self.assertRaisesRegex(ValueError, '16'):
+            rcs.validate_runtime_model_contract('ascend', range(1, 18))
+
+    def test_local_ini_uses_om_and_http_without_an_rtmp_output(self):
+        task = RknnRuntimeIniTest()._task()
+        task.runtime_target = 'ascend'
+        task.task_type = 'realtime'
+        task.alert_event_enabled = True
+        task.alert_class_names = '["person"]'
+        task.model_ids = '[-2]'
+        task.devices[0].ai_rtmp_stream = None
+        with tempfile.TemporaryDirectory() as tmp:
+            model_path = Path(tmp) / 'yolov8n.om'
+            model_path.write_bytes(b'om')
+            names = Path(tmp) / 'coco.names'
+            names.write_text('person\n', encoding='utf-8')
+            with patch.dict(os.environ, {
+                'RUNTIME_ASCEND_CONFIG_DIR': tmp,
+                'RUNTIME_ASCEND_MODEL_PATH': str(model_path),
+                'RUNTIME_ASCEND_CLASSES_PATH': str(names),
+                'RUNTIME_ASCEND_DEVICE_ID': '1',
+                'ALGO_BUS_TRANSPORT': 'mqtt',
+            }, clear=True), patch('app.utils.service_urls.resolve_alert_hook_url', return_value='http://video/alert'):
+                paths = rcs.generate_runtime_inis(task, log_path=tmp, heartbeat_url='http://video/heartbeat')
+                config = configparser.ConfigParser()
+                config.read(paths[0], encoding='utf-8')
+            self.assertEqual(config['ai']['model_path'], str(model_path))
+            self.assertEqual(config['ascend']['device_id'], '1')
+            self.assertEqual(config['ascend']['vdec_channel'], 'auto')
+            self.assertEqual(config['alarm']['alert_hook_url'], 'http://video/alert')
+            self.assertEqual(config['alarm']['alert_class_names'], '["person"]')
+            self.assertEqual(config['video_task']['heartbeat_url'], 'http://video/heartbeat')
+            self.assertFalse(config['features'].getboolean('enable_rtmp'))
+            self.assertNotIn('rtmp_url', config['video'])
+            self.assertNotIn('mqtt', config)
+
+    def test_cached_om_has_ordered_labels_and_needs_no_model_service(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            model, names = directory / 'model.om', directory / 'model.names'
+            model.write_bytes(b'om')
+            names.write_text('person\ncar\n', encoding='utf-8')
+            with patch.object(rcs, '_fetch_model_record') as lookup:
+                self.assertEqual(rcs._resolve_ascend_model(7, directory), (str(model), str(names)))
+            lookup.assert_not_called()
+
+    def test_launch_sources_cann_and_preserves_argument(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            binary = _write_executable(folder / 'RUNTIME')
+            binary.write_text('#!/bin/sh\nprintf "%s\\n%s\\n" "$ASCEND_TEST_VALUE" "$1"\n', encoding='utf-8')
+            (folder / 'cann_env.sh').write_text('load_cann_env() { export ASCEND_TEST_VALUE=loaded; }\n', encoding='utf-8')
+            ini = folder / 'local task.ini'
+            cmd = rcs.runtime_launch_command(str(binary), str(ini), 'ascend')
+            result = subprocess.run(cmd, capture_output=True, check=True, text=True)
+            self.assertEqual(result.stdout.splitlines(), ['loaded', str(ini)])
 
 
 if __name__ == '__main__':
