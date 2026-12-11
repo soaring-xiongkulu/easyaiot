@@ -120,7 +120,7 @@ Those three steps give you the lightest <strong>standalone mode</strong>. Choose
 | **Generic host** (x86_64 / generic ARM, excluding dedicated chip runtimes) | WEB + VIDEO + generic `RUNTIME` on one machine, closing the loop locally | This machine only runs the generic `RUNTIME` compute node; it joins a central platform (standard / full) and its tasks come from the center |
 | **RK3588** | Only `RUNTIME-RK3588` is installed; tasks live in the box's local manifest, no center needed | Same runtime + MQTT Agent; the box shows up in the central WEB **Edge Computing** menu |
 | **BM1688 / CV186X** | Install only `RUNTIME-BM1688`, or pair it with local WEB + VIDEO; tasks stay on this chip | Remote iot-node distribution is intentionally disabled for now; VIDEO selects the dedicated realtime target on the BM1688 box itself |
-| **Ascend 310B / 310P** | `RUNTIME-ASCEND` runs DVPP decoding and supports multiple OM models per stream, with one local INI per task | Tasks run locally and can send alerts and heartbeats to VIDEO over HTTP |
+| **Ascend 310B / 310P** | `RUNTIME-ASCEND` runs DVPP decoding and multiple OM models per stream, either standalone or as a local VIDEO real-time task. | VIDEO starts and stops the Runtime on the Ascend node. Alerts and heartbeats use HTTP. |
 | **NVIDIA** | Install only `RUNTIME-NVIDIA`, or use WEB + VIDEO + `RUNTIME-NVIDIA` as one appliance | VIDEO selects the local NVDEC + CUDA + TensorRT realtime target; static engines stay bound to the target GPU and TensorRT version |
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">

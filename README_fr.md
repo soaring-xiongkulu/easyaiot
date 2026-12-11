@@ -120,7 +120,7 @@ Ces trois étapes installent le <strong>mode autonome</strong>, le plus léger. 
 | **Hôte générique** (x86_64 / ARM générique, hors RK3588/BM1688) | WEB + VIDEO + `RUNTIME` générique sur une seule machine, boucle fermée en local | La machine n'héberge que le nœud de calcul `RUNTIME` générique ; elle rejoint une plateforme centrale (standard / full) et ses tâches viennent du centre |
 | **RK3588** | Seul `RUNTIME-RK3588` est installé ; les tâches vivent dans le manifeste local du boîtier, sans centre | Même runtime + Agent MQTT ; le boîtier apparaît dans le menu **Edge Computing** du WEB central |
 | **BM1688 / CV186X** | `RUNTIME-BM1688` seul ou associé à WEB + VIDEO local ; les tâches restent sur la puce | La distribution iot-node distante est désactivée ; VIDEO sélectionne la cible temps réel dédiée directement sur le boîtier |
-| **Ascend 310B / 310P** | `RUNTIME-ASCEND` utilise le décodage DVPP et prend en charge plusieurs modèles OM par flux, avec un fichier INI local par tâche | Les tâches s'exécutent localement et peuvent envoyer leurs alertes et signaux de présence à VIDEO par HTTP |
+| **Ascend 310B / 310P** | `RUNTIME-ASCEND` Décodage DVPP et plusieurs modèles OM par flux, en mode autonome ou comme tâche VIDEO locale en temps réel. | VIDEO démarre et arrête le Runtime sur le nœud Ascend. Les alertes et les signaux de présence passent par HTTP. |
 | **NVIDIA** | `RUNTIME-NVIDIA` seul, ou WEB + VIDEO + `RUNTIME-NVIDIA` sur la même appliance | VIDEO sélectionne la cible locale NVDEC + CUDA + TensorRT ; l'engine statique reste lié au GPU et à la version TensorRT |
 
 **① Hôte générique · mode autonome** (les trois étapes ci-dessus)

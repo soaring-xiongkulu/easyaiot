@@ -120,7 +120,7 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 | **범용 호스트** (x86_64 / 범용 ARM, RK3588/BM1688 제외) | 한 대의 머신에 WEB + VIDEO + 범용 `RUNTIME`을 설치해 로컬에서 폐루프 | 이 머신에는 범용 `RUNTIME` 연산 노드만 설치하고 중앙 플랫폼(standard / full)에 연결하며, 작업은 중앙에서 내려옵니다 |
 | **RK3588** | `RUNTIME-RK3588`만 설치하고 작업은 박스 로컬 매니페스트에 기록, 중앙 불필요 | 동일한 런타임 + MQTT Agent, 박스가 중앙 WEB **Edge Computing** 메뉴에 표시됩니다 |
 | **BM1688 / CV186X** | `RUNTIME-BM1688`만 설치하거나 로컬 WEB + VIDEO와 결합; 작업은 칩 로컬 고정 | 원격 iot-node 배포는 비활성화되며 BM1688 박스의 VIDEO에서 전용 실시간 대상을 선택합니다 |
-| **Ascend 310B / 310P** | `RUNTIME-ASCEND`에서 DVPP 하드웨어 디코딩과 OM 추론을 실행합니다. 작업마다 로컬 INI를 사용하며 한 스트림에 여러 모델을 연결할 수 있습니다 | 작업은 로컬에서 실행되며 알람과 작업 하트비트를 HTTP로 VIDEO에 전송할 수 있습니다 |
+| **Ascend 310B / 310P** | `RUNTIME-ASCEND` 독립 실행 또는 VIDEO의 로컬 실시간 작업으로 DVPP 디코딩과 스트림별 다중 OM 모델을 지원합니다. | VIDEO가 Ascend 노드에서 런타임을 시작하고 중지합니다. 알람과 하트비트는 HTTP로 전송합니다. |
 | **NVIDIA** | `RUNTIME-NVIDIA`만 설치하거나 WEB + VIDEO와 한 장비로 구성 | VIDEO에서 로컬 NVDEC + CUDA + TensorRT 실시간 대상을 선택하며 정적 engine은 대상 GPU와 TensorRT 버전에 고정됩니다 |
 
 **① 범용 호스트 · 단독 모드** (위 세 단계와 동일)

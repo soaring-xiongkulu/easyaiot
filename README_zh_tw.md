@@ -120,7 +120,7 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 | **通用主機**（x86_64 / 通用 ARM，不含 RK3588/BM1688） | WEB + VIDEO + 通用 `RUNTIME` 裝在同一台機器，本地閉環 | 本機只裝通用 `RUNTIME` 算力節點，接入中心平台（standard / full），任務由中心下發 |
 | **RK3588** | 只裝 `RUNTIME-RK3588`，任務寫在盒子本地清單，不依賴中心 | 同一執行環境 + MQTT Agent，盒子出現在中心 WEB「邊緣計算」選單 |
 | **BM1688 / CV186X** | 只裝 `RUNTIME-BM1688`，或與本機 WEB + VIDEO 組成一體機；任務固定本機執行 | 目前不經遠端 iot-node 分發；在盒子本機由 VIDEO 選擇 BM1688 即時任務 |
-| **昇騰 310B / 310P** | `RUNTIME-ASCEND` 獨立執行 DVPP 硬體解碼與 OM 推論，每路使用本機 INI，可載入多個模型 | 任務在本機執行，可透過 HTTP 向 VIDEO 回報告警和任務心跳 |
+| **昇騰 310B / 310P** | `RUNTIME-ASCEND` 支援獨立執行或由本機 VIDEO 執行即時低延遲任務，使用 DVPP 硬體解碼，每路可載入多個 OM 模型。 | VIDEO 在昇騰節點啟停任務，告警和心跳透過 HTTP 回傳。 |
 | **NVIDIA** | 只裝 `RUNTIME-NVIDIA`，或使用 WEB + VIDEO + `RUNTIME-NVIDIA` 組成一體機 | VIDEO 選擇本機 NVDEC + CUDA + TensorRT 即時目標；靜態 engine 與目標 GPU、TensorRT 版本綁定 |
 
 **① 通用主機 · 單體模式**（即上面三步）

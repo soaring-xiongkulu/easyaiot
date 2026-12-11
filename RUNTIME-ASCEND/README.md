@@ -14,7 +14,7 @@ RTSP / 文件 → FFmpeg 解复用与 Annex B 转封装
 - 设备上的 NV12 帧直接送入 VPC，VPC 输出直接成为 OM 输入。每个模型通过 `aclmdlExecuteAsync` 下发推理并同步对应 Stream 后读取结果。EP 模式使用预分配的锁页内存回传张量，RC 模式可直接读取结果。无整帧回传，CPU 执行解复用、检测框后处理和 HTTP。[VPC 数据格式限制](https://www.hiascend.com/document/detail/en/canncommercial/850/API/appdevgapi/aclcppdevg_03_0637.html) · [AscendCL 异步推理](https://www.hiascend.com/doc_center/source/en/CANNCommunityEdition/900/API/ascendgraphapi/aclcppdevg_03_0299.html)
 - 控制面监听本机回环地址。启用告警后，后台线程投递 VIDEO 兼容的 HTTP Hook。一次最多保留一个待发告警和一个待发心跳，网络延迟不会阻塞推理线程。
 
-本模块覆盖实时检测的主链路。当前 RTMP 编码、抓拍/巡检、告警图片、MQTT 纳管和 VIDEO 自动调度未接入。设备不可用、模型契约不符或硬件初始化失败时进程退出。
+本模块覆盖实时检测，支持 VIDEO 在昇腾节点本机创建和启停任务。告警与心跳走 HTTP，暂未接入 RTMP 编码、抓拍、巡检、告警图片、MQTT 纳管和中心远程分发。设备不可用、模型契约不符或硬件初始化失败时进程退出。
 
 ## 1. 准备设备和模型
 
@@ -33,7 +33,15 @@ bash RUNTIME-ASCEND/scripts/convert_om.sh \
 
 输入节点名 `images` 与尺寸应和 ONNX 导出一致。末尾可加 `bt709-limited`（默认）、`bt601-limited`、`bt709-full` 或 `bt601-full`，使 AIPP 矩阵和量化范围与视频匹配。可以用 FFprobe 查看 `color_space` 和 `color_range`。AIPP 执行 NV12 转 RGB 和 `1/255` 归一化，VPC 负责几何变换。准备多个模型时，各模型都应使用与该路视频一致的色彩设置。[华为 ATC 迁移示例](https://www.hiascend.com/developer/techArticles/20260227-1) · [CANN AIPP 色域转换](https://www.hiascend.com/document/detail/en/canncommercial/850/devaids/atctool/atlasatc_16_0021.html)
 
-## 2. 启动一路任务
+## 在 VIDEO 中运行
+
+在昇腾节点准备好 CANN 和 OM 模型后，执行 `bash RUNTIME-ASCEND/install_linux.sh build`，再在同一节点运行 VIDEO。VIDEO 通过可见的 NPU 和 `npu-smi info` 识别 310B 或 310P，也可在启动 VIDEO 时设置 `EASYAIOT_RUNTIME_TARGET=ascend`。默认使用 ACL 设备 0，可用 `RUNTIME_ASCEND_DEVICE_ID` 修改。
+
+在 WEB 新建「实时视频分析（低时延）」任务，运行时选择「自动识别本机芯片」或「昇腾 310B / 310P」，调度策略选择本机，并绑定 RTSP 摄像头。选择内置 YOLOv8n 前需生成该芯片的 `RUNTIME-ASCEND/models/yolov8n.om`，也可用 `RUNTIME_ASCEND_MODEL_PATH` 指定文件。业务模型在模型管理中上传 `.om`，按训练输出索引登记类别，任务启动时会读取模型。VIDEO 为每路生成 INI 并管理进程，VDEC 通道由运行时按芯片范围选择。[CANN VDEC 通道约束](https://www.hiascend.com/doc_center/source/en/CANNCommunityEdition/900/API/dvpp/aclcppdevg_03_0688.html)
+
+如果 VIDEO 通过 Docker 运行，宿主机需安装并注册华为 Ascend Docker Runtime，并准备与 VIDEO 镜像兼容的构建环境。通过 `EASYAIOT_RUNTIME_TARGET=ascend bash VIDEO/scripts/ensure_runtime_cpp.sh install` 构建并生成挂载配置，`ASCEND_VISIBLE_DEVICES` 默认挂载物理设备 0。容器内启动进程时会加载挂载的 CANN 环境。自定义部署需确保 `set_env.sh` 引用的目录在容器中可见。[华为容器挂载说明](https://www.hiascend.com/document/detail/en/mindcluster/2610/clustersched/schedulingug/docs/en/scheduling/api/environment_variable_description.md)
+
+## 2. 独立启动一路任务
 
 以下命令在仓库根目录执行。示例 INI 的模型路径相对于 INI 文件解析，把它复制到同目录可以直接沿用示例模型路径。
 
@@ -49,7 +57,7 @@ bash RUNTIME-ASCEND/install_linux.sh run RUNTIME-ASCEND/config/gate-a.ini
 
 `config-check` 检查配置项与文件路径，实际模型张量和芯片在启动时校验。构建后的 `preflight` 会打开选定的 ACL 设备、验证 SoC 并创建 DVPP VPC 通道。码流要求 8 位 4:2:0、已知且为偶数的宽高，当前配置范围为 128×128 至 4096×4096。RTSP 使用 TCP，异常中断后由 systemd 重启实例。处理本地视频文件时，排空 EOS 后打印统计并退出。
 
-增加一路时创建一份新的 INI，给同一设备上的每个进程设置独立的 `ascend.vdec_channel` 和 `task.control_port`。310B 的 VDEC 通道号范围为 0–127，310P 为 0–255。增加同一路的模型时配置 `model_path_1`、`classes_path_1`、`model_id_1` 等，最多 16 个。用 `decode_buffers` 限制设备帧池，含较多参考帧或 B 帧的源需要足够的帧缓冲。用 `packet_limit_mib` 设置单个 Annex B 访问单元上限，`frame_skip` 控制推理采样间隔，完整码流仍交给硬解。[CANN 8.5.0 VDEC 通道约束](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/850/API/appdevgapi/aclcppdevg_03_0700.html)
+增加一路时创建一份新的 INI，为各进程分配独立的 `task.control_port`。`ascend.vdec_channel=auto` 会依次尝试可用通道，也可指定一个空闲通道号。310B 的 VDEC 通道号范围为 0–127，310P 为 0–255。增加同一路的模型时配置 `model_path_1`、`classes_path_1`、`model_id_1` 等，最多 16 个。用 `decode_buffers` 限制设备帧池，含较多参考帧或 B 帧的源需要足够的帧缓冲。用 `packet_limit_mib` 设置单个 Annex B 访问单元上限，`frame_skip` 控制推理采样间隔，完整码流仍交给硬解。[CANN 8.5.0 VDEC 通道约束](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/850/API/appdevgapi/aclcppdevg_03_0700.html)
 
 ### systemd 独立部署
 
