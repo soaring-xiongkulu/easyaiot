@@ -30,6 +30,7 @@ struct Config {
     int cooldownSec{};
     int heartbeatSec{};
     std::string alertHook;
+    std::string alertClassNames;
     std::string heartbeatUrl;
 
     static Config load(const std::string& path);

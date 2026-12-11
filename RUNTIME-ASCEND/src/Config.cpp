@@ -165,7 +165,8 @@ Config Config::load(const std::string& path) {
         }
     }
     config.deviceId = ini.integer("ascend.device_id", 0, 0, 255);
-    config.vdecChannel = ini.integer("ascend.vdec_channel", 0, 0, 255);
+    config.vdecChannel = ini.get("ascend.vdec_channel") == "auto"
+        ? -1 : ini.integer("ascend.vdec_channel", 0, 0, 255);
     config.decodeBuffers = ini.integer("ascend.decode_buffers", 20, 8, 32);
     config.packetLimitMiB = ini.integer("ascend.packet_limit_mib", 2, 1, 16);
     config.timeoutMs = ini.integer("ascend.timeout_ms", 10000, 1000, 60000);
@@ -180,6 +181,7 @@ Config Config::load(const std::string& path) {
     config.cooldownSec = ini.integer("alarm.cooldown_time", 30, 0, 86400);
     config.heartbeatSec = ini.integer("video_task.heartbeat_interval_sec", 10, 1, 3600);
     config.heartbeatUrl = httpUrl(ini, "video_task.heartbeat_url");
+    config.alertClassNames = ini.get("alarm.alert_class_names", "[]");
     if (ini.enabled("alarm.enable", ini.enabled("features.enable_alarm"))) {
         config.alertHook = httpUrl(ini, "alarm.alert_hook_url");
         if (config.alertHook.empty()) throw std::runtime_error("Missing alarm.alert_hook_url");

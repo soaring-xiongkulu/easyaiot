@@ -124,6 +124,10 @@ void configContract() {
             loaded.models[0].classes.at(1) == "car", "multi-model or relative path resolution failed");
     std::ofstream(ini) << minimal << "[ascend]\nvdec_channel=255\n";
     require(Config::load(ini.string()).vdecChannel == 255, "310P channel 255 was rejected by the INI parser");
+    std::ofstream(ini) << minimal << "[ascend]\nvdec_channel=auto\n[alarm]\nalert_class_names=[\"person\"]\n";
+    const auto automatic = Config::load(ini.string());
+    require(automatic.vdecChannel == -1 && automatic.alertClassNames == "[\"person\"]",
+            "VIDEO auto channel or alarm labels were not parsed");
     std::ofstream(ini) << minimal << "[ascend]\nvdec_channel=256\n";
     reject([&] { Config::load(ini.string()); }, "invalid VDEC channel accepted");
     std::ofstream(ini) << minimal << "frame_skip=1x\n";

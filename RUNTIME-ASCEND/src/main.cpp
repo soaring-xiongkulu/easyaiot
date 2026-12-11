@@ -130,6 +130,18 @@ class Reporter {
 public:
     Reporter(const Config& config, Status& status) : config_(config), status_(status) {
         if (config_.alertHook.empty() && config_.heartbeatUrl.empty()) return;
+        if (!config_.alertHook.empty()) {
+            Json::CharReaderBuilder builder;
+            const std::unique_ptr<Json::CharReader> reader(builder.newCharReader());
+            Json::Value labels;
+            const auto& source = config_.alertClassNames;
+            if (!reader->parse(source.data(), source.data() + source.size(), &labels, nullptr) ||
+                !labels.isArray()) throw std::runtime_error("alarm.alert_class_names must be a JSON array");
+            for (const auto& label : labels) {
+                if (!label.isString()) throw std::runtime_error("Alarm class names must be strings");
+                alertClasses_.push_back(label.asString());
+            }
+        }
         if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) throw std::runtime_error("curl_global_init failed");
         try {
             worker_ = std::thread([this] { run(); });
@@ -154,17 +166,27 @@ public:
         if (!worker_.joinable()) return;
         const auto now = Clock::now();
         const bool heartbeat = !config_.heartbeatUrl.empty() && now >= nextHeartbeat_;
-        const bool alarm = !config_.alertHook.empty() && now >= nextAlert_ && !frame["detections"].empty();
-        if (!heartbeat && !alarm) return;
+        Json::Value alarmDetections(Json::arrayValue);
+        if (!config_.alertHook.empty() && now >= nextAlert_) {
+            for (const auto& item : frame["detections"]) {
+                if (alertClasses_.empty() ||
+                    std::find(alertClasses_.begin(), alertClasses_.end(), item["class_name"].asString()) !=
+                        alertClasses_.end()) {
+                    alarmDetections.append(item);
+                }
+            }
+        }
+        if (!heartbeat && alarmDetections.empty()) return;
         std::lock_guard lock(mutex_);
         if (heartbeat) {
             nextHeartbeat_ = now + std::chrono::seconds(config_.heartbeatSec);
             heartbeatPending_ = true;
         }
-        if (alarm) {
+        if (!alarmDetections.empty()) {
             nextAlert_ = now + std::chrono::seconds(config_.cooldownSec);
             if (alert_) ++status_.eventDrops;
             alert_ = frame;
+            (*alert_)["detections"] = std::move(alarmDetections);
         }
         cv_.notify_one();
     }
@@ -263,6 +285,7 @@ private:
 
     const Config& config_;
     Status& status_;
+    std::vector<std::string> alertClasses_;
     const std::string eventPrefix_ = std::to_string(getpid()) + "-" +
         std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
     Clock::time_point nextHeartbeat_{}, nextAlert_{};

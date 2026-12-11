@@ -88,7 +88,7 @@ struct Decoder::Impl {
           packetLimit(static_cast<unsigned>(config.packetLimitMiB) * 1024 * 1024),
           width(source.width), height(source.height) {
         const auto profile = device.mediaProfile();
-        if (channel < 0 || channel >= profile.decoderChannels) {
+        if (channel >= profile.decoderChannels) {
             throw std::runtime_error("ascend.vdec_channel must be between 0 and " +
                                      std::to_string(profile.decoderChannels - 1) + " on " + device.soc());
         }
@@ -129,7 +129,17 @@ struct Decoder::Impl {
         attrs.video_attr.ref_frame_num = std::min(config.decodeBuffers - 3, 16);
         attrs.video_attr.temporal_mvp_en = HI_TRUE;
         attrs.video_attr.tmv_buf_size = hi_vdec_get_tmv_buf_size(codec, width, height);
-        check(hi_mpi_vdec_create_chn(channel, &attrs), "hi_mpi_vdec_create_chn");
+        if (channel < 0) {
+            for (channel = 0; channel < profile.decoderChannels; ++channel) {
+                const auto result = hi_mpi_vdec_create_chn(channel, &attrs);
+                if (static_cast<uint32_t>(result) == static_cast<uint32_t>(HI_ERR_VDEC_EXIST)) continue;
+                check(result, "hi_mpi_vdec_create_chn");
+                break;
+            }
+            if (channel == profile.decoderChannels) throw std::runtime_error("No free Ascend VDEC channel");
+        } else {
+            check(hi_mpi_vdec_create_chn(channel, &attrs), "hi_mpi_vdec_create_chn");
+        }
         try {
             hi_vdec_chn_param params{};
             check(hi_mpi_vdec_get_chn_param(channel, &params), "hi_mpi_vdec_get_chn_param");
