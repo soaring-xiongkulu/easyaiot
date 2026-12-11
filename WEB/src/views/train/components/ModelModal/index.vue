@@ -55,7 +55,7 @@
               :action="state.modelUploadUrl"
               :headers="headers"
               :show-upload-list="false"
-              accept=".pt,.pth,.h5,.onnx,.rknn,.bmodel"
+              accept=".pt,.pth,.h5,.onnx,.rknn,.bmodel,.om"
               :disabled="state.isView"
               @change="handleFileUpload"
             >
@@ -66,7 +66,7 @@
             <div v-if="modelRef.filePath" class="form-extra" :title="fileName">
               已上传：{{ fileName }}
             </div>
-            <div class="form-hint">支持 .pt / .onnx / .rknn / .bmodel；继续训练需使用 .pt，RK3588 使用 .rknn，BM1688 使用 .bmodel</div>
+            <div class="form-hint">支持 .pt / .onnx / .rknn / .bmodel / .om；昇腾使用与芯片匹配的 .om，继续训练使用 .pt</div>
           </FormItem>
 
           <FormItem label="检测类别">
@@ -85,7 +85,7 @@
                 v-model:value="state.rknnClassNamesText"
                 :rows="3"
                 :disabled="state.isView"
-                :placeholder="`${state.modelFormat === 'bmodel' ? 'BModel' : 'RKNN'} 为编译后模型，控制面无法自动读取类别；请每行填写一个类别`"
+                placeholder="请按模型输出索引顺序填写类别，每行一个"
                 @blur="syncRknnClassNames"
               />
             </div>
@@ -142,7 +142,7 @@ const fileName = computed(() => {
   if (!path) return '';
   return path.split('/').pop()?.split('?')[0] || path;
 });
-const isCompiledChipModel = computed(() => ['rknn', 'bmodel'].includes(state.modelFormat));
+const isCompiledChipModel = computed(() => ['rknn', 'bmodel', 'om'].includes(state.modelFormat));
 
 const emits = defineEmits(['success', 'register']);
 
@@ -235,6 +235,7 @@ function detectModelFormat(record: any): string {
   ).toLowerCase();
   if (path.includes('.bmodel')) return 'bmodel';
   if (path.includes('.rknn')) return 'rknn';
+  if (path.includes('.om')) return 'om';
   if (path.includes('.onnx')) return 'onnx';
   if (path) return 'pt';
   return '';
@@ -327,6 +328,10 @@ async function handleOk() {
     const classNames = isCompiledChipModel.value
       ? parseClassNamesText(state.rknnClassNamesText)
       : state.classNames;
+    if (state.modelFormat === 'om' && !classNames.length) {
+      createMessage.warning('请按模型输出索引顺序填写 OM 模型的检测类别');
+      return;
+    }
     const payload = {
       id: modelRef.id,
       name: values.name,

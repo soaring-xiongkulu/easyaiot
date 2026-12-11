@@ -97,6 +97,23 @@ class RknnModelUploadTest(unittest.TestCase):
             self.assertIsNone(model.model_path)
             self.assertIsNone(model.onnx_model_path)
 
+    def test_upload_om_registers_compiled_weights_and_ordered_labels(self):
+        with patch.object(ModelService, 'upload_to_minio', return_value=(True, '')) as upload, \
+                patch('app.blueprints.model.download_default_model_image', return_value=False):
+            response = self._upload(
+                b'om-test-data', 'yolov8n-310p.om', name='ascend-detector',
+                classNames='["car","person"]',
+            )
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()['data']
+        self.assertEqual(payload['model_format'], 'om')
+        self.assertEqual(payload['class_names'], ['car', 'person'])
+        self.assertTrue(upload.call_args.args[1].startswith('om/'))
+        with self.app.app_context():
+            model = Model.query.filter_by(name='ascend-detector').one()
+            self.assertEqual(model.model_path, payload['url'])
+            self.assertIsNone(model.onnx_model_path)
+
     def test_upload_rejects_fake_rknn_file(self):
         with patch.object(ModelService, 'upload_to_minio', return_value=(True, '')):
             response = self._upload(b'ONNX' + b'\x00' * 64, 'fake.rknn')
