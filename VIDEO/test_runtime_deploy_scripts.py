@@ -20,6 +20,36 @@ def _write_executable(path: Path, content: str = "#!/bin/sh\nexit 0\n") -> Path:
 
 
 class RuntimeComposeMountTest(unittest.TestCase):
+    def test_ascend_310p_wires_cann_and_read_only_runtime(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "VIDEO" / "scripts" / "ensure_runtime_cpp.sh"
+            script.parent.mkdir(parents=True)
+            shutil.copy2(VIDEO_DIR / "scripts" / script.name, script)
+            module = root / "RUNTIME-ASCEND"
+            helper = module / "scripts" / "cann_env.sh"
+            helper.parent.mkdir(parents=True)
+            shutil.copy2(REPO_ROOT / "RUNTIME-ASCEND" / "scripts" / helper.name, helper)
+            build_dir = root / "custom build"
+            _write_executable(build_dir / "RUNTIME")
+            cann_env = _write_executable(root / "cann" / "set_env.sh")
+            env = {
+                **os.environ,
+                "EASYAIOT_ROOT": str(root),
+                "EASYAIOT_RUNTIME_TARGET": "Ascend310P3",
+                "ASCEND_CANN_ENV": str(cann_env),
+                "ASCEND_BUILD_DIR": str(build_dir),
+                "ASCEND_VISIBLE_DEVICES": "3",
+            }
+            subprocess.run(["bash", str(script), "wire"], check=True, env=env, capture_output=True, text=True)
+            override = (root / "VIDEO" / ".docker-compose.runtime.override.yaml").read_text(encoding="utf-8")
+            self.assertTrue((module / "config").is_dir())
+            self.assertIn("runtime: ascend", override)
+            self.assertIn("ASCEND_VISIBLE_DEVICES=3", override)
+            self.assertIn("ASCEND_ALLOW_LINK=True", override)
+            self.assertIn(f'{cann_env.parent}:{cann_env.parent}:ro', override)
+            self.assertIn(f'{build_dir}:/opt/easyaiot/RUNTIME-ASCEND/build:ro', override)
+
     def test_nvidia_nested_mountpoints_exist_before_readonly_parent_mount(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "easyaiot"

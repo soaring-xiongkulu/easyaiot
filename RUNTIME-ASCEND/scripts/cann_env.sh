@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-load_cann_env() {
+find_cann_env() {
     local env_script="${ASCEND_CANN_ENV:-}" candidate
     if [[ -z "$env_script" && -n "${ASCEND_HOME_PATH:-}" && -r "${ASCEND_HOME_PATH}/set_env.sh" ]]; then
         env_script="${ASCEND_HOME_PATH}/set_env.sh"
@@ -19,7 +19,12 @@ load_cann_env() {
         echo "Cannot locate CANN set_env.sh. Install CANN and set ASCEND_CANN_ENV if needed." >&2
         return 1
     fi
+    printf '%s\n' "$env_script"
+}
 
+load_cann_env() {
+    local env_script
+    env_script="$(find_cann_env)" || return 1
     # Vendor environment scripts may expand variables that have not been set.
     local result=0 had_nounset=0
     if [[ $- == *u* ]]; then had_nounset=1; set +u; fi
