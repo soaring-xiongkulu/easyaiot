@@ -1,0 +1,107 @@
+#include "Demuxer.h"
+#include "Config.h"
+
+#include <stdexcept>
+#include <string>
+
+namespace easyaiot::ascend {
+namespace {
+
+void avCheck(int result, const char* operation) {
+    if (result >= 0) return;
+    char message[AV_ERROR_MAX_STRING_SIZE]{};
+    av_strerror(result, message, sizeof(message));
+    throw std::runtime_error(std::string(operation) + ": " + message);
+}
+
+}  // namespace
+
+Demuxer::Demuxer(const Config& config, const std::function<bool()>& stopping)
+    : stopping_(stopping), timeout_(config.timeoutMs),
+      live_(config.source.rfind("rtsp://", 0) == 0 || config.source.rfind("rtsps://", 0) == 0) {
+    try {
+        format_ = avformat_alloc_context();
+        if (!format_) throw std::bad_alloc();
+        format_->interrupt_callback = {interrupt, this};
+        // Allow format/codec parsers to extract metadata without opening a video decoder.
+        format_->codec_whitelist = av_strdup("none");
+        if (!format_->codec_whitelist) throw std::bad_alloc();
+
+        AVDictionary* options = nullptr;
+        if (live_) {
+            av_dict_set(&options, "rtsp_transport", "tcp", 0);
+            av_dict_set(&options, "timeout", std::to_string(config.timeoutMs * 1000LL).c_str(), 0);
+        }
+        deadline_ = std::chrono::steady_clock::now() + timeout_;
+        const int opened = avformat_open_input(&format_, config.source.c_str(), nullptr, &options);
+        av_dict_free(&options);
+        avCheck(opened, "avformat_open_input");
+        deadline_ = std::chrono::steady_clock::now() + timeout_;
+        avCheck(avformat_find_stream_info(format_, nullptr), "avformat_find_stream_info");
+        stream_ = av_find_best_stream(format_, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+        avCheck(stream_, "av_find_best_stream");
+        const auto* stream = format_->streams[stream_];
+        const auto codec = stream->codecpar->codec_id;
+        if (codec != AV_CODEC_ID_H264 && codec != AV_CODEC_ID_HEVC) {
+            throw std::runtime_error("Ascend DVPP requires an H.264 or H.265 source");
+        }
+
+        const auto* bsf = av_bsf_get_by_name(codec == AV_CODEC_ID_H264 ? "h264_mp4toannexb" : "hevc_mp4toannexb");
+        if (!bsf) throw std::runtime_error("FFmpeg is missing the H.264/H.265 Annex B bitstream filter");
+        avCheck(av_bsf_alloc(bsf, &filter_), "av_bsf_alloc");
+        avCheck(avcodec_parameters_copy(filter_->par_in, stream->codecpar), "avcodec_parameters_copy");
+        filter_->time_base_in = stream->time_base;
+        avCheck(av_bsf_init(filter_), "av_bsf_init");
+        packet_ = av_packet_alloc();
+        annexB_ = av_packet_alloc();
+        if (!packet_ || !annexB_) throw std::bad_alloc();
+    } catch (...) {
+        close();
+        throw;
+    }
+}
+
+Demuxer::~Demuxer() { close(); }
+
+void Demuxer::close() noexcept {
+    av_packet_free(&packet_);
+    av_packet_free(&annexB_);
+    av_bsf_free(&filter_);
+    avformat_close_input(&format_);
+}
+
+int Demuxer::interrupt(void* opaque) {
+    const auto& self = *static_cast<Demuxer*>(opaque);
+    return self.stopping_() || std::chrono::steady_clock::now() >= self.deadline_;
+}
+
+const AVPacket* Demuxer::next() {
+    deadline_ = std::chrono::steady_clock::now() + timeout_;
+    av_packet_unref(annexB_);
+    while (!stopping_()) {
+        if (std::chrono::steady_clock::now() >= deadline_) {
+            throw std::runtime_error("No video access units within ascend.timeout_ms");
+        }
+        const int filtered = av_bsf_receive_packet(filter_, annexB_);
+        if (filtered == 0) return annexB_;
+        if (filtered == AVERROR_EOF) return nullptr;
+        if (filtered != AVERROR(EAGAIN)) avCheck(filtered, "av_bsf_receive_packet");
+        if (eof_) throw std::runtime_error("Unexpected incomplete Annex B filter drain");
+
+        const int result = av_read_frame(format_, packet_);
+        if (stopping_()) return nullptr;
+        if (result == AVERROR_EOF && !live_) {
+            avCheck(av_bsf_send_packet(filter_, nullptr), "av_bsf_send_packet(EOS)");
+            eof_ = true;
+        } else {
+            avCheck(result, "av_read_frame");
+            if (packet_->stream_index == stream_ && packet_->size > 0) {
+                avCheck(av_bsf_send_packet(filter_, packet_), "av_bsf_send_packet");
+            }
+            av_packet_unref(packet_);
+        }
+    }
+    return nullptr;
+}
+
+}  // namespace easyaiot::ascend
