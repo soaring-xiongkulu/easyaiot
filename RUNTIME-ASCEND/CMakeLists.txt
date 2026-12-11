@@ -13,7 +13,7 @@ option(ASCEND_HOST_TESTS_ONLY "Build model/config contract tests without CANN" O
 set(CANN_ROOT "" CACHE PATH "Root of the installed CANN Toolkit and matching operators")
 set(RUNTIME_VERSION_STR "unknown" CACHE STRING "Runtime version")
 
-add_library(ascend_contract STATIC src/Config.cpp src/Detection.cpp)
+add_library(ascend_contract STATIC src/Config.cpp src/Detection.cpp src/MediaGeometry.cpp)
 target_include_directories(ascend_contract PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_options(ascend_contract PRIVATE -Wall -Wextra -Wpedantic)
 
@@ -45,7 +45,7 @@ find_library(ASCEND_DVPP_LIBRARY NAMES acl_dvpp_mpi HINTS ${cann_hints}
     PATH_SUFFIXES lib64 lib "${CMAKE_SYSTEM_PROCESSOR}-linux/lib64")
 if(NOT ASCEND_ACL_INCLUDE OR NOT ASCEND_DVPP_INCLUDE OR
    NOT ASCEND_ACL_LIBRARY OR NOT ASCEND_DVPP_LIBRARY)
-    message(FATAL_ERROR "CANN AscendCL and DVPP V2 are required. Install the Toolkit and matching 310B ops, then set CANN_ROOT.")
+    message(FATAL_ERROR "CANN AscendCL and DVPP V2 are required. Install the Toolkit and matching 310B or 310P ops, then set CANN_ROOT.")
 endif()
 
 find_package(Threads REQUIRED)

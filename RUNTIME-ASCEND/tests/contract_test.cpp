@@ -1,5 +1,6 @@
 #include "Config.h"
 #include "Detection.h"
+#include "MediaGeometry.h"
 
 #include <cmath>
 #include <filesystem>
@@ -60,6 +61,36 @@ void detectionContract() {
     reject([] { YoloOutput::parse({1, 84, 0}, 80); }, "empty tensor accepted");
 }
 
+void mediaContract() {
+    const auto p310 = mediaProfileForSoc("Ascend310P3");
+    const auto b310 = mediaProfileForSoc("Ascend310B1");
+    require(mediaProfileForSoc("Ascend310P").decoderChannels == 256 &&
+            p310.decoderChannels == 256 && b310.decoderChannels == 128, "incorrect VDEC channel limits");
+    reject([] { mediaProfileForSoc("Ascend310"); }, "original Ascend 310 accepted");
+
+    const auto padded = nv12Layout(1922, 1080, p310);
+    const auto packed = nv12Layout(1922, 1080, b310);
+    require(padded.widthStride == 1936 && padded.heightStride == 1080 &&
+            padded.bytes == 1936 * 1080 * 3 / 2, "310P buffer sizing ignored the padded stride");
+    require(packed.widthStride == 1922 && packed.heightStride == 1080 &&
+            packed.bytes == 1922 * 1080 * 3 / 2, "310B buffer sizing changed");
+    require(nv12Layout(640, 640, p310).bytes == 640 * 640 * 3 / 2,
+            "aligned 310P frame must match the packed AIPP input");
+
+    const auto pFit = letterbox(1080, 1920, 656, 640, p310.widthAlignment);
+    require(pFit.width == 352 && pFit.height == 640 && pFit.left == 144 && pFit.top == 0,
+            "310P portrait ROI must align both paste width and left offset");
+    const auto bFit = letterbox(1080, 1920, 656, 640, b310.widthAlignment);
+    require(bFit.width == 360 && bFit.left == 148, "310B portrait ROI behavior changed");
+    reject([&] { letterbox(1080, 1920, 642, 640, p310.widthAlignment); },
+           "misaligned 310P canvas accepted");
+
+    const float box[]{320, 320, 176, 320, 0.9F};
+    const auto detections = decodeYolo(box, YoloOutput::parse({1, 5, 1}, 1), pFit, 0.5F, 0.45F);
+    require(detections.size() == 1 && std::abs(detections[0].left - 270) < 0.01F &&
+            std::abs(detections[0].top - 480) < 0.01F, "inverse mapping ignored the 310P paste ROI");
+}
+
 struct Fixture {
     Fixture() {
         char path[] = "/tmp/easyaiot-ascend-test-XXXXXX";
@@ -91,6 +122,10 @@ void configContract() {
     const auto loaded = Config::load(link.string());
     require(loaded.models.size() == 2 && loaded.models[1].id == 12 &&
             loaded.models[0].classes.at(1) == "car", "multi-model or relative path resolution failed");
+    std::ofstream(ini) << minimal << "[ascend]\nvdec_channel=255\n";
+    require(Config::load(ini.string()).vdecChannel == 255, "310P channel 255 was rejected by the INI parser");
+    std::ofstream(ini) << minimal << "[ascend]\nvdec_channel=256\n";
+    reject([&] { Config::load(ini.string()); }, "invalid VDEC channel accepted");
     std::ofstream(ini) << minimal << "frame_skip=1x\n";
     reject([&] { Config::load(ini.string()); }, "invalid frame skip accepted");
     std::ofstream(ini) << minimal << "classes_path_1=labels.txt\n";
@@ -107,6 +142,7 @@ void configContract() {
 int main() {
     try {
         detectionContract();
+        mediaContract();
         configContract();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

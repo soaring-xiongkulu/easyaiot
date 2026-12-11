@@ -58,9 +58,7 @@ Device::Device(int id) : id_(id) {
         check(aclrtGetRunMode(&mode_), "aclrtGetRunMode");
         const char* name = aclrtGetSocName();
         soc_ = name ? name : "";
-        if (soc_.rfind("Ascend310B", 0) != 0) {
-            throw std::runtime_error("Expected an Ascend 310B device, found: " + soc_);
-        }
+        mediaProfile_ = mediaProfileForSoc(soc_);
         check(hi_mpi_sys_init(), "hi_mpi_sys_init");
         media_ = true;
     } catch (...) {
@@ -89,6 +87,11 @@ struct Decoder::Impl {
         : channel(config.vdecChannel), mode(device.mode()), timeout(config.timeoutMs),
           packetLimit(static_cast<unsigned>(config.packetLimitMiB) * 1024 * 1024),
           width(source.width), height(source.height) {
+        const auto profile = device.mediaProfile();
+        if (channel < 0 || channel >= profile.decoderChannels) {
+            throw std::runtime_error("ascend.vdec_channel must be between 0 and " +
+                                     std::to_string(profile.decoderChannels - 1) + " on " + device.soc());
+        }
         if (source.width < 128 || source.height < 128 || width > 4096 || height > 4096 ||
             width % 2 || height % 2) {
             throw std::runtime_error("DVPP requires known, even stream dimensions from 128 to 4096");
@@ -108,7 +111,8 @@ struct Decoder::Impl {
         image.compress_mode = HI_COMPRESS_MODE_NONE;
         const unsigned frameSize = hi_vdec_get_pic_buf_size(codec, &image);
         if (!frameSize) throw std::runtime_error("hi_vdec_get_pic_buf_size failed");
-        outputSize = std::max(frameSize, width * height * 3 / 2);
+        frameLayout = nv12Layout(width, height, profile);
+        outputSize = std::max(frameSize, frameLayout.bytes);
 
         slots.reserve(config.decodeBuffers);
         for (int i = 0; i < config.decodeBuffers; ++i) {
@@ -174,15 +178,16 @@ struct Decoder::Impl {
                 if (decoded.width != width || decoded.height != height ||
                     decoded.pixel_format != HI_PIXEL_FORMAT_YUV_SEMIPLANAR_420 ||
                     reinterpret_cast<void*>(decoded.virt_addr[0]) != slot->output.get() ||
-                    decoded.width_stride[0] != width || decoded.height_stride[0] != height) {
-                    throw std::runtime_error("VDEC output format or resolution changed");
+                    decoded.width_stride[0] != frameLayout.widthStride ||
+                    decoded.height_stride[0] != frameLayout.heightStride) {
+                    throw std::runtime_error("VDEC output layout does not match the configured NV12 frame");
                 }
                 pic.picture_address = slot->output.get();
-                pic.picture_buffer_size = width * height * 3 / 2;
+                pic.picture_buffer_size = frameLayout.bytes;
                 pic.picture_width = width;
                 pic.picture_height = height;
-                pic.picture_width_stride = width;
-                pic.picture_height_stride = height;
+                pic.picture_width_stride = frameLayout.widthStride;
+                pic.picture_height_stride = frameLayout.heightStride;
                 pic.picture_format = HI_PIXEL_FORMAT_YUV_SEMIPLANAR_420;
                 handle(&pic);
             } else {
@@ -218,6 +223,7 @@ struct Decoder::Impl {
     std::chrono::milliseconds timeout;
     unsigned packetLimit;
     unsigned width, height, outputSize{};
+    Nv12Layout frameLayout{};
     uint64_t sequence{};
     std::size_t pending{};
     std::vector<Slot> slots;
@@ -257,8 +263,8 @@ void Decoder::submit(const AVPacket& packet, const FrameHandler& handle, const s
     hi_vdec_pic_info output{};
     output.width = d.width;
     output.height = d.height;
-    output.width_stride = d.width;
-    output.height_stride = d.height;
+    output.width_stride = d.frameLayout.widthStride;
+    output.height_stride = d.frameLayout.heightStride;
     output.pixel_format = HI_PIXEL_FORMAT_YUV_SEMIPLANAR_420;
     output.vir_addr = reinterpret_cast<uintptr_t>(slot->output.get());
     output.buffer_size = d.outputSize;
@@ -313,7 +319,8 @@ void Vpc::prepare(const hi_vpc_pic_info& source, const hi_vpc_pic_info& target,
 }
 
 struct Model::Impl {
-    Impl(const ModelConfig& config, const Device& device) : config(config), mode(device.mode()) {}
+    Impl(const ModelConfig& config, const Device& device)
+        : config(config), mode(device.mode()), profile(device.mediaProfile()) {}
 
     ~Impl() {
         if (stream && inFlight) cleanup(aclrtSynchronizeStream(stream), "aclrtSynchronizeStream");
@@ -356,10 +363,14 @@ struct Model::Impl {
         borderY = aipp->inputBias0 == 16 ? 114U * 219U / 255U + 16U : 114U;
         target.picture_width = static_cast<unsigned>(aipp->srcImageSizeW);
         target.picture_height = static_cast<unsigned>(aipp->srcImageSizeH);
-        target.picture_width_stride = target.picture_width;
-        target.picture_height_stride = target.picture_height;
+        const auto inputLayout = nv12Layout(target.picture_width, target.picture_height, profile);
+        if (inputLayout.widthStride != target.picture_width) {
+            throw std::runtime_error("The 310P AIPP input width must be a multiple of 16 for direct DVPP writes");
+        }
+        target.picture_width_stride = inputLayout.widthStride;
+        target.picture_height_stride = inputLayout.heightStride;
         target.picture_format = HI_PIXEL_FORMAT_YUV_SEMIPLANAR_420;
-        target.picture_buffer_size = target.picture_width * target.picture_height * 3 / 2;
+        target.picture_buffer_size = inputLayout.bytes;
         const auto inputSize = aclmdlGetInputSizeByIndex(desc, 0);
         if (inputSize != target.picture_buffer_size) {
             throw std::runtime_error("AIPP input must be one tightly packed NV12 frame");
@@ -399,6 +410,7 @@ struct Model::Impl {
 
     const ModelConfig& config;
     aclrtRunMode mode;
+    MediaProfile profile;
     uint32_t modelId{};
     bool loaded{}, inFlight{};
     aclrtStream stream{};
@@ -430,7 +442,7 @@ Model::~Model() = default;
 void Model::submit(const Vpc& vpc, const hi_vpc_pic_info& frame) {
     auto& model = *impl_;
     model.fit = letterbox(frame.picture_width, frame.picture_height,
-                          model.target.picture_width, model.target.picture_height);
+                          model.target.picture_width, model.target.picture_height, model.profile.widthAlignment);
     vpc.prepare(frame, model.target, model.fit, model.borderY);
     check(aclmdlExecuteAsync(model.modelId, model.input, model.output, model.stream), "aclmdlExecuteAsync");
     model.inFlight = true;

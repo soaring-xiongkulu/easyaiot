@@ -165,7 +165,7 @@ Config Config::load(const std::string& path) {
         }
     }
     config.deviceId = ini.integer("ascend.device_id", 0, 0, 255);
-    config.vdecChannel = ini.integer("ascend.vdec_channel", 0, 0, 127);
+    config.vdecChannel = ini.integer("ascend.vdec_channel", 0, 0, 255);
     config.decodeBuffers = ini.integer("ascend.decode_buffers", 20, 8, 32);
     config.packetLimitMiB = ini.integer("ascend.packet_limit_mib", 2, 1, 16);
     config.timeoutMs = ini.integer("ascend.timeout_ms", 10000, 1000, 60000);

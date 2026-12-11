@@ -28,18 +28,6 @@ YoloOutput YoloOutput::parse(const std::vector<int64_t>& dims, std::size_t class
     return {static_cast<std::size_t>(count), classes, channelMajor};
 }
 
-Letterbox letterbox(unsigned sourceWidth, unsigned sourceHeight, unsigned width, unsigned height) {
-    if (!sourceWidth || !sourceHeight || width < 10 || height < 6 || width % 2 || height % 2) {
-        throw std::runtime_error("Invalid DVPP letterbox dimensions");
-    }
-    const double scale = std::min(double(width) / sourceWidth, double(height) / sourceHeight);
-    const auto fitWidth = std::min(width, static_cast<unsigned>(std::round(sourceWidth * scale))) & ~1U;
-    const auto fitHeight = std::min(height, static_cast<unsigned>(std::round(sourceHeight * scale))) & ~1U;
-    if (fitWidth < 10 || fitHeight < 6) throw std::runtime_error("DVPP letterbox ROI too small");
-    return {sourceWidth, sourceHeight, fitWidth, fitHeight,
-            ((width - fitWidth) / 2) & ~1U, ((height - fitHeight) / 2) & ~1U};
-}
-
 std::vector<Detection> decodeYolo(const float* data, const YoloOutput& output, const Letterbox& fit,
                                   float confidence, float nmsThreshold) {
     const float resizeX = float(fit.sourceWidth) / fit.width;

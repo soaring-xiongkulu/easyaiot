@@ -23,6 +23,7 @@ public:
 
     const std::string& soc() const { return soc_; }
     aclrtRunMode mode() const { return mode_; }
+    MediaProfile mediaProfile() const { return mediaProfile_; }
 
 private:
     void close() noexcept;
@@ -31,6 +32,7 @@ private:
     int id_;
     aclrtContext context_{};
     aclrtRunMode mode_{};
+    MediaProfile mediaProfile_{};
     bool initialized_{};
     bool selected_{};
     bool media_{};
