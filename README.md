@@ -109,10 +109,10 @@ Then open <code>https://&lt;server-ip&gt;:8888</code> — default <code>admin</c
 All green? You’re done—easier than you feared. Go grab that coffee early.
 </p>
 
-### 🧩 edge: standalone / cluster × generic / RK3588 / BM1688 / NVIDIA
+### 🧩 edge: standalone / cluster × generic / RK3588 / BM1688 / Ascend 310B / NVIDIA
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-Those three steps give you the lightest <strong>standalone mode</strong>. Pick standalone or cluster first, then a generic host or an RK3588, BM1688, or NVIDIA-specific runtime. Chip runtimes never mix with generic ONNX/CPU execution:
+Those three steps give you the lightest <strong>standalone mode</strong>. Choose a generic host or a dedicated runtime for RK3588, BM1688, Ascend 310B, or NVIDIA. The table shows how each option connects to the central platform.
 </p>
 
 | | Standalone mode (menu item `standalone`, pure edge) | Cluster mode (menu item `integrated`, cloud-edge) |
@@ -120,6 +120,7 @@ Those three steps give you the lightest <strong>standalone mode</strong>. Pick s
 | **Generic host** (x86_64 / generic ARM, excluding dedicated chip runtimes) | WEB + VIDEO + generic `RUNTIME` on one machine, closing the loop locally | This machine only runs the generic `RUNTIME` compute node; it joins a central platform (standard / full) and its tasks come from the center |
 | **RK3588** | Only `RUNTIME-RK3588` is installed; tasks live in the box's local manifest, no center needed | Same runtime + MQTT Agent; the box shows up in the central WEB **Edge Computing** menu |
 | **BM1688 / CV186X** | Install only `RUNTIME-BM1688`, or pair it with local WEB + VIDEO; tasks stay on this chip | Remote iot-node distribution is intentionally disabled for now; VIDEO selects the dedicated realtime target on the BM1688 box itself |
+| **Atlas 200I/500 A2 (Ascend 310B)** | `RUNTIME-ASCEND` runs DVPP decoding and supports multiple OM models per stream, with one local INI per task | Tasks run locally and can send alerts and heartbeats to VIDEO over HTTP |
 | **NVIDIA** | Install only `RUNTIME-NVIDIA`, or use WEB + VIDEO + `RUNTIME-NVIDIA` as one appliance | VIDEO selects the local NVDEC + CUDA + TensorRT realtime target; static engines stay bound to the target GPU and TensorRT version |
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
@@ -294,6 +295,19 @@ When attached to a center, the box appears under the independent **Edge Computin
 ![BM1688 dual-TPU edge AI module architecture](.image/bm1688/bm1688-architecture.png)
 
 Each camera has one supervised task, while `model_path_1`, `model_path_2`, and so on bind multiple BModels to one stream. The dedicated runtime does not start unrelated modules; BM1688 standalone and cluster commands are centralized in the deployment matrix above.
+
+### 🧠 Atlas 200I/500 A2 (Ascend 310B) Edge AI Module
+
+`RUNTIME-ASCEND` is EasyAIoT's dedicated real-time video runtime for **Atlas 200I/500 A2 (Ascend 310B)**, built on CANN 8.5.0. FFmpeg demuxes RTSP or local files into H.264/H.265 Annex B. DVPP VDEC decodes the stream to NV12 in device memory, then DVPP VPC resizes and pads the frame directly into the OM model input. Static AIPP converts color and normalizes the data before AscendCL runs asynchronous NPU inference. The CPU applies YOLO post-processing and maps boxes to the source frame.
+
+- Each stream has one process and can run multiple `.om` models. The runtime preallocates DVPP frame buffers and reuses the input and output buffers for each model.
+- `/health`, `/metrics`, and `/detections` are available on the loopback interface. VIDEO can receive alerts and task heartbeats over HTTP.
+
+**Ascend 310B system architecture**
+
+![Atlas 200I/500 A2 architecture showing FFmpeg, DVPP hardware decoding and preprocessing, AscendCL inference, and HTTP results](.image/ascend/ascend-310b-architecture.png)
+
+Run `bash .scripts/docker/install_linux.sh ascend preflight` on the target device. Convert the `.om` model with ATC for the exact 310B variant and configure one INI for each stream before starting the systemd service. [RUNTIME-ASCEND deployment guide](RUNTIME-ASCEND/README.md)
 
 ### 🚀 NVIDIA GPU Edge AI Module
 

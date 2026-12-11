@@ -109,10 +109,10 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 초록불이 떴다면 퇴근입니다 — 생각보다 쉽죠. 오늘 커피는 일찍 마셔도 됩니다.
 </p>
 
-### 🧩 edge: 단독 / 클러스터 × 범용 / RK3588 / BM1688 / NVIDIA
+### 🧩 edge: 단독 / 클러스터 × 범용 / RK3588 / BM1688 / Ascend 310B / NVIDIA
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-위 세 단계는 가장 가벼운 <strong>단독 모드</strong>입니다. 그다음 범용 호스트 또는 RK3588, BM1688, NVIDIA 전용 런타임을 선택하며 칩 런타임은 범용 ONNX/CPU와 섞지 않습니다:
+위 세 단계는 가장 가벼운 <strong>단독 모드</strong>입니다. 범용 호스트 또는 RK3588, BM1688, Ascend 310B, NVIDIA 전용 런타임을 선택할 수 있습니다. 아래 표는 각 런타임의 로컬 실행 방식과 중앙 플랫폼 연결 방식을 보여 줍니다.
 </p>
 
 | | 단독 모드 (메뉴 항목 `standalone`, 순수 엣지 형태) | 클러스터 모드 (메뉴 항목 `integrated`, 클라우드-엣지 일체형) |
@@ -120,6 +120,7 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 | **범용 호스트** (x86_64 / 범용 ARM, RK3588/BM1688 제외) | 한 대의 머신에 WEB + VIDEO + 범용 `RUNTIME`을 설치해 로컬에서 폐루프 | 이 머신에는 범용 `RUNTIME` 연산 노드만 설치하고 중앙 플랫폼(standard / full)에 연결하며, 작업은 중앙에서 내려옵니다 |
 | **RK3588** | `RUNTIME-RK3588`만 설치하고 작업은 박스 로컬 매니페스트에 기록, 중앙 불필요 | 동일한 런타임 + MQTT Agent, 박스가 중앙 WEB **Edge Computing** 메뉴에 표시됩니다 |
 | **BM1688 / CV186X** | `RUNTIME-BM1688`만 설치하거나 로컬 WEB + VIDEO와 결합; 작업은 칩 로컬 고정 | 원격 iot-node 배포는 비활성화되며 BM1688 박스의 VIDEO에서 전용 실시간 대상을 선택합니다 |
+| **Atlas 200I/500 A2 (Ascend 310B)** | `RUNTIME-ASCEND`에서 DVPP 하드웨어 디코딩과 OM 추론을 실행합니다. 작업마다 로컬 INI를 사용하며 한 스트림에 여러 모델을 연결할 수 있습니다 | 작업은 로컬에서 실행되며 알람과 작업 하트비트를 HTTP로 VIDEO에 전송할 수 있습니다 |
 | **NVIDIA** | `RUNTIME-NVIDIA`만 설치하거나 WEB + VIDEO와 한 장비로 구성 | VIDEO에서 로컬 NVDEC + CUDA + TensorRT 실시간 대상을 선택하며 정적 engine은 대상 GPU와 TensorRT 버전에 고정됩니다 |
 
 **① 범용 호스트 · 단독 모드** (위 세 단계와 동일)
@@ -290,6 +291,19 @@ RK3588 모듈은 장비가 로컬에서 실시간 추론을 수행하고 장기�
 ![BM1688 듀얼 TPU 엣지 AI 모듈 아키텍처](.image/bm1688/bm1688-architecture.png)
 
 카메라마다 감독 작업 하나를 두며 `model_path_1`, `model_path_2`로 한 스트림에 여러 BModel을 연결할 수 있습니다. BM1688 단독·클러스터 명령은 위 배포 매트릭스에 모았습니다.
+
+### 🧠 Atlas 200I/500 A2 (Ascend 310B) 엣지 AI 모듈
+
+`RUNTIME-ASCEND`는 CANN 8.5.0 기반의 **Atlas 200I/500 A2 (Ascend 310B)** 전용 EasyAIoT 실시간 영상 런타임입니다. FFmpeg는 RTSP나 로컬 파일에서 H.264/H.265 Annex B 비트스트림을 추출합니다. DVPP VDEC는 장치 메모리에 NV12 프레임을 디코딩하고, DVPP VPC는 종횡비를 유지한 채 크기를 조정하고 여백을 채운 프레임을 OM 모델 입력에 직접 씁니다. 정적 AIPP가 색상 변환과 정규화를 수행한 뒤 AscendCL이 NPU에서 비동기 추론을 실행합니다. CPU는 YOLO 출력을 후처리하고 검출 상자를 원본 영상 좌표로 변환합니다.
+
+- 스트림마다 프로세스 하나를 사용하며 여러 `.om` 모델을 연결할 수 있습니다. DVPP 프레임 버퍼는 사전에 할당하고 모델별 입출력 버퍼는 재사용합니다.
+- `/health`, `/metrics`, `/detections`는 로컬 루프백 인터페이스에서 사용할 수 있습니다. VIDEO에 알람과 작업 하트비트를 HTTP로 전송할 수 있습니다.
+
+**Ascend 310B 시스템 아키텍처**
+
+![FFmpeg 역다중화, DVPP 하드웨어 디코딩 및 전처리, AscendCL 추론, HTTP 출력을 보여 주는 Atlas 200I/500 A2 아키텍처](.image/ascend/ascend-310b-architecture.png)
+
+대상 장치에서 `bash .scripts/docker/install_linux.sh ascend preflight`를 실행합니다. 보드의 310B 변형에 맞춰 ATC로 `.om` 모델을 변환하고 스트림별 INI를 준비한 뒤 systemd 서비스를 시작합니다. [RUNTIME-ASCEND 배포 안내](RUNTIME-ASCEND/README.md)
 
 ### 🚀 NVIDIA GPU 엣지 AI 모듈
 

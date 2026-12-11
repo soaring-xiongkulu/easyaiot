@@ -109,10 +109,10 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 绿灯齐了就收工——比你想的轻松，今天可以提前喝杯咖啡了。
 </p>
 
-### 🧩 edge：单体 / 集群 × 通用主机 / RK3588 / BM1688 / NVIDIA
+### 🧩 edge：单体 / 集群 × 通用主机 / RK3588 / BM1688 / 昇腾 310B / NVIDIA
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-上面三步装的是最轻的<strong>单体模式</strong>。edge 规格先分<strong>单体 / 集群</strong>，再选择通用主机、RK3588、BM1688 或 NVIDIA 专用运行时；芯片模块不与通用 ONNX/CPU 混跑：
+上面三步装的是最轻的<strong>单体模式</strong>。可选通用主机，或选用 RK3588、BM1688、昇腾 310B、NVIDIA 的专用运行时。下表列出各模块的本地运行和中心接入方式。
 </p>
 
 | | 单体模式（菜单项 `standalone`，纯边缘形态） | 集群模式（菜单项 `integrated`，云边一体形态） |
@@ -120,6 +120,7 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 | **通用主机**（x86_64 / 通用 ARM，不含专用芯片运行时） | WEB + VIDEO + 通用 `RUNTIME` 装在同一台机器，本地闭环 | 本机只装通用 `RUNTIME` 算力节点，接入中心平台（standard / full），任务由中心下发 |
 | **RK3588** | 只装 `RUNTIME-RK3588`，任务写在盒子本地清单，不依赖中心 | 同一运行时 + MQTT Agent，盒子出现在中心 WEB「边缘计算」菜单 |
 | **BM1688 / CV186X** | 只装 `RUNTIME-BM1688`，或与本机 WEB + VIDEO 组成一体机；任务严格本机执行 | 当前不经远程 iot-node 分发；在 BM1688 盒子本机由 VIDEO 选择专用实时任务，避免误下发到不匹配芯片 |
+| **Atlas 200I/500 A2（昇腾 310B）** | `RUNTIME-ASCEND` 独立运行 DVPP 硬解与 OM 推理，每路使用本地 INI，可绑定多个模型 | 任务在本机执行，可通过 HTTP 向 VIDEO 上报告警和任务心跳 |
 | **NVIDIA** | 只装 `RUNTIME-NVIDIA`，或使用 WEB + VIDEO + `RUNTIME-NVIDIA` 组成一体机 | VIDEO 选择本机 NVDEC + CUDA + TensorRT 实时目标；静态 engine 与目标 GPU、TensorRT 版本严格绑定 |
 
 **① 通用主机 · 单体模式**（即上面三步）
@@ -290,6 +291,19 @@ RK3588 模块决定设备能否在本地实时推理并长期稳定运行；紧�
 ![BM1688 双核 TPU 边缘 AI 模块架构图](.image/bm1688/bm1688-architecture.png)
 
 每路摄像头对应一个受监管任务，配置中的 `model_path_1`、`model_path_2` 可让同一路视频经过多个 BModel。专用运行时不会启动无关模块；BM1688 的单体与集群命令已集中在上方部署矩阵。
+
+### 🧠 Atlas 200I/500 A2（昇腾 310B）边缘 AI 硬件模块
+
+`RUNTIME-ASCEND` 是 EasyAIoT 面向 **Atlas 200I/500 A2（昇腾 310B）** 的专用实时视频运行时，基于 CANN 8.5.0。FFmpeg 解复用 RTSP 或本地视频，输出 H.264/H.265 Annex B 码流。DVPP VDEC 在设备上硬解出 NV12 帧，DVPP VPC 等比缩放并填充，直接写入 OM 模型输入。静态 AIPP 完成色彩转换与归一化后，AscendCL 在 NPU 上异步推理，CPU 完成 YOLO 后处理并将检测框映射回原始画面。
+
+- 每路视频使用一个进程，可挂载多个 `.om` 模型。运行时预分配 DVPP 帧缓冲，并复用各模型的输入和输出缓冲。
+- 本机通过 `/health`、`/metrics` 和 `/detections` 查看运行状态、指标与检测结果。连接 VIDEO 时可通过 HTTP 上报告警和任务心跳。
+
+**昇腾 310B 系统架构**
+
+![Atlas 200I/500 A2 架构图，展示 FFmpeg 解复用、DVPP 硬解与预处理、AscendCL 推理及 HTTP 输出](.image/ascend/ascend-310b-architecture.png)
+
+在目标设备运行 `bash .scripts/docker/install_linux.sh ascend preflight`。按板卡的具体 310B 型号用 ATC 转换 `.om`，每路配置一份 INI，再启动 systemd 服务。[RUNTIME-ASCEND 部署说明](RUNTIME-ASCEND/README.md)
 
 ### 🚀 NVIDIA GPU 边缘 AI 模块
 

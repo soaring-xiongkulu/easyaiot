@@ -109,10 +109,10 @@ Puis ouvrez <code>https://&lt;IP-serveur&gt;:8888</code> — compte par défaut 
 Tout vert ? C’est plié — plus simple que vous ne le craigniez. Allez prendre un café plus tôt.
 </p>
 
-### 🧩 edge : autonome / cluster × générique / RK3588 / BM1688 / NVIDIA
+### 🧩 edge : autonome / cluster × générique / RK3588 / BM1688 / Ascend 310B / NVIDIA
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-Ces trois étapes installent le <strong>mode autonome</strong>, le plus léger. Choisissez ensuite un hôte générique ou le runtime dédié RK3588, BM1688 ou NVIDIA ; ces runtimes ne se mélangent pas avec ONNX/CPU générique :
+Ces trois étapes installent le <strong>mode autonome</strong>, le plus léger. Vous pouvez utiliser un hôte générique ou un runtime dédié à RK3588, BM1688, Ascend 310B ou NVIDIA. Le tableau indique comment chaque option se raccorde à la plateforme centrale.
 </p>
 
 | | Mode autonome (entrée de menu `standalone`, edge pur) | Mode cluster (entrée de menu `integrated`, cloud-edge) |
@@ -120,6 +120,7 @@ Ces trois étapes installent le <strong>mode autonome</strong>, le plus léger. 
 | **Hôte générique** (x86_64 / ARM générique, hors RK3588/BM1688) | WEB + VIDEO + `RUNTIME` générique sur une seule machine, boucle fermée en local | La machine n'héberge que le nœud de calcul `RUNTIME` générique ; elle rejoint une plateforme centrale (standard / full) et ses tâches viennent du centre |
 | **RK3588** | Seul `RUNTIME-RK3588` est installé ; les tâches vivent dans le manifeste local du boîtier, sans centre | Même runtime + Agent MQTT ; le boîtier apparaît dans le menu **Edge Computing** du WEB central |
 | **BM1688 / CV186X** | `RUNTIME-BM1688` seul ou associé à WEB + VIDEO local ; les tâches restent sur la puce | La distribution iot-node distante est désactivée ; VIDEO sélectionne la cible temps réel dédiée directement sur le boîtier |
+| **Atlas 200I/500 A2 (Ascend 310B)** | `RUNTIME-ASCEND` utilise le décodage DVPP et prend en charge plusieurs modèles OM par flux, avec un fichier INI local par tâche | Les tâches s'exécutent localement et peuvent envoyer leurs alertes et signaux de présence à VIDEO par HTTP |
 | **NVIDIA** | `RUNTIME-NVIDIA` seul, ou WEB + VIDEO + `RUNTIME-NVIDIA` sur la même appliance | VIDEO sélectionne la cible locale NVDEC + CUDA + TensorRT ; l'engine statique reste lié au GPU et à la version TensorRT |
 
 **① Hôte générique · mode autonome** (les trois étapes ci-dessus)
@@ -290,6 +291,19 @@ Rattaché au centre, le boîtier apparaît dans le menu indépendant **Edge Comp
 ![Architecture du module Edge AI BM1688 à double cœur TPU](.image/bm1688/bm1688-architecture.png)
 
 Chaque caméra dispose d'une tâche supervisée ; `model_path_1`, `model_path_2`, etc. associent plusieurs BModels à un flux. Les commandes BM1688 autonome et cluster sont centralisées dans la matrice ci-dessus.
+
+### 🧠 Module Edge AI Atlas 200I/500 A2 (Ascend 310B)
+
+`RUNTIME-ASCEND` est le runtime vidéo temps réel d'EasyAIoT pour **Atlas 200I/500 A2 (Ascend 310B)**, basé sur CANN 8.5.0. FFmpeg démultiplexe les flux RTSP ou les fichiers locaux en H.264/H.265 au format Annex B. DVPP VDEC décode la vidéo en NV12 dans la mémoire de l'accélérateur. DVPP VPC redimensionne l'image en conservant ses proportions, la complète et écrit directement dans le tampon d'entrée du modèle OM. L'AIPP statique convertit et normalise les couleurs, puis AscendCL exécute l'inférence asynchrone sur le NPU. Le CPU traite la sortie YOLO et ramène les cadres de détection aux coordonnées de l'image source.
+
+- Un processus traite un flux et peut exécuter plusieurs modèles `.om`. Le runtime préalloue les tampons vidéo DVPP et réutilise les tampons d'entrée et de sortie de chaque modèle.
+- `/health`, `/metrics` et `/detections` sont accessibles sur l'interface de boucle locale. Les alertes et les signaux de présence des tâches peuvent être transmis à VIDEO par HTTP.
+
+**Architecture système Ascend 310B**
+
+![Architecture Atlas 200I/500 A2 avec démultiplexage FFmpeg, décodage et prétraitement DVPP, inférence AscendCL et sortie HTTP](.image/ascend/ascend-310b-architecture.png)
+
+Exécutez `bash .scripts/docker/install_linux.sh ascend preflight` sur l'équipement cible. Convertissez le modèle en `.om` avec ATC pour la variante 310B utilisée et préparez un fichier INI par flux avant de démarrer le service systemd. [Guide de déploiement RUNTIME-ASCEND](RUNTIME-ASCEND/README.md)
 
 ### 🚀 Module Edge AI NVIDIA GPU
 
