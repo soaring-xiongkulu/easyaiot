@@ -1,6 +1,6 @@
 # RUNTIME-ASCEND
 
-EasyAIoT 面向 **Atlas 200I/500 A2（Ascend 310B）** 的 C++ 实时视频推理模块，按 CANN 8.5.0 接口实现。每个进程处理一路 RTSP 或本地视频。同一路可挂载多个 OM 模型，每个模型复用自己的 AscendCL Stream、Dataset 和输入输出缓冲。
+EasyAIoT 面向 **Atlas 200I/500 A2（Ascend 310B）** 和 **Atlas 昇腾 310P 推理设备** 的 C++ 实时视频推理模块，按 CANN 8.5.0 接口实现。每个进程处理一路 RTSP 或本地视频。同一路可挂载多个 OM 模型，每个模型复用自己的 AscendCL Stream、Dataset 和输入输出缓冲。
 
 ```text
 RTSP / 文件 → FFmpeg 解复用与 Annex B 转封装
@@ -10,7 +10,7 @@ RTSP / 文件 → FFmpeg 解复用与 Annex B 转封装
            → YOLO 解码与 NMS → HTTP 检测结果、事件和指标
 ```
 
-- DVPP 按完整帧提交 H.264/H.265 码流。输入、输出缓冲在通道启动前分配，设备取回对应结果、完成 VPC 操作并释放 VDEC 帧后才复用。文件结束时发送 EOS 并排空解码器。[CANN VDEC 开发指南](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/850/appdevg/acldevg/aclcppdevg_000062.html) · [310B 分辨率与缓冲约束](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/850/API/appdevgapi/aclcppdevg_03_0686.html)
+- DVPP 按完整帧提交 H.264/H.265 码流。输入、输出缓冲在通道启动前分配，设备取回对应结果、完成 VPC 操作并释放 VDEC 帧后才复用。文件结束时发送 EOS 并排空解码器。[CANN VDEC 开发指南](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/850/appdevg/acldevg/aclcppdevg_000062.html) · [VDEC 分辨率与缓冲约束](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/850/API/appdevgapi/aclcppdevg_03_0686.html)
 - 设备上的 NV12 帧直接送入 VPC，VPC 输出直接成为 OM 输入。每个模型通过 `aclmdlExecuteAsync` 下发推理并同步对应 Stream 后读取结果。EP 模式使用预分配的锁页内存回传张量，RC 模式可直接读取结果。无整帧回传，CPU 执行解复用、检测框后处理和 HTTP。[VPC 数据格式限制](https://www.hiascend.com/document/detail/en/canncommercial/850/API/appdevgapi/aclcppdevg_03_0637.html) · [AscendCL 异步推理](https://www.hiascend.com/doc_center/source/en/CANNCommunityEdition/900/API/ascendgraphapi/aclcppdevg_03_0299.html)
 - 控制面监听本机回环地址。启用告警后，后台线程投递 VIDEO 兼容的 HTTP Hook。一次最多保留一个待发告警和一个待发心跳，网络延迟不会阻塞推理线程。
 
@@ -18,7 +18,7 @@ RTSP / 文件 → FFmpeg 解复用与 Annex B 转封装
 
 ## 1. 准备设备和模型
 
-在目标设备安装芯片匹配的驱动、固件、CANN 8.5.0 Toolkit 及 310B ops，并加载 CANN 环境。请用 `npu-smi info` 确定设备和具体 SoC。下文 `Ascend310B1` 是转换命令示例，请替换为板上实际型号。自定义安装目录可用 `ASCEND_CANN_ENV` 指定绝对路径的 `set_env.sh`。[CANN 8.5.0 官方安装指南](https://www.hiascend.com/en-sg/document/detail/en/CANNCommunityEdition/850/softwareinst/instg/instg_0008.html) · [ATC 芯片型号参数](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/910beta3/devaids/atctool/atlasatcparam_16_0036.html)
+在目标设备安装芯片匹配的驱动、固件、CANN 8.5.0 Toolkit 和对应的 310B 或 310P ops，并加载 CANN 环境。请用 `npu-smi info` 确定设备和具体 SoC，例如 `Ascend310B1`、`Ascend310P1` 或 `Ascend310P3`。ATC 转换时填写目标设备的型号。自定义安装目录可用 `ASCEND_CANN_ENV` 指定绝对路径的 `set_env.sh`。[CANN 8.5.0 官方安装指南](https://www.hiascend.com/en-sg/document/detail/en/CANNCommunityEdition/850/softwareinst/instg/instg_0008.html) · [ATC 芯片型号参数](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/910beta3/devaids/atctool/atlasatcparam_16_0036.html)
 
 Debian/Ubuntu 构建依赖为 `g++ cmake pkg-config libavformat-dev libavcodec-dev libavutil-dev libcurl4-openssl-dev libjsoncpp-dev`，部署验收还需要 `curl`。安装脚本由用户预先准备系统与 CANN 依赖。
 
@@ -26,8 +26,10 @@ Debian/Ubuntu 构建依赖为 `g++ cmake pkg-config libavformat-dev libavcodec-d
 
 ```bash
 bash RUNTIME-ASCEND/scripts/convert_om.sh \
-  ./yolov8n.onnx RUNTIME-ASCEND/models/yolov8n.om Ascend310B1 images 640 640
+  ./yolov8n.onnx RUNTIME-ASCEND/models/yolov8n.om Ascend310P3 images 640 640
 ```
+
+310P 的 NV12 设备帧行步幅按 16 字节向上对齐，VPC 粘贴区域的宽度和左偏移也按 16 像素对齐。检测框使用对齐后的实际缩放尺寸和留边位置换算。310P 的静态 AIPP 输入宽度须为 16 的倍数，以便 VPC 将紧凑 NV12 数据直接写入模型输入。310B 的静态 AIPP 输入宽高使用偶数即可。[CANN 8.5.0 VPC 格式与对齐约束](https://www.hiascend.com/document/detail/en/canncommercial/850/API/appdevgapi/aclcppdevg_03_0637.html)
 
 输入节点名 `images` 与尺寸应和 ONNX 导出一致。末尾可加 `bt709-limited`（默认）、`bt601-limited`、`bt709-full` 或 `bt601-full`，使 AIPP 矩阵和量化范围与视频匹配。可以用 FFprobe 查看 `color_space` 和 `color_range`。AIPP 执行 NV12 转 RGB 和 `1/255` 归一化，VPC 负责几何变换。准备多个模型时，各模型都应使用与该路视频一致的色彩设置。[华为 ATC 迁移示例](https://www.hiascend.com/developer/techArticles/20260227-1) · [CANN AIPP 色域转换](https://www.hiascend.com/document/detail/en/canncommercial/850/devaids/atctool/atlasatc_16_0021.html)
 
@@ -47,7 +49,7 @@ bash RUNTIME-ASCEND/install_linux.sh run RUNTIME-ASCEND/config/gate-a.ini
 
 `config-check` 检查配置项与文件路径，实际模型张量和芯片在启动时校验。构建后的 `preflight` 会打开选定的 ACL 设备、验证 SoC 并创建 DVPP VPC 通道。码流要求 8 位 4:2:0、已知且为偶数的宽高，当前配置范围为 128×128 至 4096×4096。RTSP 使用 TCP，异常中断后由 systemd 重启实例。处理本地视频文件时，排空 EOS 后打印统计并退出。
 
-增加一路时创建一份新的 INI，给同一设备上的每个进程设置独立的 `ascend.vdec_channel`，同时使用独立的 `task.control_port`。增加同一路的模型时配置 `model_path_1`、`classes_path_1`、`model_id_1` 等，最多 16 个。用 `decode_buffers` 限制设备帧池，含较多参考帧或 B 帧的源需要足够的帧缓冲。用 `packet_limit_mib` 设置单个 Annex B 访问单元上限，`frame_skip` 控制推理采样间隔，完整码流仍交给硬解。
+增加一路时创建一份新的 INI，给同一设备上的每个进程设置独立的 `ascend.vdec_channel` 和 `task.control_port`。310B 的 VDEC 通道号范围为 0–127，310P 为 0–255。增加同一路的模型时配置 `model_path_1`、`classes_path_1`、`model_id_1` 等，最多 16 个。用 `decode_buffers` 限制设备帧池，含较多参考帧或 B 帧的源需要足够的帧缓冲。用 `packet_limit_mib` 设置单个 Annex B 访问单元上限，`frame_skip` 控制推理采样间隔，完整码流仍交给硬解。[CANN 8.5.0 VDEC 通道约束](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/850/API/appdevgapi/aclcppdevg_03_0700.html)
 
 ### systemd 独立部署
 

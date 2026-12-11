@@ -30,7 +30,7 @@
 #   rk3588 [子命令] - RUNTIME-RK3588 盒子独立部署（不启动其他模块）
 #   bm1688 [子命令] - RUNTIME-BM1688 盒子独立部署（不启动其他模块）
 #   nvidia [子命令] - RUNTIME-NVIDIA 盒子独立部署（不启动其他模块）
-#   ascend [子命令] - RUNTIME-ASCEND 昇腾 310B 独立部署
+#   ascend [子命令] - RUNTIME-ASCEND 昇腾 310B / 310P 独立部署
 #   mobile [子命令] - 移动端 APP 三端打包（Android/iOS/HarmonyOS）：status|build|bump|artifacts|clean（委托 .scripts/docker/mobile.sh）
 #   runtime|runtime-integrated - 兼容别名：等价于 install 中选择「云边一体形态」
 #   build-runtime-cpp [target] - RUNTIME C++ 离线包矩阵构建（容器内按 OS 编译，与 COMPILE 对齐）
@@ -2301,7 +2301,7 @@ show_help() {
     echo "  rk3588 [子命令] [任务清单或任务ID] - RK3588 盒子独立部署（不依赖其他模块）"
     echo "  bm1688 [子命令] [参数] - BM1688 盒子独立部署（不依赖其他模块）"
     echo "  nvidia [子命令] [参数] - NVIDIA 盒子独立部署（不依赖其他模块）"
-    echo "  ascend [子命令] [参数] - 昇腾 310B 独立部署（不依赖其他模块）"
+    echo "  ascend [子命令] [参数] - 昇腾 310B / 310P 独立部署（不依赖其他模块）"
     echo "  mobile [子命令] - 移动端 APP 三端打包管理（委托 .scripts/docker/mobile.sh）"
     echo "  build-runtime-cpp [target|--all|--compile-target NAME] - RUNTIME C++ 离线包矩阵构建"
     echo "  preflight-runtime-cpp [--node N | os_family [arch]] - 分发前预检本地 tarball"

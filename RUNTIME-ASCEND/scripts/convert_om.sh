@@ -2,14 +2,19 @@
 set -euo pipefail
 
 if (( $# < 6 || $# > 7 )); then
-    echo "Usage: $0 <model.onnx> <output.om> <Ascend310B*> <input_name> <width> <height> [bt709-limited|bt601-limited|bt709-full|bt601-full]" >&2
+    echo "Usage: $0 <model.onnx> <output.om> <Ascend310B*|Ascend310P*> <input_name> <width> <height> [bt709-limited|bt601-limited|bt709-full|bt601-full]" >&2
     exit 2
 fi
 model=$1 output=$2 soc=$3 input=$4 width=$5 height=$6 colorspace=${7:-bt709-limited}
-[[ -f "$model" && "$model" == *.onnx && "$output" == *.om && "$soc" =~ ^Ascend310B[0-9]+$ &&
+[[ "$soc" =~ ^Ascend310[BP][0-9]+$ ]] || { echo "Specify the exact Ascend 310B or 310P target SoC" >&2; exit 2; }
+[[ -f "$model" && "$model" == *.onnx && "$output" == *.om &&
    -n "$input" && "$input" != *:* && "$input" != *';'* &&
    "$width" =~ ^[1-9][0-9]{0,3}$ && "$height" =~ ^[1-9][0-9]{0,3}$ ]] || exit 2
 (( width >= 16 && width <= 4096 && height >= 16 && height <= 4096 && width % 2 == 0 && height % 2 == 0 )) || exit 2
+if [[ "$soc" == Ascend310P* ]] && (( width % 16 != 0 )); then
+    echo "The 310P AIPP input width must be a multiple of 16 for direct DVPP writes" >&2
+    exit 2
+fi
 
 # Coefficients for YUV420SP to RGB from the ATC CSC reference.
 case "$colorspace" in

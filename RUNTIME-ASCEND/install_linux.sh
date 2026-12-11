@@ -10,7 +10,7 @@ service_dir=/etc/systemd/system
 usage() {
     cat <<'USAGE'
 RUNTIME-ASCEND
-  preflight [设备ID]               检查 CANN 与 310B 设备
+  preflight [设备ID]               检查 CANN 与 310B / 310P 设备
   build                            编译 RUNTIME
   config-check <任务.ini>          校验模型和配置路径
   run <任务.ini>                   前台运行单路实时任务
@@ -44,8 +44,11 @@ preflight() {
         local report
         report="$(npu-smi info)"
         printf '%s\n' "$report"
-        [[ "$report" =~ 310B[0-9]* ]] || { echo "npu-smi did not report a 310B" >&2; return 1; }
-        echo "CANN environment and 310B detected. Build RUNTIME to check the selected ACL device and DVPP."
+        [[ "$report" =~ (^|[[:space:][:punct:]])(Ascend)?310[BP][0-9]*([[:space:][:punct:]]|$) ]] || {
+            echo "npu-smi did not report an Ascend 310B or 310P device" >&2
+            return 1
+        }
+        echo "CANN environment and supported Ascend hardware detected. Build RUNTIME to check the selected ACL device and DVPP."
     fi
 }
 
