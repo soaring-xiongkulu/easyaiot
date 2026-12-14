@@ -304,7 +304,27 @@ Chaque caméra dispose d'une tâche supervisée ; `model_path_1`, `model_path_2`
 
 ![Architecture Ascend 310B et 310P avec traitement vidéo DVPP et règles d’alignement 310P](.image/ascend/ascend-310b-architecture.png)
 
-Exécutez `bash .scripts/docker/install_linux.sh ascend preflight` sur l'équipement cible. Identifiez le SoC cible avec `npu-smi info` et générez le modèle `.om` avec ATC pour cette variante, par exemple `Ascend310P1` ou `Ascend310P3`. Préparez un fichier INI par flux avant de démarrer le service systemd. [Guide de déploiement RUNTIME-ASCEND](RUNTIME-ASCEND/README.md)
+Exécutez ces commandes à la racine du dépôt. Vérifiez le SoC exact avec `npu-smi info` et préparez le modèle `.om` correspondant. En mode autonome, copiez le fichier INI d’exemple vers `RUNTIME-ASCEND/config/gate-a.ini` et renseignez l’URL RTSP et le chemin du modèle.
+
+**Déployer et démarrer une tâche autonome**
+
+```bash
+bash .scripts/docker/install_linux.sh ascend preflight
+sudo bash .scripts/docker/install_linux.sh ascend install RUNTIME-ASCEND/config/gate-a.ini gate-a
+bash .scripts/docker/install_linux.sh ascend verify gate-a 8200
+```
+
+L’installation démarre la tâche. Après un arrêt manuel, relancez-la avec `sudo bash .scripts/docker/install_linux.sh ascend start gate-a`.
+
+**Utiliser VIDEO en local**
+
+Installez CANN et Ascend Docker Runtime de Huawei avant d’installer VIDEO sur le nœud Ascend. Dans WEB, créez une tâche d’analyse vidéo temps réel à faible latence, puis choisissez Ascend, la planification locale et le modèle OM correspondant.
+
+```bash
+sudo EASYAIOT_RUNTIME_TARGET=ascend bash VIDEO/install_linux.sh install
+```
+
+[Guide de déploiement RUNTIME-ASCEND](RUNTIME-ASCEND/README.md)
 
 ### 🚀 Module Edge AI NVIDIA GPU
 

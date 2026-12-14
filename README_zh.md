@@ -304,7 +304,27 @@ RK3588 模块决定设备能否在本地实时推理并长期稳定运行；紧�
 
 ![昇腾 310B 与 310P 架构图，展示 DVPP 硬解、VPC 预处理、AscendCL 推理和 310P 对齐规则](.image/ascend/ascend-310b-architecture.png)
 
-在目标设备运行 `bash .scripts/docker/install_linux.sh ascend preflight`。用 `npu-smi info` 确认目标芯片，再用 ATC 按实际型号转换 `.om`，例如 `Ascend310P1` 或 `Ascend310P3`。每路配置一份 INI，再启动 systemd 服务。[RUNTIME-ASCEND 部署说明](RUNTIME-ASCEND/README.md)
+以下命令从仓库根目录执行。先用 `npu-smi info` 确认具体 SoC，按实际型号准备 `.om` 权重。独立运行时，将示例 INI 复制为 `RUNTIME-ASCEND/config/gate-a.ini`，填入 RTSP 地址和模型路径。
+
+**独立部署并启动一路任务**
+
+```bash
+bash .scripts/docker/install_linux.sh ascend preflight
+sudo bash .scripts/docker/install_linux.sh ascend install RUNTIME-ASCEND/config/gate-a.ini gate-a
+bash .scripts/docker/install_linux.sh ascend verify gate-a 8200
+```
+
+安装会启动任务。手动停止后，可用 `sudo bash .scripts/docker/install_linux.sh ascend start gate-a` 再次启动。
+
+**接入本机 VIDEO**
+
+安装好 CANN 和华为 Ascend Docker Runtime 后，在芯片节点安装 VIDEO。随后在 WEB 新建「实时视频分析（低时延）」任务，选择昇腾运行时、本机调度和匹配芯片的 OM 模型。
+
+```bash
+sudo EASYAIOT_RUNTIME_TARGET=ascend bash VIDEO/install_linux.sh install
+```
+
+[RUNTIME-ASCEND 部署说明](RUNTIME-ASCEND/README.md)
 
 ### 🚀 NVIDIA GPU 边缘 AI 模块
 

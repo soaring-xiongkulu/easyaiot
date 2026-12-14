@@ -304,7 +304,27 @@ RK3588 모듈은 장비가 로컬에서 실시간 추론을 수행하고 장기�
 
 ![DVPP 영상 처리 경로와 310P 정렬 규칙을 보여 주는 Ascend 310B 및 310P 아키텍처](.image/ascend/ascend-310b-architecture.png)
 
-대상 장치에서 `bash .scripts/docker/install_linux.sh ascend preflight`를 실행합니다. `npu-smi info`로 SoC를 확인하고 `Ascend310P1` 또는 `Ascend310P3` 등 실제 장치에 맞춰 ATC로 `.om` 모델을 생성합니다. 스트림별 INI를 준비한 뒤 systemd 서비스를 시작합니다. [RUNTIME-ASCEND 배포 안내](RUNTIME-ASCEND/README.md)
+저장소 루트에서 다음 명령을 실행합니다. `npu-smi info`로 정확한 SoC를 확인하고 해당 칩에 맞는 `.om` 모델을 준비합니다. 독립 실행 시 예제 INI를 `RUNTIME-ASCEND/config/gate-a.ini`로 복사한 뒤 RTSP 주소와 모델 경로를 설정합니다.
+
+**독립 작업 배포 및 시작**
+
+```bash
+bash .scripts/docker/install_linux.sh ascend preflight
+sudo bash .scripts/docker/install_linux.sh ascend install RUNTIME-ASCEND/config/gate-a.ini gate-a
+bash .scripts/docker/install_linux.sh ascend verify gate-a 8200
+```
+
+설치하면 작업이 시작됩니다. 수동으로 중지한 뒤에는 `sudo bash .scripts/docker/install_linux.sh ascend start gate-a`로 다시 시작합니다.
+
+**로컬 VIDEO와 연동**
+
+CANN과 Huawei Ascend Docker Runtime을 설치한 뒤 Ascend 노드에 VIDEO를 설치합니다. WEB에서 저지연 실시간 영상 분석 작업을 만들고 Ascend 런타임, 로컬 스케줄링, 대상 칩에 맞는 OM 모델을 선택합니다.
+
+```bash
+sudo EASYAIOT_RUNTIME_TARGET=ascend bash VIDEO/install_linux.sh install
+```
+
+[RUNTIME-ASCEND 배포 안내](RUNTIME-ASCEND/README.md)
 
 ### 🚀 NVIDIA GPU 엣지 AI 모듈
 

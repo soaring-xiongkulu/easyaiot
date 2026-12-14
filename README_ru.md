@@ -304,7 +304,27 @@ EasyAIoT — это интеллектуальная платформа Инте
 
 ![Архитектура Ascend 310B и 310P с конвейером DVPP и правилами выравнивания 310P](.image/ascend/ascend-310b-architecture.png)
 
-Выполните `bash .scripts/docker/install_linux.sh ascend preflight` на целевом устройстве. Уточните модель SoC с помощью `npu-smi info` и создайте модель `.om` в ATC для нужного варианта, например `Ascend310P1` или `Ascend310P3`. Подготовьте INI-файл для каждого потока и запустите службу systemd. [Руководство по развёртыванию RUNTIME-ASCEND](RUNTIME-ASCEND/README.md)
+Выполняйте команды из корня репозитория. Уточните модель SoC с помощью `npu-smi info` и подготовьте подходящую модель `.om`. Для автономного режима скопируйте пример INI в `RUNTIME-ASCEND/config/gate-a.ini`, укажите адрес RTSP и путь к модели.
+
+**Развёртывание и запуск автономной задачи**
+
+```bash
+bash .scripts/docker/install_linux.sh ascend preflight
+sudo bash .scripts/docker/install_linux.sh ascend install RUNTIME-ASCEND/config/gate-a.ini gate-a
+bash .scripts/docker/install_linux.sh ascend verify gate-a 8200
+```
+
+Установка запускает задачу. После ручной остановки запустите её командой `sudo bash .scripts/docker/install_linux.sh ascend start gate-a`.
+
+**Работа с локальным VIDEO**
+
+Перед установкой VIDEO на узле Ascend установите CANN и Huawei Ascend Docker Runtime. В WEB создайте задачу анализа видео в реальном времени с низкой задержкой и выберите Ascend, локальное планирование и подходящую модель OM.
+
+```bash
+sudo EASYAIOT_RUNTIME_TARGET=ascend bash VIDEO/install_linux.sh install
+```
+
+[Руководство по развёртыванию RUNTIME-ASCEND](RUNTIME-ASCEND/README.md)
 
 ### 🚀 Периферийный AI-модуль NVIDIA GPU
 
