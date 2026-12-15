@@ -1,7 +1,6 @@
 # EasyAIoT (Plateforme d'application d'algorithmes intelligents intégrée cloud-bord-périphérie)
 
-[![Gitee star](https://gitee.com/volara/easyaiot/badge/star.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/stargazers)
-[![Gitee fork](https://gitee.com/volara/easyaiot/badge/fork.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/members)
+[![Gitee star](https://gitee.com/volara/easyaiot/badge/star.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/stargazers) [![Gitee fork](https://gitee.com/volara/easyaiot/badge/fork.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/members) [![GitCode star](https://gitcode.com/soaring-xiongkulu/easyaiot/star/badge.svg)](https://gitcode.com/soaring-xiongkulu/easyaiot) [![GitCode fork](https://gitcode.com/soaring-xiongkulu/easyaiot/fork/badge.svg)](https://gitcode.com/soaring-xiongkulu/easyaiot)
 
 <p style="font-size: 16px; line-height: 1.8; color: #555; font-weight: 400; margin: 20px 0;">
 Mon souhait est que ce système soit utilisé dans le monde entier, rendant l'IA véritablement accessible à tous, permettant à chacun de bénéficier des avantages de l'IA, et non pas seulement réservée à une minorité.
@@ -1241,6 +1240,7 @@ Pour la livraison, la veille opérationnelle et les opérations métier : organi
 
 - Gitee: https://gitee.com/soaring-xiongkulu/easyaiot
 - Github: https://github.com/soaring-xiongkulu/easyaiot
+- GitCode: <https://gitcode.com/soaring-xiongkulu/easyaiot>
 
 ## 📸 Captures d'écran
 
