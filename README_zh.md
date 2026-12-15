@@ -1,9 +1,6 @@
 # EasyAIoT（云边端一体化智能算法应用平台）
 
-[![Gitee star](https://gitee.com/volara/easyaiot/badge/star.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/stargazers) [![Gitee fork](https://gitee.com/volara/easyaiot/badge/fork.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/members) [![GitCode Star][gitcode-star-badge]](https://gitcode.com/soaring-xiongkulu/easyaiot) [![GitCode Fork][gitcode-fork-badge]](https://gitcode.com/soaring-xiongkulu/easyaiot)
-
-[gitcode-star-badge]: https://img.shields.io/badge/dynamic/regex?url=https://gitcode.com/soaring-xiongkulu/easyaiot/star/badge.svg&search=star-num.%7B2%7D%28%5B0-9.%2CkKmM%5D%2B%29&replace=%241%20Star&label=GitCode&labelColor=B69046&color=FFFFFF&style=flat&logo=atomgit&logoColor=white
-[gitcode-fork-badge]: https://img.shields.io/badge/dynamic/regex?url=https://gitcode.com/soaring-xiongkulu/easyaiot/fork/badge.svg&search=fork-num.%7B2%7D%28%5B0-9.%2CkKmM%5D%2B%29&replace=%241%20Fork&label=GitCode&labelColor=B69046&color=FFFFFF&style=flat&logo=atomgit&logoColor=white
+[![Gitee star](https://gitee.com/volara/easyaiot/badge/star.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/stargazers) [![Gitee fork](https://gitee.com/volara/easyaiot/badge/fork.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/members) [![GitCode Star](https://gitcode.com/soaring-xiongkulu/easyaiot/star/badge.svg)](https://gitcode.com/soaring-xiongkulu/easyaiot) [![GitCode Fork](https://gitcode.com/soaring-xiongkulu/easyaiot/fork/badge.svg)](https://gitcode.com/soaring-xiongkulu/easyaiot)
 
 <p style="font-size: 16px; line-height: 1.8; color: #555; font-weight: 400; margin: 20px 0;">
 我希望全世界都能使用这个系统，实现AI的真正0门槛，人人都能体验到AI带来的好处，而并不只是掌握在少数人手里。
