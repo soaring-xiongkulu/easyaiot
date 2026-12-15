@@ -5,6 +5,7 @@
 #include "rk3588/frame_view.h"
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -25,7 +26,8 @@ public:
                   const std::vector<std::string>& modelClasses,
                   int npuCoreIndex,
                   bool useSram = true,
-                  bool enablePerfQuery = false);
+                  bool enablePerfQuery = false,
+                  std::shared_ptr<const YoloEngine> weightSource = {});
     int Run(const runtime::rk3588::FrameView& frame, std::vector<DetectObject>& objects);
     int Run(cv::Mat& image, std::vector<DetectObject>& objects);
 
@@ -62,6 +64,7 @@ private:
     static bool hasRknnExtension(const std::string& path);
 
     rknn_context context_{0};
+    std::shared_ptr<const YoloEngine> weightSource_;
     rknn_tensor_attr inputAttr_{};
     rknn_tensor_attr inputNativeAttr_{};
     std::vector<rknn_tensor_attr> outputAttrs_;

@@ -53,17 +53,19 @@ int YoloThreadPool::setUp(const std::vector<ModelSpec>& models,
         auto runtime = std::make_unique<ModelRuntime>();
         runtime->businessModelId = spec.businessModelId;
         runtime->lanes.reserve(static_cast<size_t>(workersPerModel));
+        std::shared_ptr<const YoloEngine> weightSource;
         for (int core = 0; core < workersPerModel; ++core) {
             auto lane = std::make_unique<WorkerLane>();
             lane->engine = std::make_shared<YoloEngine>();
             const int ret = lane->engine->LoadModel(
-                spec.modelPath, spec.classes, core, useSram, enablePerfQuery);
+                spec.modelPath, spec.classes, core, useSram, enablePerfQuery, weightSource);
             if (ret != 0) {
                 LOG(ERROR) << "[RKNN] 模型组初始化失败 key=" << spec.key
                            << " core=" << core << " ret=" << ret;
                 models_.clear();
                 return ret;
             }
+            if (core == 0) weightSource = lane->engine;
             lane->engine->setScoreThreshold(scoreThreshold);
             lane->taskRing = std::make_unique<runtime::SpscRing<Task>>(queueDepth);
             lane->completionRing =

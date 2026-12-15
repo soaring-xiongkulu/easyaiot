@@ -8,6 +8,7 @@
 #include <glog/logging.h>
 #include <limits>
 #include <numeric>
+#include <utility>
 
 namespace {
 
@@ -65,6 +66,7 @@ void YoloEngine::release() {
         rknn_destroy(context_);
         context_ = 0;
     }
+    weightSource_.reset();
     outputAttrs_.clear();
     outputNativeAttrs_.clear();
 }
@@ -77,14 +79,24 @@ int YoloEngine::LoadModel(const std::string& modelPath,
                           const std::vector<std::string>& modelClasses,
                           int npuCoreIndex,
                           bool useSram,
-                          bool enablePerfQuery) {
+                          bool enablePerfQuery,
+                          std::shared_ptr<const YoloEngine> weightSource) {
     release();
     if (!hasRknnExtension(modelPath) || !fileExists(modelPath)) {
         LOG(ERROR) << "[RKNN] 仅接受存在的 RK3588 .rknn 模型: " << modelPath;
         return -1;
     }
 
-    uint32_t flags = RKNN_FLAG_SHARE_WEIGHT_MEM;
+    uint32_t flags = 0;
+    rknn_init_extend extend{};
+    if (weightSource) {
+        if (!weightSource->ready_ || weightSource->loadedModelPath_ != modelPath) {
+            LOG(ERROR) << "[RKNN] 权重共享需要已初始化的同一模型: " << modelPath;
+            return -2;
+        }
+        flags |= RKNN_FLAG_SHARE_WEIGHT_MEM;
+        extend.ctx = weightSource->context_;
+    }
 #ifdef RKNN_FLAG_DISABLE_FLUSH_INPUT_MEM_CACHE
     flags |= RKNN_FLAG_DISABLE_FLUSH_INPUT_MEM_CACHE;
 #endif
@@ -94,16 +106,22 @@ int YoloEngine::LoadModel(const std::string& modelPath,
 #ifdef RKNN_FLAG_ENABLE_SRAM
     if (useSram) flags |= RKNN_FLAG_ENABLE_SRAM;
 #endif
-    int ret = rknn_init(&context_, const_cast<char*>(modelPath.c_str()), 0, flags, nullptr);
+    const int core = std::clamp(npuCoreIndex, 0, 2);
+    LOG(INFO) << "[RKNN] 加载模型 model=" << modelPath << " core=" << core
+              << " share_weights=" << static_cast<bool>(weightSource);
+    rknn_context context = 0;
+    int ret = rknn_init(&context, const_cast<char*>(modelPath.c_str()), 0, flags,
+                        weightSource ? &extend : nullptr);
     if (ret != RKNN_SUCC) {
         LOG(ERROR) << "[RKNN] rknn_init 失败 ret=" << ret << " model=" << modelPath;
-        release();
         return -2;
     }
+    context_ = context;
+    // Shared weights must stay alive until this context has been destroyed.
+    weightSource_ = std::move(weightSource);
 
     const rknn_core_mask masks[3] = {
         RKNN_NPU_CORE_0, RKNN_NPU_CORE_1, RKNN_NPU_CORE_2};
-    const int core = std::clamp(npuCoreIndex, 0, 2);
     ret = rknn_set_core_mask(context_, masks[core]);
     if (ret != RKNN_SUCC) {
         LOG(ERROR) << "[RKNN] NPU 核绑定失败 core=" << core << " ret=" << ret;

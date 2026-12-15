@@ -10,10 +10,33 @@
 #include <iostream>
 #include <opencv2/imgcodecs.hpp>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
 namespace {
+
+int checkModel(char* path) {
+    std::cerr << "RKNN_CHECK model=" << path << "\n";
+    rknn_context context = 0;
+    const int initResult = rknn_init(&context, path, 0, 0, nullptr);
+    if (initResult != RKNN_SUCC) {
+        std::cerr << "RKNN_CHECK_FAIL rknn_init ret=" << initResult << "\n";
+        return 67;
+    }
+
+    rknn_sdk_version version{};
+    const int queryResult = rknn_query(context, RKNN_QUERY_SDK_VERSION, &version, sizeof(version));
+    const int destroyResult = rknn_destroy(context);
+    if (queryResult != RKNN_SUCC || destroyResult != RKNN_SUCC) {
+        std::cerr << "RKNN_CHECK_FAIL rknn_query ret=" << queryResult
+                  << " rknn_destroy ret=" << destroyResult << "\n";
+        return 67;
+    }
+    std::cout << "RKNN_CHECK_OK api=" << version.api_version
+              << " driver=" << version.drv_version << "\n";
+    return 0;
+}
 
 std::vector<std::string> readClasses(const std::string& path) {
     std::vector<std::string> classes;
@@ -55,11 +78,14 @@ void keepLanesBusy(YoloThreadPool& pool,
 int main(int argc, char** argv) {
     google::InitGoogleLogging(argv[0]);
     FLAGS_logtostderr = true;
-    if (argc < 3 || argc > 6) {
+    const bool checkOnly = argc >= 2 && std::string_view(argv[1]) == "--check-model";
+    if (argc < 3 || argc > 6 || (checkOnly && argc != 3)) {
         std::cerr << "用法: " << argv[0]
-                  << " <yolov8n-int8.rknn> <test.jpg> [seconds=15] [target_fps=150] [classes.txt]\n";
+                  << " <yolov8n-int8.rknn> <test.jpg> [seconds=15] [target_fps=150] [classes.txt]\n"
+                  << "     " << argv[0] << " --check-model <model.rknn>\n";
         return 64;
     }
+    if (checkOnly) return checkModel(argv[2]);
     if (!runtime::rk3588::requirePlatform()) return 65;
 
     const int seconds = argc >= 4 ? std::max(3, std::atoi(argv[3])) : 15;

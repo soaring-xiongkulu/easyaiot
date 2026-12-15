@@ -184,6 +184,13 @@ Only RK3588-specific INT8 `.rknn` files are accepted, with one of two output con
 
 Generic Ultralytics single-output ONNX/RKNN files, FP models, and any other output contract are rejected at startup, so a model never runs with wrong results or drops to a slow path. The bundled model was built with RKNN-Toolkit2 2.3.2; rebuild it with the Toolkit2 version matching the box's `librknnrt` if that runtime is incompatible.
 
+If startup fails while initializing RKNN, check whether the board's `librknnrt` and NPU driver can load the bundled model. On success, `RKNN_CHECK_OK` prints the runtime and driver versions.
+
+```bash
+./RUNTIME-RK3588/bin/RUNTIME-RK3588-BENCH --check-model \
+  ./RUNTIME-RK3588/models/yolov8n-rk3588-int8.rknn
+```
+
 ```bash
 ./RUNTIME-RK3588/scripts/prepare_yolov8n_rk3588.sh \
   calibration.txt /opt/models/yolov8n-rk3588-int8.rknn

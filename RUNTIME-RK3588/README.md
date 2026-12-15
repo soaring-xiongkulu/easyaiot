@@ -234,6 +234,13 @@ sudo bash RUNTIME-RK3588/install_linux.sh build
 
 普通 Ultralytics 单输出 ONNX/RKNN、FP 模型以及其他输出契约会在启动时被拒绝，避免“能运行但结果错”或悄悄走低性能路径。发行包内置模型由 RKNN-Toolkit2 2.3.2 生成；若盒子的 `librknnrt` 版本不兼容，使用匹配盒子运行库版本的 Toolkit2 重新生成。
 
+若启动在 RKNN 模型初始化阶段失败，可在盒子上单独检查 `librknnrt` 和 NPU 驱动能否加载内置模型。成功时 `RKNN_CHECK_OK` 会显示运行库和驱动版本。
+
+```bash
+./RUNTIME-RK3588/bin/RUNTIME-RK3588-BENCH --check-model \
+  ./RUNTIME-RK3588/models/yolov8n-rk3588-int8.rknn
+```
+
 在安装 RKNN-Toolkit2 的转换机上下载官方优化 ONNX 并转换：
 
 ```bash
