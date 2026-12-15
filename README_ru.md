@@ -1,6 +1,6 @@
 # EasyAIoT (Объединённая платформа интеллектуальных алгоритмов «Облако–Край–Устройство»)
 
-[![Gitee star](https://gitee.com/volara/easyaiot/badge/star.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/stargazers) [![Gitee fork](https://gitee.com/volara/easyaiot/badge/fork.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/members) [![GitCode G-Star](https://gitcode.com/soaring-xiongkulu/easyaiot/star/new_badge.svg)](https://gitcode.com/soaring-xiongkulu/easyaiot)
+[![Gitee star](https://gitee.com/volara/easyaiot/badge/star.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/stargazers) [![Gitee fork](https://gitee.com/volara/easyaiot/badge/fork.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/members) [![GitCode star](https://gitcode.com/soaring-xiongkulu/easyaiot/star/badge.svg)](https://gitcode.com/soaring-xiongkulu/easyaiot) [![GitCode fork](https://gitcode.com/soaring-xiongkulu/easyaiot/fork/badge.svg)](https://gitcode.com/soaring-xiongkulu/easyaiot)
 
 <p style="font-size: 16px; line-height: 1.8; color: #555; font-weight: 400; margin: 20px 0;">
 Я надеюсь, что эта система будет использоваться по всему миру, чтобы сделать ИИ действительно доступным для всех, чтобы каждый мог испытать преимущества ИИ, а не только узкая группа людей.
