@@ -2,8 +2,8 @@
 
 [![Gitee star](https://gitee.com/volara/easyaiot/badge/star.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/stargazers) [![Gitee fork](https://gitee.com/volara/easyaiot/badge/fork.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/members) [![GitCode Star][gitcode-star-badge]](https://gitcode.com/soaring-xiongkulu/easyaiot) [![GitCode Fork][gitcode-fork-badge]](https://gitcode.com/soaring-xiongkulu/easyaiot)
 
-[gitcode-star-badge]: https://img.shields.io/badge/dynamic/regex?url=https://gitcode.com/soaring-xiongkulu/easyaiot/star/badge.svg&search=star-num.%7B2%7D%28%5B0-9.%2CkKmM%5D%2B%29&replace=%241%20Star&label=GitCode&labelColor=D99108&color=FFF0D1&style=flat&logo=atomgit&logoColor=white
-[gitcode-fork-badge]: https://img.shields.io/badge/dynamic/regex?url=https://gitcode.com/soaring-xiongkulu/easyaiot/fork/badge.svg&search=fork-num.%7B2%7D%28%5B0-9.%2CkKmM%5D%2B%29&replace=%241%20Fork&label=GitCode&labelColor=D99108&color=FFF0D1&style=flat&logo=atomgit&logoColor=white
+[gitcode-star-badge]: https://img.shields.io/badge/dynamic/regex?url=https://gitcode.com/soaring-xiongkulu/easyaiot/star/badge.svg&search=star-num.%7B2%7D%28%5B0-9.%2CkKmM%5D%2B%29&replace=%241%20Star&label=GitCode&labelColor=DCC279&color=F8F5ED&style=flat&logo=atomgit&logoColor=594320
+[gitcode-fork-badge]: https://img.shields.io/badge/dynamic/regex?url=https://gitcode.com/soaring-xiongkulu/easyaiot/fork/badge.svg&search=fork-num.%7B2%7D%28%5B0-9.%2CkKmM%5D%2B%29&replace=%241%20Fork&label=GitCode&labelColor=DCC279&color=F8F5ED&style=flat&logo=atomgit&logoColor=594320
 
 <p style="font-size: 16px; line-height: 1.8; color: #555; font-weight: 400; margin: 20px 0;">
 Mon souhait est que ce système soit utilisé dans le monde entier, rendant l'IA véritablement accessible à tous, permettant à chacun de bénéficier des avantages de l'IA, et non pas seulement réservée à une minorité.
