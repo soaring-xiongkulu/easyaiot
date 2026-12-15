@@ -99,12 +99,14 @@ endif()
 check_ipo_supported(RESULT RK3588_IPO_SUPPORTED OUTPUT RK3588_IPO_ERROR)
 
 file(GLOB_RECURSE RUNTIME_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/*.cpp)
-add_executable(RUNTIME ${RUNTIME_SOURCES})
-target_include_directories(RUNTIME PRIVATE
+# RUNTIME is an install(TARGETS) keyword. Preserve it as the executable name.
+add_executable(RUNTIME-RK3588 ${RUNTIME_SOURCES})
+set_target_properties(RUNTIME-RK3588 PROPERTIES OUTPUT_NAME RUNTIME)
+target_include_directories(RUNTIME-RK3588 PRIVATE
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/3rdparty/cpp-httplib
 )
-target_include_directories(RUNTIME SYSTEM PRIVATE
+target_include_directories(RUNTIME-RK3588 SYSTEM PRIVATE
     ${OpenCV_INCLUDE_DIRS}
     ${RKNN_INCLUDE_DIR}
     ${RGA_INCLUDE_DIR}
@@ -112,7 +114,7 @@ target_include_directories(RUNTIME SYSTEM PRIVATE
 )
 
 if(DEFINED ENV{CONDA_PREFIX})
-    target_include_directories(RUNTIME PRIVATE $ENV{CONDA_PREFIX}/include/opencv5)
+    target_include_directories(RUNTIME-RK3588 PRIVATE $ENV{CONDA_PREFIX}/include/opencv5)
 endif()
 
 set(OPTIONAL_LIBS)
@@ -123,18 +125,18 @@ if(PUGIXML_LIBRARY)
     list(APPEND OPTIONAL_LIBS ${PUGIXML_LIBRARY})
 endif()
 
-target_compile_options(RUNTIME PRIVATE
+target_compile_options(RUNTIME-RK3588 PRIVATE
     $<$<CONFIG:Release>:-O3;-DNDEBUG;-ffast-math;-fno-math-errno>
     $<$<CONFIG:Debug>:-O0;-g3>
     ${RK3588_CPU_FLAGS}
     -Wall -Wextra
 )
-target_compile_definitions(RUNTIME PRIVATE
+target_compile_definitions(RUNTIME-RK3588 PRIVATE
     GLOG_USE_GLOG_EXPORT
     EASYAIOT_RK3588_STRICT=1
     "RUNTIME_VERSION_STR=\"${RUNTIME_VERSION_STR}\""
 )
-target_link_libraries(RUNTIME PRIVATE
+target_link_libraries(RUNTIME-RK3588 PRIVATE
     ${OpenCV_LIBS}
     ${AVFORMAT_LIBRARY} ${AVCODEC_LIBRARY} ${AVUTIL_LIBRARY}
     ${RKNN_LIBRARY} ${RGA_LIBRARY} ${MPP_LIBRARY}
@@ -167,13 +169,13 @@ target_link_libraries(RUNTIME-RK3588-BENCH PRIVATE
 )
 
 if(RK3588_IPO_SUPPORTED)
-    set_property(TARGET RUNTIME RUNTIME-RK3588-BENCH
+    set_property(TARGET RUNTIME-RK3588 RUNTIME-RK3588-BENCH
                  PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
 else()
     message(STATUS "IPO/LTO disabled: ${RK3588_IPO_ERROR}")
 endif()
 
-install(TARGETS RUNTIME RUNTIME-RK3588-BENCH DESTINATION bin)
+install(TARGETS RUNTIME-RK3588 RUNTIME-RK3588-BENCH RUNTIME DESTINATION bin)
 
 if(BUILD_TESTING)
     add_executable(RUNTIME-RK3588-RING-TEST tests/lockfree_ring_test.cpp)

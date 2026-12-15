@@ -224,16 +224,19 @@ install_runtime_files() {
   as_root cmake --install "$ROOT/build" --prefix "$PREFIX"
   as_root install -d "$PREFIX/config" "$PREFIX/models" "$PREFIX/scripts" \
     "$RUN_DIR" "$LOG_DIR" "$STATE_DIR" "$TASK_CONFIG_DIR"
-  as_root install -m 0644 "$ROOT/config/config.example.ini" "$PREFIX/config/config.example.ini"
-  as_root install -m 0644 "$ROOT/config/standalone.tasks.example.json" "$PREFIX/config/standalone.tasks.example.json"
-  as_root install -m 0644 "$ROOT/README.md" "$PREFIX/README.md"
-  as_root install -m 0755 "$ROOT/scripts/rk3588_preflight.sh" "$PREFIX/scripts/rk3588_preflight.sh"
-  as_root install -m 0755 "$ROOT/scripts/smoke_runtime.sh" "$PREFIX/scripts/smoke_runtime.sh"
-  as_root install -m 0755 "$ROOT/scripts/convert_rknn_model.py" "$PREFIX/scripts/convert_rknn_model.py"
-  as_root install -m 0755 "$ROOT/scripts/prepare_yolov8n_rk3588.sh" "$PREFIX/scripts/prepare_yolov8n_rk3588.sh"
-  as_root install -m 0755 "$ROOT/scripts/optimize_yolo_onnx.py" "$PREFIX/scripts/optimize_yolo_onnx.py"
-  as_root install -m 0755 "$MANIFEST_TOOL" "$PREFIX/scripts/standalone_manifest.py"
-  as_root install -m 0755 "$ROOT/scripts/edge_agent.py" "$PREFIX/scripts/edge_agent.py"
+  # 仓库位于 /opt/easyaiot 时，默认安装目录就是模块源码目录。
+  if [[ ! "$ROOT" -ef "$PREFIX" ]]; then
+    as_root install -m 0644 "$ROOT/config/config.example.ini" "$PREFIX/config/config.example.ini"
+    as_root install -m 0644 "$ROOT/config/standalone.tasks.example.json" "$PREFIX/config/standalone.tasks.example.json"
+    as_root install -m 0644 "$ROOT/README.md" "$PREFIX/README.md"
+    as_root install -m 0755 "$ROOT/scripts/rk3588_preflight.sh" "$PREFIX/scripts/rk3588_preflight.sh"
+    as_root install -m 0755 "$ROOT/scripts/smoke_runtime.sh" "$PREFIX/scripts/smoke_runtime.sh"
+    as_root install -m 0755 "$ROOT/scripts/convert_rknn_model.py" "$PREFIX/scripts/convert_rknn_model.py"
+    as_root install -m 0755 "$ROOT/scripts/prepare_yolov8n_rk3588.sh" "$PREFIX/scripts/prepare_yolov8n_rk3588.sh"
+    as_root install -m 0755 "$ROOT/scripts/optimize_yolo_onnx.py" "$PREFIX/scripts/optimize_yolo_onnx.py"
+    as_root install -m 0755 "$MANIFEST_TOOL" "$PREFIX/scripts/standalone_manifest.py"
+    as_root install -m 0755 "$ROOT/scripts/edge_agent.py" "$PREFIX/scripts/edge_agent.py"
+  fi
 
   local key source_model target_model source_classes target_classes
   while IFS=$'\t' read -r key source_model target_model source_classes target_classes; do
