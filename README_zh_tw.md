@@ -1,6 +1,9 @@
 # EasyAIoT（雲邊端一體化智能算法應用平臺）
 
-[![Gitee star](https://gitee.com/volara/easyaiot/badge/star.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/stargazers) [![Gitee fork](https://gitee.com/volara/easyaiot/badge/fork.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/members) [![GitCode star](https://gitcode.com/soaring-xiongkulu/easyaiot/star/badge.svg)](https://gitcode.com/soaring-xiongkulu/easyaiot) [![GitCode fork](https://gitcode.com/soaring-xiongkulu/easyaiot/fork/badge.svg)](https://gitcode.com/soaring-xiongkulu/easyaiot)
+[![Gitee star](https://gitee.com/volara/easyaiot/badge/star.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/stargazers) [![Gitee fork](https://gitee.com/volara/easyaiot/badge/fork.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/members) [![GitCode Star][gitcode-star-badge]](https://gitcode.com/soaring-xiongkulu/easyaiot) [![GitCode Fork][gitcode-fork-badge]](https://gitcode.com/soaring-xiongkulu/easyaiot)
+
+[gitcode-star-badge]: https://img.shields.io/badge/dynamic/regex?url=https://gitcode.com/soaring-xiongkulu/easyaiot/star/badge.svg&search=star-num.%7B2%7D%28%5B0-9.%2CkKmM%5D%2B%29&replace=%241%20Star&label=GitCode&labelColor=D99108&color=FFF0D1&style=flat&logo=atomgit&logoColor=white
+[gitcode-fork-badge]: https://img.shields.io/badge/dynamic/regex?url=https://gitcode.com/soaring-xiongkulu/easyaiot/fork/badge.svg&search=fork-num.%7B2%7D%28%5B0-9.%2CkKmM%5D%2B%29&replace=%241%20Fork&label=GitCode&labelColor=D99108&color=FFF0D1&style=flat&logo=atomgit&logoColor=white
 
 <p style="font-size: 16px; line-height: 1.8; color: #555; font-weight: 400; margin: 20px 0;">
 我希望全世界都能使用這個系統，實現AI的真正0門檻，人人都能體驗到AI帶來的好處，而並不只是掌握在少數人手裡。
