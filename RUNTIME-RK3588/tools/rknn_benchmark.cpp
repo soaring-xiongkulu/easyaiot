@@ -4,18 +4,79 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <dlfcn.h>
 #include <fstream>
 #include <glog/logging.h>
 #include <iostream>
+#include <mpp_buffer.h>
 #include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
 
 namespace {
+
+struct BenchmarkBuffer {
+    MppBufferGroup group{nullptr};
+    MppBuffer buffer{nullptr};
+
+    ~BenchmarkBuffer() {
+        if (buffer) mpp_buffer_put(buffer);
+        if (group) mpp_buffer_group_put(group);
+    }
+};
+
+bool makeBenchmarkFrame(const cv::Mat& image, BenchmarkBuffer& storage,
+                        runtime::rk3588::FrameView& frame) {
+    // Match the NV12 DMA-BUF that the MPP decoder supplies during RTSP inference.
+    cv::Mat padded;
+    cv::copyMakeBorder(image, padded, 0, image.rows % 2, 0, image.cols % 2, cv::BORDER_REPLICATE);
+    cv::Mat yuv;
+    cv::cvtColor(padded, yuv, cv::COLOR_BGR2YUV_I420);
+
+    const int stride = (padded.cols + 15) & ~15;
+    const size_t ySize = static_cast<size_t>(stride) * padded.rows;
+    if (mpp_buffer_group_get_internal(&storage.group, MPP_BUFFER_TYPE_DMA_HEAP) != MPP_OK ||
+        !storage.group ||
+        mpp_buffer_get(storage.group, &storage.buffer, ySize + ySize / 2) != MPP_OK ||
+        !storage.buffer) {
+        return false;
+    }
+    auto* pixels = static_cast<uint8_t*>(mpp_buffer_get_ptr(storage.buffer));
+    const int fd = mpp_buffer_get_fd(storage.buffer);
+    if (!pixels || fd < 0 || mpp_buffer_sync_begin(storage.buffer) != MPP_OK) return false;
+
+    const auto* luma = yuv.ptr<uint8_t>();
+    const auto* u = luma + static_cast<size_t>(padded.cols) * padded.rows;
+    const auto* v = u + static_cast<size_t>(padded.cols / 2) * (padded.rows / 2);
+    std::memset(pixels, 16, ySize);
+    std::memset(pixels + ySize, 128, ySize / 2);
+    for (int row = 0; row < padded.rows; ++row) {
+        std::memcpy(pixels + static_cast<size_t>(row) * stride,
+                    luma + static_cast<size_t>(row) * padded.cols, padded.cols);
+    }
+    for (int row = 0; row < padded.rows / 2; ++row) {
+        auto* uvLine = pixels + ySize + static_cast<size_t>(row) * stride;
+        const size_t offset = static_cast<size_t>(row) * (padded.cols / 2);
+        for (int col = 0; col < padded.cols / 2; ++col) {
+            uvLine[2 * col] = u[offset + col];
+            uvLine[2 * col + 1] = v[offset + col];
+        }
+    }
+    if (mpp_buffer_sync_end(storage.buffer) != MPP_OK) return false;
+
+    frame.dmaFd = fd;
+    frame.width = padded.cols;
+    frame.height = padded.rows;
+    frame.widthStride = stride;
+    frame.heightStride = padded.rows;
+    frame.format = runtime::rk3588::FrameFormat::NV12;
+    return true;
+}
 
 int checkModel(char* path) {
     Dl_info runtime{};
@@ -70,7 +131,7 @@ void keepLanesBusy(YoloThreadPool& pool,
                    int& nextFrameId,
                    size_t inFlight) {
     drainReady(pool, pending);
-    while (pending.size() < inFlight) {
+    while (pending.size() < inFlight && pool.failedTasks() == 0) {
         const int frameId = nextFrameId++;
         if (pool.submitTask(frame, 0, 0, frameId) != 0) break;
         pending.push_back(frameId);
@@ -102,6 +163,13 @@ int main(int argc, char** argv) {
         return 66;
     }
 
+    BenchmarkBuffer imageBuffer;
+    runtime::rk3588::FrameView frame;
+    if (!makeBenchmarkFrame(image, imageBuffer, frame)) {
+        std::cerr << "BENCH_FAIL: 无法准备 NV12 DMA-BUF 测试帧\n";
+        return 66;
+    }
+
     YoloThreadPool pool;
     YoloThreadPool::ModelSpec model;
     model.key = "yolov8n-rk3588-int8";
@@ -112,33 +180,30 @@ int main(int argc, char** argv) {
         return 67;
     }
 
-    runtime::rk3588::FrameView frame;
-    frame.virtualAddress = image.data;
-    frame.width = image.cols;
-    frame.height = image.rows;
-    frame.widthStride = static_cast<int>(image.step[0] / image.elemSize());
-    frame.heightStride = image.rows;
-    frame.format = runtime::rk3588::FrameFormat::BGR888;
-
     std::deque<int> pending;
     int nextFrameId = 1;
     const size_t inFlight = 12;
     const auto warmupEnd = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    while (std::chrono::steady_clock::now() < warmupEnd) {
+    while (std::chrono::steady_clock::now() < warmupEnd && pool.failedTasks() == 0) {
         keepLanesBusy(pool, frame, pending, nextFrameId, inFlight);
         std::this_thread::sleep_for(std::chrono::microseconds(50));
+    }
+    if (pool.failedTasks() != 0) {
+        std::cerr << "BENCH_FAIL: 硬件预热失败，已停止压测\n";
+        return 2;
     }
     const uint64_t completedAtStart = pool.completedTasks();
     const uint64_t droppedAtStart = pool.droppedTasks();
     const auto start = std::chrono::steady_clock::now();
     const auto finish = start + std::chrono::seconds(seconds);
-    while (std::chrono::steady_clock::now() < finish) {
+    while (std::chrono::steady_clock::now() < finish && pool.failedTasks() == 0) {
         keepLanesBusy(pool, frame, pending, nextFrameId, inFlight);
         std::this_thread::sleep_for(std::chrono::microseconds(50));
     }
     const auto stop = std::chrono::steady_clock::now();
     const uint64_t completed = pool.completedTasks() - completedAtStart;
     const uint64_t dropped = pool.droppedTasks() - droppedAtStart;
+    const uint64_t failed = pool.failedTasks();
     const double elapsed = std::chrono::duration<double>(stop - start).count();
     const double fps = static_cast<double>(completed) / elapsed;
 
@@ -147,9 +212,10 @@ int main(int argc, char** argv) {
               << " seconds=" << elapsed
               << " completed=" << completed
               << " dropped=" << dropped
+              << " failed=" << failed
               << " throughput_fps=" << fps
               << " target_fps=" << targetFps << "\n";
-    if (dropped != 0 || fps < targetFps) {
+    if (dropped != 0 || failed != 0 || fps < targetFps) {
         std::cout << "BENCH_FAIL\n";
         return 2;
     }
