@@ -3,7 +3,6 @@
 #include <chrono>
 #include <algorithm>
 #include <atomic>
-#include <cstring>
 #include <glog/logging.h>
 #include <thread>
 
@@ -73,8 +72,9 @@ bool MppDecoder::open(const AVCodecParameters* parameters, int outputBufferCount
         close();
         return false;
     }
-    if (mpp_buffer_group_get_internal(&packetGroup_, MPP_BUFFER_TYPE_DMA_HEAP) != MPP_OK) {
-        LOG(ERROR) << "[MPP] 压缩包 DMA 缓冲组创建失败";
+    if (parameters->codec_id == AV_CODEC_ID_MJPEG &&
+        mpp_buffer_group_get_internal(&jpegPacketGroup_, MPP_BUFFER_TYPE_DMA_HEAP) != MPP_OK) {
+        LOG(ERROR) << "[MPP] MJPEG 压缩包 DMA 缓冲组创建失败";
         close();
         return false;
     }
@@ -97,9 +97,9 @@ void MppDecoder::close() {
         mpp_buffer_group_put(outputGroup_);
         outputGroup_ = nullptr;
     }
-    if (packetGroup_) {
-        mpp_buffer_group_put(packetGroup_);
-        packetGroup_ = nullptr;
+    if (jpegPacketGroup_) {
+        mpp_buffer_group_put(jpegPacketGroup_);
+        jpegPacketGroup_ = nullptr;
     }
     if (context_) {
         mpp_destroy(context_);
@@ -110,37 +110,48 @@ void MppDecoder::close() {
 }
 
 bool MppDecoder::submitBytes(const uint8_t* data, size_t size,
-                             int64_t pts, int64_t dts, bool extra) {
-    if (!context_ || !packetGroup_ || !data || size == 0) return false;
-    MppBuffer buffer = nullptr;
-    if (mpp_buffer_get(packetGroup_, &buffer, size) != MPP_OK || !buffer) return false;
-    std::memcpy(mpp_buffer_get_ptr(buffer), data, size);
+                             int64_t pts, int64_t dts, bool extra,
+                             const FrameConsumer& consume) {
+    if (!context_ || !data || size == 0) return false;
     MppPacket packet = nullptr;
-    if (mpp_packet_init_with_buffer(&packet, buffer) != MPP_OK || !packet) {
+    MPP_RET ret;
+    if (jpegPacketGroup_) {
+        MppBuffer buffer = nullptr;
+        if (mpp_buffer_get(jpegPacketGroup_, &buffer, size) != MPP_OK || !buffer) return false;
+        ret = mpp_buffer_write(buffer, 0, const_cast<uint8_t*>(data), size);
+        if (ret == MPP_OK) ret = mpp_packet_init_with_buffer(&packet, buffer);
+        // The initialized packet owns a reference of its own.
         mpp_buffer_put(buffer);
-        return false;
+        if (packet) mpp_packet_set_length(packet, size);
+    } else {
+        // MPP copies submitted bitstream bytes. Decoded frames still use DMA-BUF.
+        ret = mpp_packet_init(&packet, const_cast<uint8_t*>(data), size);
     }
-    mpp_packet_set_pos(packet, mpp_buffer_get_ptr(buffer));
-    mpp_packet_set_length(packet, size);
+    if (ret != MPP_OK || !packet) return false;
     if (pts != AV_NOPTS_VALUE) mpp_packet_set_pts(packet, pts);
     if (dts != AV_NOPTS_VALUE) mpp_packet_set_dts(packet, dts);
     if (extra) mpp_packet_set_extra_data(packet);
 
-    MPP_RET ret = MPP_NOK;
     for (int attempt = 0; attempt < 100; ++attempt) {
         ret = api_->decode_put_packet(context_, packet);
         if (ret == MPP_OK) break;
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        // A full input queue can require an info-change acknowledgment or drained output.
+        FrameView decoded;
+        if (consume && receive(decoded)) {
+            consume(decoded);
+        } else {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
     }
     mpp_packet_deinit(&packet);
-    mpp_buffer_put(buffer);
+    if (ret != MPP_OK) LOG(ERROR) << "[MPP] decode_put_packet 失败 ret=" << ret;
     return ret == MPP_OK;
 }
 
-bool MppDecoder::submit(const AVPacket* packet) {
+bool MppDecoder::submit(const AVPacket* packet, const FrameConsumer& consume) {
     if (!packet || !packet->data || packet->size <= 0) return false;
     return submitBytes(packet->data, static_cast<size_t>(packet->size),
-                       packet->pts, packet->dts, false);
+                       packet->pts, packet->dts, false, consume);
 }
 
 bool MppDecoder::handleInfoChange(MppFrame frame) {

@@ -6,7 +6,7 @@
 #include <cmath>
 #include <glog/logging.h>
 #include <map>
-#include <opencv2/opencv.hpp>
+#include <opencv2/imgproc.hpp>
 
 #include "AlgoMqttBus.h"
 #include "RTMPEncoder.h"
@@ -222,6 +222,54 @@ void Pipeline::pullDecodeLoop() {
     const bool finiteSource = isFiniteMediaUrl(rtspUrl_);
     int reconnectBackoff = 1;
     bool geometryInitialized = false;
+    const rk3588::MppDecoder::FrameConsumer consume = [&](rk3588::FrameView& decoded) {
+        if (!running_.load()) return;
+        if (!geometryInitialized) {
+            videoWidth_ = decoded.width;
+            videoHeight_ = decoded.height;
+            framePool_.reset(static_cast<size_t>(std::max(3, config_.rkFramePoolSize)),
+                             videoWidth_, videoHeight_, needsBgr_);
+            geometryInitialized = true;
+        } else if (decoded.width != videoWidth_ || decoded.height != videoHeight_) {
+            LOG(ERROR) << "[MPP] 运行中分辨率变化，拒绝无界重分配 "
+                       << videoWidth_ << "x" << videoHeight_ << " -> "
+                       << decoded.width << "x" << decoded.height;
+            running_.store(false);
+            return;
+        }
+
+        FrameSlot* slot = framePool_.acquire();
+        if (!slot) {
+            int old = -1;
+            if (frameRing_.pop(old)) {
+                framePool_.release(old);
+                if (metrics_) metrics_->framesDropped.fetch_add(1, std::memory_order_relaxed);
+                slot = framePool_.acquire();
+            }
+        }
+        if (!slot) return;
+        if (needsBgr_ && !convertNv12ToBgr(decoded, slot->bgr)) {
+            framePool_.release(slot->poolIndex);
+            running_.store(false);
+            return;
+        }
+        slot->source = decoded;
+        slot->seq = seqGen_.fetch_add(1, std::memory_order_relaxed) + 1;
+        slot->ptsNs = static_cast<int64_t>(decoded.sequence);
+        slot->captureNs = nowNs();
+        slot->width = decoded.width;
+        slot->height = decoded.height;
+        slot->format = PixelFormat::NV12;
+        int discarded = -1;
+        bool dropped = false;
+        frameRing_.pushDropOldest(slot->poolIndex, discarded, &dropped);
+        if (dropped && discarded >= 0) framePool_.release(discarded);
+        if (metrics_) {
+            metrics_->framesDecoded.fetch_add(1, std::memory_order_relaxed);
+            metrics_->mppFrames.fetch_add(1, std::memory_order_relaxed);
+            if (dropped) metrics_->framesDropped.fetch_add(1, std::memory_order_relaxed);
+        }
+    };
 
     while (running_.load(std::memory_order_acquire)) {
         const int readRet = av_read_frame(formatCtx_, packet);
@@ -247,7 +295,7 @@ void Pipeline::pullDecodeLoop() {
             continue;
         }
         if (metrics_) metrics_->packetsIn.fetch_add(1, std::memory_order_relaxed);
-        const bool accepted = decoder_.submit(packet);
+        const bool accepted = decoder_.submit(packet, consume);
         av_packet_unref(packet);
         if (!accepted) {
             LOG(ERROR) << "[MPP] 压缩包提交失败，硬件链路停止（无软件回退）";
@@ -256,53 +304,7 @@ void Pipeline::pullDecodeLoop() {
         }
 
         rk3588::FrameView decoded;
-        while (decoder_.receive(decoded)) {
-            if (!geometryInitialized) {
-                videoWidth_ = decoded.width;
-                videoHeight_ = decoded.height;
-                framePool_.reset(static_cast<size_t>(std::max(3, config_.rkFramePoolSize)),
-                                 videoWidth_, videoHeight_, needsBgr_);
-                geometryInitialized = true;
-            } else if (decoded.width != videoWidth_ || decoded.height != videoHeight_) {
-                LOG(ERROR) << "[MPP] 运行中分辨率变化，拒绝无界重分配 "
-                           << videoWidth_ << "x" << videoHeight_ << " -> "
-                           << decoded.width << "x" << decoded.height;
-                running_.store(false);
-                break;
-            }
-
-            FrameSlot* slot = framePool_.acquire();
-            if (!slot) {
-                int old = -1;
-                if (frameRing_.pop(old)) {
-                    framePool_.release(old);
-                    if (metrics_) metrics_->framesDropped.fetch_add(1, std::memory_order_relaxed);
-                    slot = framePool_.acquire();
-                }
-            }
-            if (!slot) continue;
-            if (needsBgr_ && !convertNv12ToBgr(decoded, slot->bgr)) {
-                framePool_.release(slot->poolIndex);
-                running_.store(false);
-                break;
-            }
-            slot->source = decoded;
-            slot->seq = seqGen_.fetch_add(1, std::memory_order_relaxed) + 1;
-            slot->ptsNs = static_cast<int64_t>(decoded.sequence);
-            slot->captureNs = nowNs();
-            slot->width = decoded.width;
-            slot->height = decoded.height;
-            slot->format = PixelFormat::NV12;
-            int discarded = -1;
-            bool dropped = false;
-            frameRing_.pushDropOldest(slot->poolIndex, discarded, &dropped);
-            if (dropped && discarded >= 0) framePool_.release(discarded);
-            if (metrics_) {
-                metrics_->framesDecoded.fetch_add(1, std::memory_order_relaxed);
-                metrics_->mppFrames.fetch_add(1, std::memory_order_relaxed);
-                if (dropped) metrics_->framesDropped.fetch_add(1, std::memory_order_relaxed);
-            }
-        }
+        while (running_.load() && decoder_.receive(decoded)) consume(decoded);
     }
     decoder_.flush();
     av_packet_free(&packet);

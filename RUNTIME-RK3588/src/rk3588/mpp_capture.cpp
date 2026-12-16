@@ -63,22 +63,22 @@ bool MppCapture::read(cv::Mat& bgr, FrameView& source) {
     AVPacket* packet = av_packet_alloc();
     if (!packet) return false;
     bool ok = false;
+    const MppDecoder::FrameConsumer consume = [&](FrameView& decoded) {
+        if (!ok && convert(decoded, bgr)) {
+            source = std::move(decoded);
+            ok = true;
+        }
+    };
     for (int attempts = 0; attempts < 300 && !ok; ++attempts) {
         const int ret = av_read_frame(format_, packet);
         if (ret < 0) break;
         if (packet->stream_index == videoIndex_) {
-            if (!decoder_.submit(packet)) {
+            if (!decoder_.submit(packet, consume)) {
                 av_packet_unref(packet);
                 break;
             }
             FrameView decoded;
-            while (decoder_.receive(decoded)) {
-                if (convert(decoded, bgr)) {
-                    source = std::move(decoded);
-                    ok = true;
-                    break;
-                }
-            }
+            while (!ok && decoder_.receive(decoded)) consume(decoded);
         }
         av_packet_unref(packet);
     }
