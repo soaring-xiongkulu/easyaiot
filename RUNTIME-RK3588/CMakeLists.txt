@@ -26,9 +26,23 @@ endif()
 set(ROCKCHIP_SDK_ROOT "" CACHE PATH "Rockchip RKNN/RGA/MPP SDK root")
 set(RUNTIME_VERSION_STR "unknown" CACHE STRING "Runtime version")
 
-find_package(OpenCV REQUIRED
+find_package(OpenCV QUIET
     COMPONENTS core imgproc imgcodecs
     OPTIONAL_COMPONENTS geometry)
+if(NOT OpenCV_FOUND)
+    # Debian-based images can install these components without the OpenCV metapackage.
+    find_path(OPENCV_COMPONENT_INCLUDE_DIR opencv2/core.hpp PATH_SUFFIXES opencv4 REQUIRED)
+    find_library(OPENCV_CORE_LIBRARY NAMES opencv_core REQUIRED)
+    find_library(OPENCV_IMGPROC_LIBRARY NAMES opencv_imgproc REQUIRED)
+    find_library(OPENCV_IMGCODECS_LIBRARY NAMES opencv_imgcodecs REQUIRED)
+    set(OpenCV_INCLUDE_DIRS ${OPENCV_COMPONENT_INCLUDE_DIR})
+    set(OpenCV_LIBS ${OPENCV_CORE_LIBRARY} ${OPENCV_IMGPROC_LIBRARY} ${OPENCV_IMGCODECS_LIBRARY})
+    if(EXISTS "${OPENCV_COMPONENT_INCLUDE_DIR}/opencv2/geometry.hpp")
+        find_library(OPENCV_GEOMETRY_LIBRARY NAMES opencv_geometry REQUIRED)
+        list(APPEND OpenCV_LIBS ${OPENCV_GEOMETRY_LIBRARY})
+    endif()
+endif()
+
 find_package(CURL REQUIRED)
 find_package(glog CONFIG QUIET)
 if(TARGET glog::glog)
@@ -39,9 +53,21 @@ else()
 endif()
 
 find_library(JSONCPP_LIBRARY NAMES jsoncpp REQUIRED)
-find_library(AVCODEC_LIBRARY NAMES avcodec REQUIRED)
-find_library(AVFORMAT_LIBRARY NAMES avformat REQUIRED)
-find_library(AVUTIL_LIBRARY NAMES avutil REQUIRED)
+find_path(JSONCPP_INCLUDE_DIR json/json.h PATH_SUFFIXES jsoncpp REQUIRED)
+if(NOT CMAKE_CROSSCOMPILING)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(FFMPEG QUIET IMPORTED_TARGET libavformat libavcodec libavutil)
+    endif()
+endif()
+if(TARGET PkgConfig::FFMPEG)
+    set(FFMPEG_LINK_LIBS PkgConfig::FFMPEG)
+else()
+    find_library(AVCODEC_LIBRARY NAMES avcodec REQUIRED)
+    find_library(AVFORMAT_LIBRARY NAMES avformat REQUIRED)
+    find_library(AVUTIL_LIBRARY NAMES avutil REQUIRED)
+    set(FFMPEG_LINK_LIBS ${AVFORMAT_LIBRARY} ${AVCODEC_LIBRARY} ${AVUTIL_LIBRARY})
+endif()
 find_library(INIH_LIBRARY NAMES inih)
 find_library(PUGIXML_LIBRARY NAMES pugixml)
 
@@ -108,6 +134,7 @@ target_include_directories(RUNTIME-RK3588 PRIVATE
 )
 target_include_directories(RUNTIME-RK3588 SYSTEM PRIVATE
     ${OpenCV_INCLUDE_DIRS}
+    ${JSONCPP_INCLUDE_DIR}
     ${RKNN_INCLUDE_DIR}
     ${RGA_INCLUDE_DIR}
     ${MPP_INCLUDE_DIR}
@@ -138,7 +165,7 @@ target_compile_definitions(RUNTIME-RK3588 PRIVATE
 )
 target_link_libraries(RUNTIME-RK3588 PRIVATE
     ${OpenCV_LIBS}
-    ${AVFORMAT_LIBRARY} ${AVCODEC_LIBRARY} ${AVUTIL_LIBRARY}
+    ${FFMPEG_LINK_LIBS}
     ${RKNN_LIBRARY} ${RGA_LIBRARY} ${MPP_LIBRARY}
     CURL::libcurl ${OPTIONAL_LIBS} ${JSONCPP_LIBRARY} ${GLOG_LINK_LIBS}
     pthread dl
@@ -157,6 +184,7 @@ target_include_directories(RUNTIME-RK3588-BENCH SYSTEM PRIVATE
     ${OpenCV_INCLUDE_DIRS}
     ${RKNN_INCLUDE_DIR}
     ${RGA_INCLUDE_DIR}
+    ${MPP_INCLUDE_DIR}
 )
 target_compile_options(RUNTIME-RK3588-BENCH PRIVATE
     $<$<CONFIG:Release>:-O3;-DNDEBUG;-ffast-math;-fno-math-errno>
@@ -165,7 +193,7 @@ target_compile_options(RUNTIME-RK3588-BENCH PRIVATE
 )
 target_compile_definitions(RUNTIME-RK3588-BENCH PRIVATE GLOG_USE_GLOG_EXPORT)
 target_link_libraries(RUNTIME-RK3588-BENCH PRIVATE
-    ${OpenCV_LIBS} ${RKNN_LIBRARY} ${RGA_LIBRARY} ${GLOG_LINK_LIBS} pthread dl
+    ${OpenCV_LIBS} ${RKNN_LIBRARY} ${RGA_LIBRARY} ${MPP_LIBRARY} ${GLOG_LINK_LIBS} pthread dl
 )
 
 if(RK3588_IPO_SUPPORTED)

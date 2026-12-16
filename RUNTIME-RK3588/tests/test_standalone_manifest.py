@@ -87,6 +87,7 @@ class StandaloneManifestTest(unittest.TestCase):
         service_calls = self.base / "service-calls"
         for path, body in {
             module / "scripts/rk3588_preflight.sh": "exit 0",
+            module / "scripts/ensure_rknn_sdk.sh": "exit 0",
             module / "scripts/build_linux.sh": "exit 0",
             module / "build/RUNTIME": "exit 0",
             module / "build/RUNTIME-RK3588-BENCH": 'test "$1" = --check-model || exit 2\nkill -SEGV "$$"',

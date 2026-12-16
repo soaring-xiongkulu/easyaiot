@@ -42,6 +42,11 @@ rknpu_node="$(find_rknpu_node /dev /sys/class/drm)" \
 [[ "$rknpu_node" == /dev/dri/renderD* || -e /dev/dri/renderD128 || -e /dev/dri/card0 ]] \
   || fail "缺少 DRM 节点"
 
+if [[ "${1:-}" == "--devices" ]]; then
+  echo "RK3588_PREFLIGHT_OK: $compatible rknpu=$rknpu_node"
+  exit 0
+fi
+
 if command -v ldconfig >/dev/null 2>&1; then
   cache="$(ldconfig -p 2>/dev/null || true)"
   [[ "$cache" == *librknnrt.so* ]] || fail "动态链接器找不到 librknnrt.so"

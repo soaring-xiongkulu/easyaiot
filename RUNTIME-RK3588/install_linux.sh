@@ -76,13 +76,20 @@ systemd_running() {
 }
 
 ensure_build_toolchain() {
-  local missing=0
+  local missing=0 needs_ffmpeg_dev=1
   for cmd in cmake c++ make pkg-config curl python3; do
     command -v "$cmd" >/dev/null 2>&1 || missing=1
   done
   if command -v pkg-config >/dev/null 2>&1; then
-    pkg-config --exists libavformat libavcodec libavutil libcurl || missing=1
-    { pkg-config --exists opencv4 || pkg-config --exists opencv; } || missing=1
+    if pkg-config --exists libavformat libavcodec libavutil; then
+      needs_ffmpeg_dev=0
+    else
+      missing=1
+    fi
+    pkg-config --exists libcurl || missing=1
+    { pkg-config --exists opencv4 || pkg-config --exists opencv ||
+      [[ -f /usr/include/opencv4/opencv2/core.hpp && -f /usr/include/opencv4/opencv2/imgproc.hpp &&
+         -f /usr/include/opencv4/opencv2/imgcodecs.hpp ]]; } || missing=1
     { pkg-config --exists libglog || [[ -f /usr/include/glog/logging.h || -f /usr/local/include/glog/logging.h ]]; } \
       || missing=1
     { pkg-config --exists jsoncpp || [[ -f /usr/include/jsoncpp/json/json.h || -f /usr/local/include/jsoncpp/json/json.h ]]; } \
@@ -97,15 +104,24 @@ ensure_build_toolchain() {
     || fail "缺少编译工具且当前系统不是 apt 系；请先安装 CMake/C++、Python 3 及 OpenCV、FFmpeg、glog、jsoncpp 开发包"
 
   info "首次使用，正在补齐本机编译工具与通用开发包（不会安装其他 EasyAIoT 模块）"
+  local packages=(build-essential cmake pkg-config curl ca-certificates python3
+    libopencv-core-dev libopencv-imgproc-dev libopencv-imgcodecs-dev
+    libcurl4-openssl-dev libgoogle-glog-dev libjsoncpp-dev libinih-dev libpugixml-dev)
+  if [[ "$needs_ffmpeg_dev" -eq 1 ]]; then
+    packages+=(libavformat-dev libavcodec-dev libavutil-dev)
+  fi
   as_root env DEBIAN_FRONTEND=noninteractive apt-get update
-  as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    build-essential cmake pkg-config curl ca-certificates python3 \
-    libopencv-dev libcurl4-openssl-dev libgoogle-glog-dev libjsoncpp-dev \
-    libavformat-dev libavcodec-dev libavutil-dev libinih-dev libpugixml-dev
+  as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${packages[@]}"
 }
 
 preflight_build() { bash "$ROOT/scripts/rk3588_preflight.sh" --build; }
 preflight_runtime() { bash "$ROOT/scripts/rk3588_preflight.sh"; }
+
+prepare_build_dependencies() {
+  bash "$ROOT/scripts/rk3588_preflight.sh" --devices
+  ensure_build_toolchain
+  bash "$ROOT/scripts/ensure_rknn_sdk.sh"
+}
 
 prompt_value() {
   local prompt="$1" value=""
@@ -669,18 +685,23 @@ verify_one_task() {
   info "等待任务 $task_id 的硬件流水线就绪: $endpoint"
   for _ in $(seq 1 "${EASYAIOT_RK3588_VERIFY_RETRIES:-45}"); do
     health="$(curl --silent --show-error --fail --max-time 2 "$endpoint" 2>/dev/null || true)"
-    [[ -n "$health" ]] && break
+    if grep -Eq '"platform"[[:space:]]*:[[:space:]]*"rk3588"' <<<"$health" &&
+       grep -Eq '"infer_ep"[[:space:]]*:[[:space:]]*"rknn-rk3588' <<<"$health" &&
+       grep -Eq '"decode_ep"[[:space:]]*:[[:space:]]*"mpp-rk3588"' <<<"$health" &&
+       grep -Eq '"mpp_frames"[[:space:]]*:[[:space:]]*[1-9]' <<<"$health" &&
+       grep -Eq '"npu_completed"[[:space:]]*:[[:space:]]*[1-9]' <<<"$health"; then
+      ok "$task_id 验收通过：MPP 已解码视频帧，RGA 与 RKNN 已完成推理"
+      return 0
+    fi
     sleep 1
   done
   if [[ -z "$health" ]]; then
     warn "任务 $task_id 健康接口未就绪，最近日志如下"
-    EASYAIOT_RK3588_LOG_FOLLOW=0 service_logs "$task_id" || true
-    return 1
+  else
+    warn "任务 $task_id 的硬件流水线未完成验收，最近日志如下"
   fi
-  grep -Eq '"platform"[[:space:]]*:[[:space:]]*"rk3588"' <<<"$health" || return 1
-  grep -Eq '"infer_ep"[[:space:]]*:[[:space:]]*"rknn-rk3588' <<<"$health" || return 1
-  grep -Eq '"decode_ep"[[:space:]]*:[[:space:]]*"mpp-rk3588"' <<<"$health" || return 1
-  ok "$task_id 验收通过：MPP 硬解 + RGA + RKNN 流水线在线"
+  EASYAIOT_RK3588_LOG_FOLLOW=0 service_logs "$task_id" || true
+  return 1
 }
 
 verify_runtime() {
@@ -711,8 +732,7 @@ install_all() {
   command -v python3 >/dev/null 2>&1 || ensure_build_toolchain
   resolve_manifest_source
   compile_task_plan
-  preflight_build
-  ensure_build_toolchain
+  prepare_build_dependencies
   build_runtime
   check_planned_models
   stop_edge_services
@@ -814,12 +834,12 @@ case "$ACTION" in
     ;;
   deps)
     validate_paths
-    ensure_build_toolchain
+    prepare_build_dependencies
+    preflight_build
     ;;
   build)
     validate_paths
-    preflight_build
-    ensure_build_toolchain
+    prepare_build_dependencies
     build_runtime
     ;;
   start)
