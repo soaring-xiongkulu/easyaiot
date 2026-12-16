@@ -24,6 +24,12 @@
   <a href="./README_ko.md">한국어</a>
 </h4>
 
+<div align="center">
+    <a href="https://gitcode.com/volara/easyaiot">
+        <img src="https://gitcode.com/volara/easyaiot/star/new_badge.svg" alt="AtomGit G-Star">
+    </a>
+</div>
+
 ## 🌐 官方网站
 
 EasyAIoT 官方网站：[http://36.111.47.113:8090/](http://36.111.47.113:8090/)
