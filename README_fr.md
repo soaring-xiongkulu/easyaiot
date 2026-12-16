@@ -1,14 +1,12 @@
-# EasyAIoT (Plateforme d'application d'algorithmes intelligents intégrée cloud-bord-périphérie)
-
-[![Gitee star](https://gitee.com/volara/easyaiot/badge/star.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/stargazers) [![Gitee fork](https://gitee.com/volara/easyaiot/badge/fork.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/members)
-
-<p style="font-size: 16px; line-height: 1.8; color: #555; font-weight: 400; margin: 20px 0;">
-Mon souhait est que ce système soit utilisé dans le monde entier, rendant l'IA véritablement accessible à tous, permettant à chacun de bénéficier des avantages de l'IA, et non pas seulement réservée à une minorité.
-</p>
-
 <div align="center">
     <img src=".image/logo.png" width="30%" height="30%" alt="EasyAIoT">
 </div>
+
+<h1 align="center">EasyAIoT (Plateforme d'application d'algorithmes intelligents intégrée cloud-bord-périphérie)</h1>
+
+<p align="center" style="font-size: 16px; line-height: 1.8; color: #555; font-weight: 400; margin: 20px 0; text-align: center;">
+Mon souhait est que ce système soit utilisé dans le monde entier, rendant l'IA véritablement accessible à tous, permettant à chacun de bénéficier des avantages de l'IA, et non pas seulement réservée à une minorité.
+</p>
 
 <h4 align="center" style="display: flex; justify-content: center; gap: 20px; flex-wrap: wrap; padding: 20px; font-weight: bold;">
   <a href="./README.md">English</a>
@@ -23,6 +21,11 @@ Mon souhait est que ce système soit utilisé dans le monde entier, rendant l'IA
   <span style="display: flex; align-items: center; color: #666; font-weight: bold;">|</span>
   <a href="./README_ko.md">한국어</a>
 </h4>
+
+<p align="center" style="text-align: center; margin: 12px 0;">
+    <a href="https://gitee.com/soaring-xiongkulu/easyaiot/stargazers"><img src="https://gitee.com/volara/easyaiot/badge/star.svg?theme=gvp" alt="Gitee star"></a>
+    <a href="https://gitee.com/soaring-xiongkulu/easyaiot/members"><img src="https://gitee.com/volara/easyaiot/badge/fork.svg?theme=gvp" alt="Gitee fork"></a>
+</p>
 
 <p align="center" style="text-align: center; margin: 16px 0;">
     <a href="https://atomgit.com/volara/easyaiot"><img src="https://atomgit.com/volara/easyaiot/star/new_badge.svg" alt="AtomGit"></a>

@@ -1,14 +1,12 @@
-# EasyAIoT (클라우드-엣지-디바이스 통합 지능형 알고리즘 응용 플랫폼)
-
-[![Gitee star](https://gitee.com/volara/easyaiot/badge/star.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/stargazers) [![Gitee fork](https://gitee.com/volara/easyaiot/badge/fork.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/members)
-
-<p style="font-size: 16px; line-height: 1.8; color: #555; font-weight: 400; margin: 20px 0;">
-전 세계 사람들이 이 시스템을 사용하여 AI의 진정한 무장벽화를 실현하고, AI가 가져다주는 혜택을 누리길 바랍니다. 이는 소수의 사람들만이 접근할 수 있는 것이 아닙니다.
-</p>
-
 <div align="center">
     <img src=".image/logo.png" width="30%" height="30%" alt="EasyAIoT">
 </div>
+
+<h1 align="center">EasyAIoT (클라우드-엣지-디바이스 통합 지능형 알고리즘 응용 플랫폼)</h1>
+
+<p align="center" style="font-size: 16px; line-height: 1.8; color: #555; font-weight: 400; margin: 20px 0; text-align: center;">
+전 세계 사람들이 이 시스템을 사용하여 AI의 진정한 무장벽화를 실현하고, AI가 가져다주는 혜택을 누리길 바랍니다. 이는 소수의 사람들만이 접근할 수 있는 것이 아닙니다.
+</p>
 
 <h4 align="center" style="display: flex; justify-content: center; gap: 20px; flex-wrap: wrap; padding: 20px; font-weight: bold;">
   <a href="./README.md">English</a>
@@ -23,6 +21,11 @@
   <span style="display: flex; align-items: center; color: #666; font-weight: bold;">|</span>
   <a href="./README_ko.md">한국어</a>
 </h4>
+
+<p align="center" style="text-align: center; margin: 12px 0;">
+    <a href="https://gitee.com/soaring-xiongkulu/easyaiot/stargazers"><img src="https://gitee.com/volara/easyaiot/badge/star.svg?theme=gvp" alt="Gitee star"></a>
+    <a href="https://gitee.com/soaring-xiongkulu/easyaiot/members"><img src="https://gitee.com/volara/easyaiot/badge/fork.svg?theme=gvp" alt="Gitee fork"></a>
+</p>
 
 <p align="center" style="text-align: center; margin: 16px 0;">
     <a href="https://atomgit.com/volara/easyaiot"><img src="https://atomgit.com/volara/easyaiot/star/new_badge.svg" alt="AtomGit"></a>

@@ -1,14 +1,12 @@
-# EasyAIoT (Объединённая платформа интеллектуальных алгоритмов «Облако–Край–Устройство»)
-
-[![Gitee star](https://gitee.com/volara/easyaiot/badge/star.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/stargazers) [![Gitee fork](https://gitee.com/volara/easyaiot/badge/fork.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/members)
-
-<p style="font-size: 16px; line-height: 1.8; color: #555; font-weight: 400; margin: 20px 0;">
-Я надеюсь, что эта система будет использоваться по всему миру, чтобы сделать ИИ действительно доступным для всех, чтобы каждый мог испытать преимущества ИИ, а не только узкая группа людей.
-</p>
-
 <div align="center">
     <img src=".image/logo.png" width="30%" height="30%" alt="EasyAIoT">
 </div>
+
+<h1 align="center">EasyAIoT (Объединённая платформа интеллектуальных алгоритмов «Облако–Край–Устройство»)</h1>
+
+<p align="center" style="font-size: 16px; line-height: 1.8; color: #555; font-weight: 400; margin: 20px 0; text-align: center;">
+Я надеюсь, что эта система будет использоваться по всему миру, чтобы сделать ИИ действительно доступным для всех, чтобы каждый мог испытать преимущества ИИ, а не только узкая группа людей.
+</p>
 
 <h4 align="center" style="display: flex; justify-content: center; gap: 20px; flex-wrap: wrap; padding: 20px; font-weight: bold;">
   <a href="./README.md">English</a>
@@ -23,6 +21,11 @@
   <span style="display: flex; align-items: center; color: #666; font-weight: bold;">|</span>
   <a href="./README_ko.md">한국어</a>
 </h4>
+
+<p align="center" style="text-align: center; margin: 12px 0;">
+    <a href="https://gitee.com/soaring-xiongkulu/easyaiot/stargazers"><img src="https://gitee.com/volara/easyaiot/badge/star.svg?theme=gvp" alt="Gitee star"></a>
+    <a href="https://gitee.com/soaring-xiongkulu/easyaiot/members"><img src="https://gitee.com/volara/easyaiot/badge/fork.svg?theme=gvp" alt="Gitee fork"></a>
+</p>
 
 <p align="center" style="text-align: center; margin: 16px 0;">
     <a href="https://atomgit.com/volara/easyaiot"><img src="https://atomgit.com/volara/easyaiot/star/new_badge.svg" alt="AtomGit"></a>
