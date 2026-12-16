@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <deque>
+#include <dlfcn.h>
 #include <fstream>
 #include <glog/logging.h>
 #include <iostream>
@@ -17,7 +18,10 @@
 namespace {
 
 int checkModel(char* path) {
-    std::cerr << "RKNN_CHECK model=" << path << "\n";
+    Dl_info runtime{};
+    const char* library = dladdr(reinterpret_cast<void*>(&rknn_init), &runtime) && runtime.dli_fname
+        ? runtime.dli_fname : "unknown";
+    std::cerr << "RKNN_CHECK model=" << path << " librknnrt=" << library << "\n";
     rknn_context context = 0;
     const int initResult = rknn_init(&context, path, 0, 0, nullptr);
     if (initResult != RKNN_SUCC) {

@@ -109,7 +109,7 @@ bash RUNTIME-RK3588/install_linux.sh config-check ./rk3588.tasks.json
 sudo bash RUNTIME-RK3588/install_linux.sh install ./rk3588.tasks.json
 ```
 
-The installer runs the hardware/driver preflight, native build, model installation, per-stream INI generation, systemd template-instance registration and startup, and waits for every `/health` endpoint. Without systemd it uses per-task PIDs and logs. It does not start Docker, WEB, AI, VIDEO, or the MQTT agent unless `control_plane` is enabled in the manifest. The unified entry point `bash .scripts/docker/install_linux.sh rk3588 <subcommand>` delegates to the same module script, so either form works.
+After checking the hardware and building the binaries on the board, the installer uses the board's RKNN runtime to load the models referenced by tasks. Once the model check passes, it replaces the local services and per-stream configurations, then waits for every `/health` endpoint. Without systemd it uses per-task PIDs and logs. It does not start Docker, WEB, AI, VIDEO, or the MQTT agent unless `control_plane` is enabled in the manifest. The unified entry point `bash .scripts/docker/install_linux.sh rk3588 <subcommand>` delegates to the same module script, so either form works.
 
 ### 6. Verify and operate
 
@@ -184,7 +184,7 @@ Only RK3588-specific INT8 `.rknn` files are accepted, with one of two output con
 
 Generic Ultralytics single-output ONNX/RKNN files, FP models, and any other output contract are rejected at startup, so a model never runs with wrong results or drops to a slow path. The bundled model was built with RKNN-Toolkit2 2.3.2; rebuild it with the Toolkit2 version matching the box's `librknnrt` if that runtime is incompatible.
 
-If startup fails while initializing RKNN, check whether the board's `librknnrt` and NPU driver can load the bundled model. On success, `RKNN_CHECK_OK` prints the runtime and driver versions.
+If startup fails while initializing RKNN, check whether the board's `librknnrt` and NPU driver can load the bundled model. The check prints the loaded library path before initialization. On success, `RKNN_CHECK_OK` prints the runtime and driver versions.
 
 ```bash
 ./RUNTIME-RK3588/bin/RUNTIME-RK3588-BENCH --check-model \

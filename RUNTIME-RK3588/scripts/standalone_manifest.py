@@ -301,6 +301,7 @@ def compile_manifest(
     normalized_tasks: list[dict[str, Any]] = []
     task_ids: set[str] = set()
     ports: set[int] = set()
+    referenced_models: set[str] = set()
     output_dir.mkdir(parents=True, exist_ok=True)
     configs_dir = output_dir / "tasks"
     configs_dir.mkdir(parents=True, exist_ok=True)
@@ -323,6 +324,7 @@ def compile_manifest(
             require(model_key in models, f"{label} 引用了未定义模型: {model_key}")
             require(model_key not in selected, f"{label} 重复引用模型: {model_key}")
             selected.append(model_key)
+            referenced_models.add(model_key)
 
         port = integer(raw_task.get("control_port", 8200 + index),
                        f"{label}.control_port", 8000, 9000)
@@ -494,6 +496,9 @@ enable_alarm={'true' if alarm_enabled else 'false'}
         path.write_text("".join("\t".join(row) + "\n" for row in rows), encoding="utf-8")
 
     write_tsv(output_dir / "models.tsv", model_rows)
+    write_tsv(output_dir / "model-checks.tsv", [
+        row[:2] for row in model_rows if row[0] in referenced_models
+    ])
     write_tsv(output_dir / "tasks.tsv", task_rows)
     service_public_url = service_public_url or (
         f"http://{server_addr}:{service_remote_port}" if remote_enabled and service_enabled else ""

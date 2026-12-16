@@ -214,6 +214,22 @@ build_runtime() {
   [[ -x "$ROOT/build/RUNTIME-RK3588-BENCH" ]] || fail "编译完成但未找到基准程序"
 }
 
+check_planned_models() {
+  local probe_dir="${TMP_DIR}/rknn-check"
+  local probe="${probe_dir}/bin/RUNTIME-RK3588-BENCH"
+  local key source_model status
+  info "用板端 RKNN 运行库试加载任务模型"
+  # 从临时安装目录运行，使用安装后的动态库搜索路径。
+  cmake --install "$ROOT/build" --prefix "$probe_dir" >/dev/null
+  while IFS=$'\t' read -r key source_model; do
+    status=0
+    (ulimit -c 0; as_root "$probe" --check-model "$source_model") || status=$?
+    if [[ "$status" -ne 0 ]]; then
+      fail "RKNN 模型自检失败: $key（退出码 $status）。请核对板端 librknnrt、RKNPU 驱动与模型版本。"
+    fi
+  done <"${PLAN_DIR}/model-checks.tsv"
+}
+
 same_path() {
   [[ "$(readlink -f "$1" 2>/dev/null || printf '%s' "$1")" == \
      "$(readlink -f "$2" 2>/dev/null || printf '%s' "$2")" ]]
@@ -698,6 +714,7 @@ install_all() {
   preflight_build
   ensure_build_toolchain
   build_runtime
+  check_planned_models
   stop_edge_services
   stop_legacy_service
   service_stop

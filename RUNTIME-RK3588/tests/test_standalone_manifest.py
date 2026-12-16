@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -57,6 +58,66 @@ class StandaloneManifestTest(unittest.TestCase):
         self.assertIn("model_path=/opt/easyaiot/RUNTIME-RK3588/models/people.rknn", gate)
         self.assertIn("model_path_helmet=/opt/easyaiot/RUNTIME-RK3588/models/helmet.rknn", gate)
         self.assertTrue((output / "tasks" / "yard.ini").is_file())
+
+    def test_model_checks_only_include_models_referenced_by_tasks(self):
+        document = self.document()
+        document["models"]["unused"] = {"path": "a.rknn", "classes": "classes.names"}
+        result, output = self.run_compile(document)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            (output / "model-checks.tsv").read_text(encoding="utf-8").splitlines(),
+            [f"people\t{self.base / 'a.rknn'}", f"helmet\t{self.base / 'b.rknn'}"],
+        )
+
+    def test_update_stops_before_touching_services_when_rknn_probe_crashes(self):
+        module = self.base / "runtime"
+        commands = self.base / "commands"
+        state = self.base / "state"
+        for directory in ("scripts", "build", "models"):
+            (module / directory).mkdir(parents=True)
+        commands.mkdir()
+        (state / "tasks").mkdir(parents=True)
+        (state / "tasks.tsv").write_text("gate\t8201\n", encoding="utf-8")
+        existing_config = state / "tasks" / "gate.ini"
+        existing_config.write_text("existing task configuration", encoding="utf-8")
+        shutil.copy2(ROOT / "install_linux.sh", module / "install_linux.sh")
+        shutil.copy2(SCRIPT, module / "scripts" / SCRIPT.name)
+        shutil.copy2(self.base / "classes.names", module / "models" / "coco.names")
+
+        service_calls = self.base / "service-calls"
+        for path, body in {
+            module / "scripts/rk3588_preflight.sh": "exit 0",
+            module / "scripts/build_linux.sh": "exit 0",
+            module / "build/RUNTIME": "exit 0",
+            module / "build/RUNTIME-RK3588-BENCH": 'test "$1" = --check-model || exit 2\nkill -SEGV "$$"',
+            commands / "pkg-config": "exit 0",
+            commands / "sudo": 'exec "$@"',
+            commands / "cmake": 'install -D "$2/RUNTIME-RK3588-BENCH" "$4/bin/RUNTIME-RK3588-BENCH"',
+            commands / "systemctl": 'printf "%s\\n" "$*" >> "$TEST_SERVICE_CALLS"',
+        }.items():
+            path.write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
+            path.chmod(0o755)
+
+        manifest = self.base / "tasks.json"
+        manifest.write_text(json.dumps(self.document()), encoding="utf-8")
+        prefix = self.base / "install"
+        env = dict(os.environ, PATH=f"{commands}{os.pathsep}{os.environ['PATH']}",
+                   TEST_SERVICE_CALLS=str(service_calls),
+                   EASYAIOT_RK3588_INSTALL_DIR=str(prefix),
+                   EASYAIOT_RK3588_STATE_DIR=str(state),
+                   EASYAIOT_RK3588_LOG_DIR=str(self.base / "logs"),
+                   EASYAIOT_RK3588_UNIT_FILE=str(self.base / "runtime@.service"),
+                   EASYAIOT_RK3588_SERVICE_NAME=f"rk3588-test-{self.base.name}",
+                   EASYAIOT_RK3588_INSTALL_BUILD_DEPS="0")
+        result = subprocess.run(
+            ["bash", str(module / "install_linux.sh"), "update", str(manifest)],
+            env=env, text=True, capture_output=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("RKNN 模型自检失败: people（退出码 139）", result.stderr)
+        self.assertFalse(service_calls.exists())
+        self.assertFalse(prefix.exists())
+        self.assertEqual(existing_config.read_text(encoding="utf-8"), "existing task configuration")
 
     def test_rejects_duplicate_control_ports(self):
         document = self.document()

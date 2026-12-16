@@ -132,7 +132,7 @@ bash RUNTIME-RK3588/install_linux.sh config-check ./rk3588.tasks.json
 sudo bash RUNTIME-RK3588/install_linux.sh install ./rk3588.tasks.json
 ```
 
-安装器会自动完成硬件/驱动预检、本机编译、模型安装、逐路 INI 生成、systemd 模板实例注册与启动，并逐路等待 `/health` 通过。没有 systemd 时改用逐任务 PID 与日志；不会启动 Docker、WEB、AI、VIDEO 或 MQTT Agent（除非清单显式启用 `control_plane`）。统一入口 `bash .scripts/docker/install_linux.sh rk3588 <子命令>` 只是转交给同一个模块脚本，两种写法等价。
+安装器先做硬件预检和本机编译，再用板端 RKNN 运行库试加载任务引用的模型。模型自检通过后，才会替换本机服务和逐路配置，并逐路等待 `/health` 通过。没有 systemd 时改用逐任务 PID 与日志；不会启动 Docker、WEB、AI、VIDEO 或 MQTT Agent（除非清单显式启用 `control_plane`）。统一入口 `bash .scripts/docker/install_linux.sh rk3588 <子命令>` 只是转交给同一个模块脚本，两种写法等价。
 
 ### 6. 验收与日常运维
 
@@ -234,7 +234,7 @@ sudo bash RUNTIME-RK3588/install_linux.sh build
 
 普通 Ultralytics 单输出 ONNX/RKNN、FP 模型以及其他输出契约会在启动时被拒绝，避免“能运行但结果错”或悄悄走低性能路径。发行包内置模型由 RKNN-Toolkit2 2.3.2 生成；若盒子的 `librknnrt` 版本不兼容，使用匹配盒子运行库版本的 Toolkit2 重新生成。
 
-若启动在 RKNN 模型初始化阶段失败，可在盒子上单独检查 `librknnrt` 和 NPU 驱动能否加载内置模型。成功时 `RKNN_CHECK_OK` 会显示运行库和驱动版本。
+若启动在 RKNN 模型初始化阶段失败，可在盒子上单独检查 `librknnrt` 和 NPU 驱动能否加载内置模型。自检会先打印实际加载的 `librknnrt` 路径，成功时 `RKNN_CHECK_OK` 会显示运行库和驱动版本。
 
 ```bash
 ./RUNTIME-RK3588/bin/RUNTIME-RK3588-BENCH --check-model \
