@@ -49,7 +49,7 @@ The runtime does not depend on WEB, AI, VIDEO, MQTT, Docker, or any other platfo
 bash RUNTIME-RK3588/install_linux.sh preflight
 ```
 
-Continue when it prints `RK3588_PREFLIGHT_OK`; a missing node or library means the host does not meet the conditions above.
+The preflight prints the detected NPU node alongside `RK3588_PREFLIGHT_OK`. The Rockchip RKNPU driver can expose `/dev/rknpu`, `/dev/rknpu0`, or a bound DRM render node under `/dev/dri/`. If no NPU node appears, check whether the current kernel has loaded the RKNPU driver and bound it to the device.
 
 ### 2. Verify the bundled model and class names
 
@@ -101,7 +101,7 @@ A model is registered once. Add a second stream by copying the `tasks` entry and
 bash RUNTIME-RK3588/install_linux.sh config-check ./rk3588.tasks.json
 ```
 
-`任务清单可部署；未改动系统、未启动服务` means the paths, model references, task IDs, and control ports are valid. Re-run this after editing the manifest; no reinstall is needed.
+`任务清单校验通过` means the paths, model references, task IDs, and control ports are valid. The installer checks hardware and model loading during installation.
 
 ### 5. Install and start
 

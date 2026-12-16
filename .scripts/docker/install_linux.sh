@@ -2418,7 +2418,17 @@ run_rk3588_module() {
         install|update|config-check|check-config|validate-config|list|preflight|deps|build|start|stop|restart|status|logs|verify|uninstall|help|-h|--help)
             print_section "RUNTIME-RK3588 盒子独立部署（${rk_cmd}）"
             print_info "仅处理 RK3588 硬件运行时，不启动其他 EasyAIoT 模块"
-            (cd "$PROJECT_ROOT" && bash "$rk_script" "$rk_cmd" "$@")
+            case "$rk_cmd" in
+                install|update|config-check|check-config|validate-config|preflight|build)
+                    (
+                        set -o pipefail
+                        cd "$PROJECT_ROOT" && bash "$rk_script" "$rk_cmd" "$@" 2>&1 | tee -a "$LOG_FILE"
+                    )
+                    ;;
+                *)
+                    (cd "$PROJECT_ROOT" && bash "$rk_script" "$rk_cmd" "$@")
+                    ;;
+            esac
             ;;
         *)
             print_error "未知 RK3588 子命令: ${rk_cmd}"
@@ -2657,7 +2667,10 @@ main() {
             run_site_module "${2:-install}"
             ;;
         rk3588|runtime-rk3588|rk3588-runtime)
-            run_rk3588_module "${@:2}"
+            local rk_status=0
+            run_rk3588_module "${@:2}" || rk_status=$?
+            finish_script_log
+            return "$rk_status"
             ;;
         bm1688|runtime-bm1688|bm1688-runtime|cv186x)
             run_bm1688_module "${@:2}"

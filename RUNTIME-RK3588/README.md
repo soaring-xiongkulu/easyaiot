@@ -56,7 +56,7 @@ MPP 硬解 ──► 固定数量 NV12 DMA-BUF ───────────
 ## 强制运行条件
 
 - RK3588/RK3588S，Linux aarch64；
-- 可用节点：`/dev/rknpu*`、`/dev/rga*`、MPP/VPU 节点、`/dev/dri/renderD128`；
+- NPU 使用 `/dev/rknpu`、`/dev/rknpu0`，或 RKNPU 驱动绑定的 `/dev/dri/renderD*`。另外需要 RGA、MPP/VPU 和 DRM 节点。
 - RKNN Runtime 2、librga、Rockchip MPP；
 - FFmpeg/libavformat，以及带 `h264_rkmpp` 编码器的 Rockchip FFmpeg；
 - OpenCV 只用于检测框、区域和告警图片，不承担解码、缩放预处理或推理。
@@ -72,7 +72,7 @@ MPP 硬解 ──► 固定数量 NV12 DMA-BUF ───────────
 bash RUNTIME-RK3588/install_linux.sh preflight
 ```
 
-输出 `RK3588_PREFLIGHT_OK` 再继续；缺节点或库时先按上面的“强制运行条件”补齐。
+输出 `RK3588_PREFLIGHT_OK` 时会列出识别到的 NPU 节点。缺少 NPU 节点时，先检查当前系统内核是否加载并绑定了 Rockchip RKNPU 驱动。
 
 ### 2. 确认内置模型和类别文件
 
@@ -124,7 +124,7 @@ JSON
 bash RUNTIME-RK3588/install_linux.sh config-check ./rk3588.tasks.json
 ```
 
-看到 `任务清单可部署；未改动系统、未启动服务` 就说明路径、模型引用、任务 ID 和控制端口都有效。改完清单重复这一步即可，不必重装。
+看到 `任务清单校验通过` 就说明路径、模型引用、任务 ID 和控制端口都有效。硬件预检和模型加载在安装阶段执行。
 
 ### 5. 安装并启动
 

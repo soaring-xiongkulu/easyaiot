@@ -1,5 +1,6 @@
 #include "rk3588/platform.h"
 
+#include <filesystem>
 #include <fstream>
 #include <glog/logging.h>
 #include <initializer_list>
@@ -31,13 +32,35 @@ bool anyExists(std::initializer_list<const char*> paths) {
     return false;
 }
 
+std::string findRknpuNode() {
+    namespace fs = std::filesystem;
+    std::error_code error;
+    for (const char* path : {"/dev/rknpu", "/dev/rknpu0"}) {
+        if (fs::is_character_file(fs::symlink_status(path, error))) return path;
+    }
+
+    for (fs::directory_iterator entry("/sys/class/drm", error), end;
+         !error && entry != end; entry.increment(error)) {
+        const std::string name = entry->path().filename().string();
+        if (name.rfind("renderD", 0) != 0) continue;
+
+        const fs::path node = fs::path("/dev/dri") / name;
+        std::error_code nodeError;
+        if (!fs::is_character_file(fs::status(node, nodeError))) continue;
+
+        const auto driver = fs::read_symlink(entry->path() / "device/driver", nodeError).filename();
+        if (driver == "RKNPU" || driver == "rknpu") return node.string();
+    }
+    return {};
+}
+
 }  // namespace
 
 std::string PlatformReport::summary() const {
     std::ostringstream out;
     out << "machine=" << machine
         << " compatible=" << compatible
-        << " rknpu=" << (rknpuDevice ? "ok" : "missing")
+        << " rknpu=" << (rknpuDevice.empty() ? "missing" : rknpuDevice)
         << " rga=" << (rgaDevice ? "ok" : "missing")
         << " mpp=" << (mppDevice ? "ok" : "missing")
         << " drm=" << (drmRenderDevice ? "ok" : "missing");
@@ -54,14 +77,17 @@ PlatformReport inspectPlatform() {
         report.compatible = readBinaryText("/sys/firmware/devicetree/base/compatible");
     }
     report.rk3588 = report.compatible.find("rockchip,rk3588") != std::string::npos;
-    report.rknpuDevice = anyExists({"/dev/rknpu", "/dev/rknpu0"});
+    report.rknpuDevice = findRknpuNode();
     report.rgaDevice = anyExists({"/dev/rga", "/dev/rga2"});
     report.mppDevice = anyExists({"/dev/mpp_service", "/dev/vpu_service", "/dev/hevc_service"});
-    report.drmRenderDevice = anyExists({"/dev/dri/renderD128", "/dev/dri/card0"});
+    report.drmRenderDevice = report.rknpuDevice.rfind("/dev/dri/renderD", 0) == 0 ||
+                            anyExists({"/dev/dri/renderD128", "/dev/dri/card0"});
 
     if (!report.aarch64) report.errors.emplace_back("CPU 架构不是 aarch64");
     if (!report.rk3588) report.errors.emplace_back("设备树未声明 rockchip,rk3588/rk3588s");
-    if (!report.rknpuDevice) report.errors.emplace_back("缺少 /dev/rknpu NPU 驱动节点");
+    if (report.rknpuDevice.empty()) {
+        report.errors.emplace_back("未找到 RKNPU 字符设备或 RKNPU 驱动绑定的 DRM render 节点");
+    }
     if (!report.rgaDevice) report.errors.emplace_back("缺少 /dev/rga RGA 驱动节点");
     if (!report.mppDevice) report.errors.emplace_back("缺少 MPP/VPU 驱动节点");
     if (!report.drmRenderDevice) report.errors.emplace_back("缺少 DRM render 节点");

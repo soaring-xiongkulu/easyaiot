@@ -2,6 +2,31 @@
 set -euo pipefail
 
 fail() { echo "RK3588_PREFLIGHT_FAIL: $*" >&2; exit 1; }
+
+find_rknpu_node() {
+  local dev_dir="$1" drm_class="$2"
+  local node entry driver
+  for node in "$dev_dir/rknpu" "$dev_dir/rknpu0"; do
+    if [[ -c "$node" && ! -L "$node" ]]; then
+      printf '%s\n' "$node"
+      return 0
+    fi
+  done
+
+  for entry in "$drm_class"/renderD*; do
+    node="$dev_dir/dri/${entry##*/}"
+    [[ -c "$node" ]] || continue
+    driver="$(readlink "$entry/device/driver" 2>/dev/null)" || continue
+    case "${driver##*/}" in
+      RKNPU|rknpu)
+        printf '%s\n' "$node"
+        return 0
+        ;;
+    esac
+  done
+  return 1
+}
+
 [[ "$(uname -m)" == "aarch64" || "$(uname -m)" == "arm64" ]] || fail "仅支持 aarch64 RK3588"
 
 compatible=""
@@ -10,10 +35,12 @@ for path in /proc/device-tree/compatible /sys/firmware/devicetree/base/compatibl
 done
 [[ "$compatible" == *rockchip,rk3588* ]] || fail "设备树不是 rockchip,rk3588/rk3588s: $compatible"
 
-[[ -e /dev/rknpu || -e /dev/rknpu0 ]] || fail "缺少 /dev/rknpu"
+rknpu_node="$(find_rknpu_node /dev /sys/class/drm)" \
+  || fail "未找到 RKNPU 设备节点（内核 $(uname -r)）。请检查 /dev/rknpu、/dev/rknpu0 或 RKNPU 驱动绑定的 DRM render 节点，以及内核启动日志。"
 [[ -e /dev/rga || -e /dev/rga2 ]] || fail "缺少 /dev/rga"
 [[ -e /dev/mpp_service || -e /dev/vpu_service || -e /dev/hevc_service ]] || fail "缺少 MPP/VPU 驱动节点"
-[[ -e /dev/dri/renderD128 || -e /dev/dri/card0 ]] || fail "缺少 DRM 节点"
+[[ "$rknpu_node" == /dev/dri/renderD* || -e /dev/dri/renderD128 || -e /dev/dri/card0 ]] \
+  || fail "缺少 DRM 节点"
 
 if command -v ldconfig >/dev/null 2>&1; then
   cache="$(ldconfig -p 2>/dev/null || true)"
@@ -42,4 +69,4 @@ elif command -v ffmpeg >/dev/null 2>&1; then
   ffmpeg -hide_banner -encoders 2>/dev/null | awk '{print $2}' | grep -qx h264_rkmpp \
     || fail "FFmpeg 未编入 h264_rkmpp 编码器"
 fi
-echo "RK3588_PREFLIGHT_OK: $compatible"
+echo "RK3588_PREFLIGHT_OK: $compatible rknpu=$rknpu_node"

@@ -9,16 +9,16 @@ namespace runtime::rk3588 {
 struct PlatformReport {
     bool aarch64{false};
     bool rk3588{false};
-    bool rknpuDevice{false};
     bool rgaDevice{false};
     bool mppDevice{false};
     bool drmRenderDevice{false};
     std::string machine;
     std::string compatible;
+    std::string rknpuDevice;
     std::vector<std::string> errors;
 
     bool ready() const {
-        return aarch64 && rk3588 && rknpuDevice && rgaDevice && mppDevice && drmRenderDevice;
+        return aarch64 && rk3588 && !rknpuDevice.empty() && rgaDevice && mppDevice && drmRenderDevice;
     }
     std::string summary() const;
 };

@@ -242,21 +242,36 @@ class StandaloneManifestTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("必须先启用 control_plane", result.stderr)
 
-    def test_root_installer_forwards_manifest_to_config_check(self):
-        manifest = self.base / "tasks.json"
-        manifest.write_text(json.dumps(self.document()), encoding="utf-8")
+    def run_root_config_check(self, manifest):
         env = os.environ.copy()
         env.update({
             "EASYAIOT_RK3588_INSTALL_DIR": str(self.base / "install"),
             "EASYAIOT_RK3588_STATE_DIR": str(self.base / "state"),
             "EASYAIOT_RK3588_LOG_DIR": str(self.base / "logs"),
         })
-        result = subprocess.run([
+        return subprocess.run([
             "bash", str(ROOT.parent / ".scripts" / "docker" / "install_linux.sh"),
             "rk3588", "config-check", str(manifest),
         ], cwd=ROOT.parent, env=env, text=True, capture_output=True)
+
+    def test_root_installer_forwards_manifest_to_config_check(self):
+        manifest = self.base / "tasks.json"
+        manifest.write_text(json.dumps(self.document()), encoding="utf-8")
+        result = self.run_root_config_check(manifest)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("任务清单可部署", result.stdout)
+        self.assertIn("任务清单校验通过", result.stdout)
+        self.assertIn("硬件和模型加载将在安装时检查", result.stdout)
+
+    def test_root_installer_writes_module_errors_to_its_log_and_keeps_failure_status(self):
+        result = self.run_root_config_check(self.base / "missing.json")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("任务清单不存在或为空", result.stdout)
+        log_marker = "日志文件已保存到: "
+        self.assertIn(log_marker, result.stdout)
+        log_file = Path(result.stdout.rsplit(log_marker, 1)[1].splitlines()[0])
+        log = log_file.read_text(encoding="utf-8")
+        self.assertIn("任务清单不存在或为空", log)
+        self.assertIn("脚本结束时间", log)
 
 
 if __name__ == "__main__":

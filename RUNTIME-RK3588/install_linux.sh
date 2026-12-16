@@ -744,7 +744,7 @@ check_manifest() {
   TMP_DIR="$(mktemp -d)"
   resolve_manifest_source
   compile_task_plan
-  ok "任务清单可部署；未改动系统、未启动服务"
+  ok "任务清单校验通过。硬件和模型加载将在安装时检查"
 }
 
 uninstall_runtime() {
