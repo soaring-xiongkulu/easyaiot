@@ -5,7 +5,7 @@
 #include <iostream>
 #include <stdint.h>
 #include <stdlib.h>
-#include <opencv2/opencv.hpp>
+#include <opencv2/core.hpp>
 
 typedef enum _tensor_layout
 {

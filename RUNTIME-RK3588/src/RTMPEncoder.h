@@ -2,7 +2,7 @@
 #define RTMP_ENCODER_H
 
 #include <cstdint>
-#include <opencv2/opencv.hpp>
+#include <opencv2/core.hpp>
 #include <string>
 
 extern "C" {

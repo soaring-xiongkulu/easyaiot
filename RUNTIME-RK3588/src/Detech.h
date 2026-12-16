@@ -10,7 +10,7 @@
 #include <memory>
 #include <glog/logging.h>
 #include <httplib.h>
-#include <opencv2/opencv.hpp>
+#include <opencv2/core.hpp>
 #include <json/json.h>
 #include "Config.h"
 #include "RTMPEncoder.h"

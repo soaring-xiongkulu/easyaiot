@@ -9,7 +9,7 @@
 #include <vector>
 #include <map>
 #include <cstdint>
-#include <opencv2/opencv.hpp>
+#include <opencv2/core.hpp>
 
 struct DeviceStreamConfig {
     std::string deviceId;

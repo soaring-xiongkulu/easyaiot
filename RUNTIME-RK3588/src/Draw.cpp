@@ -2,6 +2,7 @@
 #include <sstream>
 #include <iomanip>
 #include "Draw.h"
+#include <opencv2/imgproc.hpp>
 
 void DrawDetections(cv::Mat &img, const std::vector<DetectObject> &objects)
 {
