@@ -28,6 +28,7 @@
 </p>
 
 <p align="center" style="text-align: center; margin: 16px 0;">
+    <a href="https://hellogithub.com/repository/5898a93a5c0d470ba3d8a13dec6a06f0" target="_blank"><img src="https://abroad.hellogithub.com/v1/widgets/recommend.svg?rid=5898a93a5c0d470ba3d8a13dec6a06f0&theme=neutral" alt="Featured｜HelloGitHub" width="250" height="55"></a>&nbsp;&nbsp;
     <a href="https://atomgit.com/volara/easyaiot"><img src="https://atomgit.com/volara/easyaiot/star/new_badge.svg" alt="AtomGit"></a>
 </p>
 
