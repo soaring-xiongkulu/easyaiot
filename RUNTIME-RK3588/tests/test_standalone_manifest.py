@@ -109,6 +109,7 @@ class StandaloneManifestTest(unittest.TestCase):
                    EASYAIOT_RK3588_LOG_DIR=str(self.base / "logs"),
                    EASYAIOT_RK3588_UNIT_FILE=str(self.base / "runtime@.service"),
                    EASYAIOT_RK3588_SERVICE_NAME=f"rk3588-test-{self.base.name}",
+                   EASYAIOT_RK3588_SKIP_STREAM_CHECK="1",
                    EASYAIOT_RK3588_INSTALL_BUILD_DEPS="0")
         result = subprocess.run(
             ["bash", str(module / "install_linux.sh"), "update", str(manifest)],
@@ -119,6 +120,128 @@ class StandaloneManifestTest(unittest.TestCase):
         self.assertFalse(service_calls.exists())
         self.assertFalse(prefix.exists())
         self.assertEqual(existing_config.read_text(encoding="utf-8"), "existing task configuration")
+
+    def test_update_rejects_unreachable_rtsp_before_building_or_touching_services(self):
+        import socket
+
+        module = self.base / "runtime"
+        commands = self.base / "commands"
+        state = self.base / "state"
+        for directory in ("scripts", "build", "models"):
+            (module / directory).mkdir(parents=True)
+        commands.mkdir()
+        (state / "tasks").mkdir(parents=True)
+        (state / "tasks.tsv").write_text("gate\t8201\n", encoding="utf-8")
+        existing_config = state / "tasks" / "gate.ini"
+        existing_config.write_text("existing task configuration", encoding="utf-8")
+        shutil.copy2(ROOT / "install_linux.sh", module / "install_linux.sh")
+        shutil.copy2(SCRIPT, module / "scripts" / SCRIPT.name)
+        shutil.copy2(ROOT / "scripts" / "rtsp_probe.py", module / "scripts" / "rtsp_probe.py")
+        shutil.copy2(self.base / "classes.names", module / "models" / "coco.names")
+
+        service_calls = self.base / "service-calls"
+        build_marker = self.base / "build-was-called"
+        for path, body in {
+            module / "scripts/rk3588_preflight.sh": "exit 0",
+            module / "scripts/ensure_rknn_sdk.sh": "exit 0",
+            module / "scripts/build_linux.sh": f'touch "{build_marker}"',
+            commands / "sudo": 'exec "$@"',
+            commands / "systemctl": f'printf "%s\\n" "$*" >> "{service_calls}"',
+        }.items():
+            path.write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
+            path.chmod(0o755)
+
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.bind(("127.0.0.1", 0))
+        closed_port = sock.getsockname()[1]
+        sock.close()
+
+        document = self.document()
+        document["tasks"][0]["rtsp_url"] = (
+            f"rtsp://admin:TopSecret123@127.0.0.1:{closed_port}/stream1"
+        )
+        manifest = self.base / "tasks.json"
+        manifest.write_text(json.dumps(document), encoding="utf-8")
+        prefix = self.base / "install"
+        env = dict(os.environ, PATH=f"{commands}{os.pathsep}{os.environ['PATH']}",
+                   EASYAIOT_RK3588_INSTALL_DIR=str(prefix),
+                   EASYAIOT_RK3588_STATE_DIR=str(state),
+                   EASYAIOT_RK3588_LOG_DIR=str(self.base / "logs"),
+                   EASYAIOT_RK3588_UNIT_FILE=str(self.base / "runtime@.service"),
+                   EASYAIOT_RK3588_SERVICE_NAME=f"rk3588-test-{self.base.name}",
+                   EASYAIOT_RK3588_INSTALL_BUILD_DEPS="0")
+        result = subprocess.run(
+            ["bash", str(module / "install_linux.sh"), "update", str(manifest)],
+            env=env, text=True, capture_output=True, timeout=10,
+        )
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, output)
+        self.assertIn("任务 gate 的 RTSP 视频流不可用", result.stderr)
+        self.assertIn("reason=tcp_failed", output)
+        self.assertIn("tasks 中 id=gate 的 rtsp_url", output)
+        self.assertIn(str(manifest), output)
+        self.assertIn("standalone.tasks.local-test.json", output)
+        self.assertIn("EASYAIOT_RK3588_SKIP_STREAM_CHECK=1", output)
+        self.assertIn(f"url=rtsp://***:***@127.0.0.1:{closed_port}/stream1", output)
+        self.assertNotIn("TopSecret123", output)
+        self.assertFalse(service_calls.exists())
+        self.assertFalse(build_marker.exists())
+        self.assertFalse(prefix.exists())
+        self.assertEqual(existing_config.read_text(encoding="utf-8"), "existing task configuration")
+
+    def test_start_probes_installed_stream_before_starting_services(self):
+        import socket
+
+        module = self.base / "runtime"
+        commands = self.base / "commands"
+        state = self.base / "state"
+        prefix = self.base / "install"
+        for directory in (module / "scripts", state / "tasks", prefix / "bin"):
+            directory.mkdir(parents=True)
+        commands.mkdir()
+        (state / "tasks.tsv").write_text("gate\t8201\n", encoding="utf-8")
+        shutil.copy2(ROOT / "install_linux.sh", module / "install_linux.sh")
+        shutil.copy2(ROOT / "scripts" / "rtsp_probe.py", module / "scripts" / "rtsp_probe.py")
+        (module / "scripts/rk3588_preflight.sh").write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
+        (module / "scripts/rk3588_preflight.sh").chmod(0o755)
+        runtime_bin = prefix / "bin/RUNTIME"
+        runtime_bin.write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
+        runtime_bin.chmod(0o755)
+
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.bind(("127.0.0.1", 0))
+        closed_port = sock.getsockname()[1]
+        sock.close()
+        (state / "tasks/gate.ini").write_text(
+            f"[video]\nrtsp_url=rtsp://admin:TopSecret123@127.0.0.1:{closed_port}/stream1\n",
+            encoding="utf-8",
+        )
+
+        service_calls = self.base / "service-calls"
+        for path, body in {
+            commands / "sudo": 'exec "$@"',
+            commands / "systemctl": f'printf "%s\\n" "$*" >> "{service_calls}"',
+        }.items():
+            path.write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
+            path.chmod(0o755)
+        env = dict(os.environ, PATH=f"{commands}{os.pathsep}{os.environ['PATH']}",
+                   EASYAIOT_RK3588_INSTALL_DIR=str(prefix),
+                   EASYAIOT_RK3588_STATE_DIR=str(state),
+                   EASYAIOT_RK3588_LOG_DIR=str(self.base / "logs"),
+                   EASYAIOT_RK3588_UNIT_FILE=str(self.base / "runtime@.service"),
+                   EASYAIOT_RK3588_SERVICE_NAME=f"rk3588-test-{self.base.name}")
+        result = subprocess.run(
+            ["bash", str(module / "install_linux.sh"), "start"],
+            env=env, text=True, capture_output=True, timeout=10,
+        )
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, output)
+        self.assertIn("任务 gate 的 RTSP 视频流不可用", result.stderr)
+        self.assertIn("tasks 中 id=gate 的 rtsp_url", output)
+        self.assertIn(str(state / "tasks.json"), output)
+        self.assertIn(f"url=rtsp://***:***@127.0.0.1:{closed_port}/stream1", output)
+        self.assertNotIn("TopSecret123", output)
+        self.assertFalse(service_calls.exists())
 
     def test_rejects_duplicate_control_ports(self):
         document = self.document()
@@ -165,6 +288,23 @@ class StandaloneManifestTest(unittest.TestCase):
         ], text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("2 路 RTSP、1 个 RKNN 模型", result.stdout)
+
+    def test_bundled_local_test_manifest_compiles(self):
+        output = self.base / "local-test-out"
+        result = subprocess.run([
+            "python3", str(SCRIPT), "compile",
+            "--manifest", str(ROOT / "config" / "standalone.tasks.local-test.json"),
+            "--output", str(output),
+            "--prefix", "/opt/easyaiot/RUNTIME-RK3588",
+            "--log-dir", "/var/log/easyaiot/runtime-rk3588",
+            "--default-classes", str(ROOT / "models" / "coco.names"),
+        ], text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("2 路 RTSP、1 个 RKNN 模型", result.stdout)
+        gate = (output / "tasks" / "north-gate.ini").read_text(encoding="utf-8")
+        self.assertIn("rtsp_url=rtsp://127.0.0.1:18554/smoke", gate)
+        warehouse = (output / "tasks" / "warehouse.ini").read_text(encoding="utf-8")
+        self.assertIn("rtsp_url=rtsp://127.0.0.1:18554/smoke2", warehouse)
 
     def test_tasks_raise_no_alarm_by_default(self):
         result, output = self.run_compile(self.document())

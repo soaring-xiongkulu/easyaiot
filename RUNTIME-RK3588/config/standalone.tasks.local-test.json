@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "runtime": {
+    "npu_workers": 3,
+    "task_queue_depth": 2,
+    "frame_pool_size": 6,
+    "mpp_buffer_count": 8,
+    "frame_skip": 1,
+    "use_sram": true,
+    "enable_perf_query": false
+  },
+  "control_plane": {
+    "enabled": false
+  },
+  "remote_access": {
+    "enabled": false
+  },
+  "models": {
+    "person_vehicle": {
+      "path": "builtin:yolov8n-rk3588-int8.rknn",
+      "classes": "builtin:coco.names",
+      "sha256": "249f097a108901fa9acbd74ac037f88a0a3d7e3be9ede7ddc07b824dcade3f1a"
+    }
+  },
+  "tasks": [
+    {
+      "id": "north-gate",
+      "device_id": "camera-north-gate-local",
+      "device_name": "本机测试流-北门",
+      "rtsp_url": "rtsp://127.0.0.1:18554/smoke",
+      "models": ["person_vehicle"],
+      "control_port": 8201
+    },
+    {
+      "id": "warehouse",
+      "device_id": "camera-warehouse-local",
+      "device_name": "本机测试流-仓库",
+      "rtsp_url": "rtsp://127.0.0.1:18554/smoke2",
+      "models": ["person_vehicle"],
+      "control_port": 8202
+    }
+  ]
+}

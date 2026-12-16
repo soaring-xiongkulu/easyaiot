@@ -34,6 +34,11 @@ validate_target_task() {{ :; }}
 fallback_running() {{ return 1; }}
 selected_task_rows() {{ printf '{task}\t8201\n'; }}
 systemd_running() {{ {systemd_running}; }}
+stream_probe_enabled() {{ return 1; }}
+probe_stream_url() {{ return 0; }}
+ini_value() {{ :; }}
+STREAM_PROBE_DONE=0
+MANIFEST_FILE="$WORK/state/tasks.json"
 
 PREFIX="$WORK/install"
 STATE_DIR="$WORK/state"

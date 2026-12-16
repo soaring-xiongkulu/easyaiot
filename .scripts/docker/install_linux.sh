@@ -2318,11 +2318,13 @@ show_help() {
     echo "  默认端口: http://localhost:8090"
     echo ""
     echo "RK3588 子命令（./install_linux.sh rk3588 <子命令>）:"
-    echo "  install <清单> | update [清单] | config-check <清单> | list"
+    echo "  install <清单> | update [清单] | config-check <清单> | probe <清单|任务ID> | list"
     echo "  start | stop | restart | status | logs | verify（这些命令可再跟任务ID）"
+    echo "  test-feed <install|start|stop|status|uninstall>（本机 GStreamer RTSP 测试流）"
     echo "  preflight | deps | build | uninstall"
     echo "  只部署 RUNTIME-RK3588；不启动 WEB / AI / VIDEO / MQTT / Docker 等其他模块"
     echo "  清单约定: 多路 RTSP + 模型库；每路任务可绑定一个或多个 RKNN 模型"
+    echo "  部署/启动前自动探测 RTSP 连通性与视频编码，失败会给出修改位置与修复命令"
     echo ""
     echo "BM1688 子命令（./install_linux.sh bm1688 <子命令>）:"
     echo "  preflight | build | install <配置.ini> [任务名] | add <任务名> <配置.ini>"
@@ -2364,6 +2366,7 @@ show_help() {
     echo "  MQTT_BROKER_URLS             - 云边一体：中心消息总线地址"
     echo "  EASYAIOT_RUNTIME_INSTALL_DIR - 云边一体：边缘算力安装目录（默认 /opt/easyaiot/RUNTIME）"
     echo "  EASYAIOT_RK3588_MANIFEST     - RK3588 独立部署：多流多模型任务清单路径"
+    echo "  EASYAIOT_RK3588_SKIP_STREAM_CHECK=1 - RK3588 暂时跳过 RTSP 预检（仅建议摄像头离线时安装用）"
     echo "  EASYAIOT_RK3588_RTSP_URL / MODEL_PATH / MODEL_URL - 旧版单任务参数（仅兼容）"
     echo "  EASYAIOT_VERIFY_ALERT_ON_VERIFY=0 - verify 时跳过告警 MQTT/共享盘验收"
     echo "  EASYAIOT_VERIFY_ALERT_STRICT=1    - verify-alert 前置缺失时按失败退出"
@@ -2415,11 +2418,11 @@ run_rk3588_module() {
     fi
 
     case "$rk_cmd" in
-        install|update|config-check|check-config|validate-config|list|preflight|deps|build|start|stop|restart|status|logs|verify|uninstall|help|-h|--help)
+        install|update|config-check|check-config|validate-config|probe|probe-streams|test-feed|list|preflight|deps|build|start|stop|restart|status|logs|verify|uninstall|help|-h|--help)
             print_section "RUNTIME-RK3588 盒子独立部署（${rk_cmd}）"
             print_info "仅处理 RK3588 硬件运行时，不启动其他 EasyAIoT 模块"
             case "$rk_cmd" in
-                install|update|config-check|check-config|validate-config|preflight|build)
+                install|update|config-check|check-config|validate-config|probe|probe-streams|preflight|build)
                     (
                         set -o pipefail
                         cd "$PROJECT_ROOT" && bash "$rk_script" "$rk_cmd" "$@" 2>&1 | tee -a "$LOG_FILE"
@@ -2432,7 +2435,7 @@ run_rk3588_module() {
             ;;
         *)
             print_error "未知 RK3588 子命令: ${rk_cmd}"
-            echo "可用: install | update | config-check | list | preflight | build | start | stop | restart | status | logs | verify | uninstall"
+            echo "可用: install | update | config-check | probe | test-feed | list | preflight | build | start | stop | restart | status | logs | verify | uninstall"
             return 1
             ;;
     esac

@@ -131,13 +131,16 @@ JSON
 
 模型只登记一次。要加第二路视频，复制一个 `tasks` 元素、换成新的 `id` 和 `rtsp_url` 即可；同一路要同时跑多个模型时，在 `models` 里再加一个键，并把键名放进该任务的 `models` 数组。`control_port` 是该路 `/health` 的端口，示例固定为 8201；不写时默认从 8200 开始按任务顺序分配。
 
+清单里的 `rtsp://user:password@192.168.1.101/stream1` 是示例占位地址。安装/启动前脚本会自动探测每路 RTSP：先检查 TCP 端口（含 DNS/路由错误分类），再用 `ffprobe` 确认能取到 MPP 支持的视频编码（H.264/H.265/VP8/VP9/AV1/MJPEG）。地址不可达、仍含占位凭据或编码不支持时，脚本会打印探测原因、出错任务、要修改的清单路径和重跑命令，并中止在编译或改动服务之前。
+
 ### 4. 先校验，不改系统
 
 ```bash
 bash RUNTIME-RK3588/install_linux.sh config-check ./rk3588.tasks.json
+bash RUNTIME-RK3588/install_linux.sh probe ./rk3588.tasks.json
 ```
 
-看到 `任务清单校验通过` 就说明路径、模型引用、任务 ID 和控制端口都有效。硬件预检和模型加载在安装阶段执行。
+`config-check` 只做静态校验，不联网；看到 `任务清单校验通过` 说明路径、模型引用、任务 ID 和控制端口有效。`probe` 会实际探测清单中每一路 RTSP（也可 `probe north-gate` 检查已安装的单个任务），硬件预检和模型加载仍在安装阶段执行。
 
 ### 5. 安装并启动
 
@@ -145,7 +148,21 @@ bash RUNTIME-RK3588/install_linux.sh config-check ./rk3588.tasks.json
 sudo bash RUNTIME-RK3588/install_linux.sh install ./rk3588.tasks.json
 ```
 
-安装器先做硬件预检和本机编译，再用板端 RKNN 运行库试加载任务引用的模型。模型自检通过后，才会替换本机服务和逐路配置，并逐路等待 `/health` 通过。没有 systemd 时改用逐任务 PID 与日志；不会启动 Docker、WEB、AI、VIDEO 或 MQTT Agent（除非清单显式启用 `control_plane`）。统一入口 `bash .scripts/docker/install_linux.sh rk3588 <子命令>` 只是转交给同一个模块脚本，两种写法等价。
+安装器先静态校验清单并探测 RTSP 视频流，再做硬件预检和本机编译，然后用板端 RKNN 运行库试加载任务引用的模型。模型自检通过后，才会替换本机服务和逐路配置，并逐路等待 `/health` 通过。没有 systemd 时改用逐任务 PID 与日志；不会启动 Docker、WEB、AI、VIDEO 或 MQTT Agent（除非清单显式启用 `control_plane`）。统一入口 `bash .scripts/docker/install_linux.sh rk3588 <子命令>` 只是转交给同一个模块脚本，两种写法等价。
+
+摄像头暂时离线、只想先把程序装好时，可用 `EASYAIOT_RK3588_SKIP_STREAM_CHECK=1` 跳过探测；摄像头恢复后再执行 `probe` 或 `start`。仍建议先修好地址，避免启动后反复重连。
+
+### 没有摄像头时：新盒子本机验收
+
+`RUNTIME-RK3588` 自带本机 GStreamer RTSP 测试流（`rtsp://127.0.0.1:18554/smoke` 与 `/smoke2`，640×360@15 H.264）和对应清单：
+
+```bash
+sudo bash RUNTIME-RK3588/install_linux.sh test-feed install
+bash RUNTIME-RK3588/install_linux.sh probe RUNTIME-RK3588/config/standalone.tasks.local-test.json
+sudo bash RUNTIME-RK3588/install_linux.sh install RUNTIME-RK3588/config/standalone.tasks.local-test.json
+```
+
+`test-feed install` 会安装并启动 systemd 测试流服务，自动尝试补齐 `python3-gi`、`gir1.2-gst-rtsp-server-1.0`；GStreamer 缺少 `openh264enc`/`rtph264pay` 时会明确提示要装的插件包。验收完成后改回现场清单 `update` 即可；测试流可用 `test-feed stop|status|uninstall` 管理。
 
 ### 6. 验收与日常运维
 
@@ -170,6 +187,8 @@ curl -s http://127.0.0.1:8201/health
 | 现象 | 检查 |
 | --- | --- |
 | `未找到 RKNPU 设备节点` | 看 `/sys/class/drm/renderD*/device/driver` 是否指向 RKNPU，结合 `uname -r` 和 `sudo dmesg \| grep -i rknpu` 检查内核驱动。 |
+| `RTSP 视频流不可用` / 日志 `No route to host` | 清单仍用示例地址，或盒子到摄像头网络不通。按 `[RK3588 修复指引]` 修改对应 `tasks[].rtsp_url`，用 `probe <清单>` 或 `ffprobe` 验证；无摄像头时按上一节用 `test-feed install` 和 `standalone.tasks.local-test.json` 验收。 |
+| `视频编码 ... 不受 RK3588 MPP 支持` | 摄像头输出编码不在 MPP 支持列表（如 MPEG-4）。在摄像头或推流端改为 H.264 或 H.265，再用 `probe` 复测。 |
 | 安装前模型自检失败 | 记录 `RKNN_CHECK` 打印的运行库路径和返回码。核对 RKNN 运行库与模型转换版本，驱动版本可从 `/sys/kernel/debug/rknpu/version` 读取。 |
 | `/health` 已响应，帧数或推理数持续为零 | 查看该任务日志。MPP 解码帧不增长时检查 RTSP 和 MPP，解码增长而成功推理不增长时检查 RGA 和 RKNN。 |
 

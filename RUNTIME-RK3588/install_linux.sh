@@ -25,10 +25,17 @@ BENCH="${PREFIX}/bin/RUNTIME-RK3588-BENCH"
 RUN_DIR="${PREFIX}/run"
 LOG_DIR="${EASYAIOT_RK3588_LOG_DIR:-/var/log/easyaiot/runtime-rk3588}"
 MANIFEST_TOOL="${ROOT}/scripts/standalone_manifest.py"
+PROBE_TOOL="${ROOT}/scripts/rtsp_probe.py"
+TEST_FEED_SCRIPT="${PREFIX}/scripts/rtsp_test_feed.py"
+TEST_FEED_SERVICE_BASENAME="${EASYAIOT_RK3588_TEST_FEED_SERVICE_NAME:-easyaiot-rk3588-test-feed}"
+TEST_FEED_UNIT="${EASYAIOT_RK3588_TEST_FEED_UNIT_FILE:-/etc/systemd/system/${TEST_FEED_SERVICE_BASENAME}.service}"
+TEST_FEED_URL="rtsp://127.0.0.1:18554/smoke"
+TEST_FEED_URL_2="rtsp://127.0.0.1:18554/smoke2"
 MANIFEST_SOURCE=""
 PLAN_DIR=""
 TMP_DIR=""
 DOWNLOADED_MODEL=""
+STREAM_PROBE_DONE=0
 
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -164,14 +171,93 @@ create_legacy_manifest() {
   warn "已兼容旧版单 RTSP/单模型参数；后续建议直接维护 $MANIFEST_FILE"
 }
 
-legacy_ini_value() {
-  local section="$1" key="$2"
+ini_value() {
+  local file="$1" section="$2" key="$3"
   awk -F= -v wanted_section="$section" -v wanted_key="$key" '
     /^\[/ { current=$0; gsub(/^\[|\]$/, "", current); next }
     current == wanted_section && $1 == wanted_key {
       sub(/^[^=]*=/, ""); print; exit
     }
-  ' "$LEGACY_CONFIG_FILE"
+  ' "$file"
+}
+
+legacy_ini_value() {
+  ini_value "$LEGACY_CONFIG_FILE" "$1" "$2"
+}
+
+stream_probe_enabled() {
+  [[ "${EASYAIOT_RK3588_SKIP_STREAM_CHECK:-0}" != "1" ]]
+}
+
+probe_stream_url() {
+  local task_id="$1" url="$2" manifest_hint="$3"
+  [[ -n "$url" ]] || fail "任务 $task_id 缺少 rtsp_url（请检查 $manifest_hint）"
+  [[ -f "$PROBE_TOOL" ]] || fail "缺少 RTSP 探测脚本: $PROBE_TOOL"
+  local timeout="${EASYAIOT_RK3588_STREAM_CHECK_TIMEOUT:-5}"
+  local output="" status=0
+  output="$(python3 "$PROBE_TOOL" --timeout "$timeout" "$url" 2>&1)" || status=$?
+  if [[ "$status" -eq 0 ]]; then
+    info "任务 $task_id RTSP 探测通过: $output"
+    return 0
+  fi
+  {
+    echo -e "${RED}[RK3588 失败]${NC} 任务 $task_id 的 RTSP 视频流不可用，已中止部署/启动（未改动服务）"
+    echo "  探测结果: $output"
+    echo -e "${YELLOW}[RK3588 修复指引]${NC}"
+    echo "  1) 修改任务清单里的 RTSP 地址：$manifest_hint"
+    echo "     找到 tasks 中 id=$task_id 的 rtsp_url，替换为真机可达的摄像头地址"
+    echo "     格式：rtsp://用户名:密码@摄像头IP:554/路径"
+    echo "  2) 在 RK3588 本机验证地址（应输出 h264 或 hevc）："
+    echo "     ffprobe -v error -rtsp_transport tcp -timeout 5000000 '<新地址>'"
+    echo "  3) 重新执行部署："
+    echo "     sudo bash $ROOT/install_linux.sh update $manifest_hint"
+    echo "     只检查清单中全部视频流："
+    echo "     sudo bash $ROOT/install_linux.sh probe $manifest_hint"
+    echo "  4) 暂时没有摄像头时，用本机测试流完成硬件验收："
+    echo "     sudo bash $ROOT/install_linux.sh test-feed install"
+    echo "     sudo bash $ROOT/install_linux.sh install $ROOT/config/standalone.tasks.local-test.json"
+    echo "  5) 摄像头暂时离线、只想先完成安装："
+    echo "     EASYAIOT_RK3588_SKIP_STREAM_CHECK=1 重试原命令"
+    if [[ "$output" == *"示例占位凭据"* || "$output" == *"user:password"* ]]; then
+      echo "  说明：当前地址仍包含示例占位凭据 user:password，请先替换为真实摄像头地址"
+    fi
+  } >&2
+  exit 1
+}
+
+probe_plan_streams() {
+  if ! stream_probe_enabled; then
+    warn "已跳过 RTSP 视频流探测（EASYAIOT_RK3588_SKIP_STREAM_CHECK=1）"
+    STREAM_PROBE_DONE=1
+    return 0
+  fi
+  local task_id control_port config
+  while IFS=$'\t' read -r task_id control_port; do
+    [[ -n "$task_id" ]] || continue
+    config="${PLAN_DIR}/tasks/${task_id}.ini"
+    [[ -s "$config" ]] || fail "任务计划缺少配置: $config"
+    probe_stream_url "$task_id" "$(ini_value "$config" video rtsp_url)" "$MANIFEST_SOURCE"
+  done <"${PLAN_DIR}/tasks.tsv"
+  STREAM_PROBE_DONE=1
+}
+
+probe_installed_streams() {
+  local target="${1:-}"
+  if ! stream_probe_enabled; then
+    warn "已跳过 RTSP 视频流探测（EASYAIOT_RK3588_SKIP_STREAM_CHECK=1）"
+    STREAM_PROBE_DONE=1
+    return 0
+  fi
+  require_task_state
+  validate_target_task "$target"
+  local task_id control_port config
+  while IFS=$'\t' read -r task_id control_port; do
+    [[ -n "$task_id" ]] || continue
+    config="$TASK_CONFIG_DIR/${task_id}.ini"
+    [[ -s "$config" ]] || fail "任务配置不存在: $config"
+    probe_stream_url "$task_id" "$(ini_value "$config" video rtsp_url)" "$MANIFEST_FILE"
+  done < <(selected_task_rows "$target")
+  STREAM_PROBE_DONE=1
 }
 
 resolve_manifest_source() {
@@ -260,6 +346,7 @@ install_runtime_files() {
   if [[ ! "$ROOT" -ef "$PREFIX" ]]; then
     as_root install -m 0644 "$ROOT/config/config.example.ini" "$PREFIX/config/config.example.ini"
     as_root install -m 0644 "$ROOT/config/standalone.tasks.example.json" "$PREFIX/config/standalone.tasks.example.json"
+    as_root install -m 0644 "$ROOT/config/standalone.tasks.local-test.json" "$PREFIX/config/standalone.tasks.local-test.json"
     as_root install -m 0644 "$ROOT/README.md" "$PREFIX/README.md"
     as_root install -m 0755 "$ROOT/scripts/rk3588_preflight.sh" "$PREFIX/scripts/rk3588_preflight.sh"
     as_root install -m 0755 "$ROOT/scripts/smoke_runtime.sh" "$PREFIX/scripts/smoke_runtime.sh"
@@ -267,6 +354,8 @@ install_runtime_files() {
     as_root install -m 0755 "$ROOT/scripts/prepare_yolov8n_rk3588.sh" "$PREFIX/scripts/prepare_yolov8n_rk3588.sh"
     as_root install -m 0755 "$ROOT/scripts/optimize_yolo_onnx.py" "$PREFIX/scripts/optimize_yolo_onnx.py"
     as_root install -m 0755 "$MANIFEST_TOOL" "$PREFIX/scripts/standalone_manifest.py"
+    as_root install -m 0755 "$ROOT/scripts/rtsp_probe.py" "$PREFIX/scripts/rtsp_probe.py"
+    as_root install -m 0755 "$ROOT/scripts/rtsp_test_feed.py" "$PREFIX/scripts/rtsp_test_feed.py"
     as_root install -m 0755 "$ROOT/scripts/edge_agent.py" "$PREFIX/scripts/edge_agent.py"
   fi
 
@@ -601,6 +690,25 @@ service_start() {
   require_task_state
   validate_target_task "$target"
   preflight_runtime
+  if [[ "$STREAM_PROBE_DONE" -eq 0 ]]; then
+    if stream_probe_enabled; then
+      local probe_task_id probe_control_port probe_file
+      while IFS=$'\t' read -r probe_task_id probe_control_port; do
+        [[ -n "$probe_task_id" ]] || continue
+        if systemd_running && [[ -f "$UNIT_FILE" ]] &&
+           systemctl is-active --quiet "$(instance_name "$probe_task_id")"; then
+          continue
+        fi
+        fallback_running "$probe_task_id" && continue
+        probe_file="$TASK_CONFIG_DIR/${probe_task_id}.ini"
+        [[ -s "$probe_file" ]] || fail "任务配置不存在: $probe_file"
+        probe_stream_url "$probe_task_id" "$(ini_value "$probe_file" video rtsp_url)" "$MANIFEST_FILE"
+      done < <(selected_task_rows "$target")
+    else
+      warn "已跳过 RTSP 视频流探测（EASYAIOT_RK3588_SKIP_STREAM_CHECK=1）"
+    fi
+    STREAM_PROBE_DONE=1
+  fi
   as_root install -d "$RUN_DIR" "$LOG_DIR"
 
   local task_id control_port file log_file
@@ -726,12 +834,120 @@ list_tasks() {
   done <"$TASK_STATE_FILE"
 }
 
+test_feed_deps_ok() {
+  python3 -c 'import gi; gi.require_version("Gst", "1.0"); gi.require_version("GstRtspServer", "1.0"); from gi.repository import Gst, GstRtspServer; Gst.init(None)' >/dev/null 2>&1 || return 1
+  command -v gst-inspect-1.0 >/dev/null 2>&1 || return 1
+  gst-inspect-1.0 openh264enc >/dev/null 2>&1 || return 1
+  gst-inspect-1.0 rtph264pay >/dev/null 2>&1 || return 1
+}
+
+ensure_test_feed_dependency() {
+  test_feed_deps_ok && return 0
+  if [[ "${EASYAIOT_RK3588_TEST_FEED_INSTALL_DEPS:-1}" = "1" ]] &&
+     command -v apt-get >/dev/null 2>&1; then
+    info "安装本机 RTSP 测试流依赖（python3-gi / GStreamer RTSP Server）"
+    as_root env DEBIAN_FRONTEND=noninteractive apt-get update >/dev/null || true
+    as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      python3-gi gir1.2-gst-rtsp-server-1.0 || true
+  fi
+  test_feed_deps_ok && return 0
+  if ! python3 -c 'import gi; gi.require_version("Gst", "1.0"); gi.require_version("GstRtspServer", "1.0"); from gi.repository import Gst, GstRtspServer' >/dev/null 2>&1; then
+    fail "缺少 Python GStreamer RTSP 依赖；请安装: apt-get install -y python3-gi gir1.2-gst-rtsp-server-1.0"
+  fi
+  fail "缺少 GStreamer H.264 插件 openh264enc/rtph264pay；请安装: apt-get install -y gstreamer1.0-plugins-bad gstreamer1.0-plugins-good"
+}
+
+install_test_feed() {
+  validate_paths
+  [[ -f "$ROOT/scripts/rtsp_test_feed.py" ]] || fail "缺少本机测试流脚本: $ROOT/scripts/rtsp_test_feed.py"
+  ensure_test_feed_dependency
+  systemd_running || fail "当前系统没有 systemd；可手动运行: /usr/bin/python3 $ROOT/scripts/rtsp_test_feed.py"
+  as_root install -d "$(dirname "$TEST_FEED_SCRIPT")"
+  as_root install -m 0755 "$ROOT/scripts/rtsp_test_feed.py" "$TEST_FEED_SCRIPT"
+  local generated
+  generated="$(mktemp)"
+  cat >"$generated" <<EOF
+[Unit]
+Description=EasyAIoT RK3588 local RTSP test feed
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 ${TEST_FEED_SCRIPT}
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  as_root install -m 0644 "$generated" "$TEST_FEED_UNIT"
+  rm -f -- "$generated"
+  as_root systemctl daemon-reload
+  as_root systemctl enable "${TEST_FEED_SERVICE_BASENAME}.service" >/dev/null
+  as_root systemctl restart "${TEST_FEED_SERVICE_BASENAME}.service" >/dev/null
+  local attempt
+  for attempt in $(seq 1 10); do
+    if python3 "$PROBE_TOOL" --timeout 2 "$TEST_FEED_URL" >/dev/null 2>&1 &&
+       python3 "$PROBE_TOOL" --timeout 2 "$TEST_FEED_URL_2" >/dev/null 2>&1; then
+      ok "本机测试流已启动: $TEST_FEED_URL 与 $TEST_FEED_URL_2"
+      return 0
+    fi
+    sleep 1
+  done
+  warn "本机测试流服务已启动但探测未通过，最近日志如下"
+  as_root journalctl -u "${TEST_FEED_SERVICE_BASENAME}.service" --no-pager -n 20 -o cat || true
+  fail "本机测试流未就绪: $TEST_FEED_URL"
+}
+
+test_feed_action() {
+  local sub="${1:-status}"
+  case "$sub" in
+    install)
+      install_test_feed
+      ;;
+    start)
+      systemd_running || fail "当前系统没有 systemd"
+      [[ -f "$TEST_FEED_UNIT" ]] || fail "尚未安装本机测试流；请先执行 bash $ROOT/install_linux.sh test-feed install"
+      as_root systemctl enable --now "${TEST_FEED_SERVICE_BASENAME}.service" >/dev/null
+      ok "本机测试流已启动: $TEST_FEED_URL 与 $TEST_FEED_URL_2"
+      ;;
+    stop)
+      if systemd_running; then
+        as_root systemctl stop "${TEST_FEED_SERVICE_BASENAME}.service" >/dev/null 2>&1 || true
+      fi
+      ok "本机测试流已停止"
+      ;;
+    status)
+      if systemd_running && systemctl is-active --quiet "${TEST_FEED_SERVICE_BASENAME}.service"; then
+        ok "本机测试流运行中: $TEST_FEED_URL 与 $TEST_FEED_URL_2"
+      else
+        warn "本机测试流未运行: $TEST_FEED_URL"
+        return 1
+      fi
+      ;;
+    uninstall)
+      if systemd_running; then
+        as_root systemctl disable --now "${TEST_FEED_SERVICE_BASENAME}.service" >/dev/null 2>&1 || true
+      fi
+      as_root rm -f -- "$TEST_FEED_UNIT" "$TEST_FEED_SCRIPT"
+      if systemd_running; then
+        as_root systemctl daemon-reload
+      fi
+      ok "本机测试流已卸载"
+      ;;
+    *)
+      fail "未知 test-feed 子命令: $sub（可用 install|start|stop|status|uninstall）"
+      ;;
+  esac
+}
+
 install_all() {
   validate_paths
   TMP_DIR="$(mktemp -d)"
   command -v python3 >/dev/null 2>&1 || ensure_build_toolchain
   resolve_manifest_source
   compile_task_plan
+  probe_plan_streams
   prepare_build_dependencies
   build_runtime
   check_planned_models
@@ -765,6 +981,7 @@ check_manifest() {
   resolve_manifest_source
   compile_task_plan
   ok "任务清单校验通过。硬件和模型加载将在安装时检查"
+  info "可在部署前单独探测视频流：bash $ROOT/install_linux.sh probe <任务清单.json>"
 }
 
 uninstall_runtime() {
@@ -798,8 +1015,20 @@ RUNTIME-RK3588 多路独立部署
   $0 install <任务清单.json>
   $0 update [任务清单.json]
   $0 config-check <任务清单.json>
+  $0 probe <任务清单.json|任务ID>
   $0 {start|stop|restart|status|logs|verify} [任务ID]
+  $0 test-feed {install|start|stop|status|uninstall}
   $0 {list|preflight|deps|build|uninstall|help}
+
+RTSP 预检：
+  install/update/start/restart 前会检查每路 RTSP 的 TCP 连通性与视频编码
+  （需 H.264/H.265/VP8/VP9/AV1/MJPEG）。失败会打印原因与修改指引并中止，
+  不会改坏已运行的服务。确认摄像头暂时离线时可加：
+  EASYAIOT_RK3588_SKIP_STREAM_CHECK=1
+
+无摄像头验收：
+  $0 test-feed install
+  $0 install $ROOT/config/standalone.tasks.local-test.json
 
 推荐流程：
   cp RUNTIME-RK3588/config/standalone.tasks.example.json ./rk3588.tasks.json
@@ -827,6 +1056,27 @@ case "$ACTION" in
     ;;
   config-check|check-config|validate-config)
     check_manifest
+    ;;
+  probe|probe-streams)
+    validate_paths
+    TMP_DIR="$(mktemp -d)"
+    if [[ -n "$ACTION_ARG" && "$ACTION_ARG" != *.json && ! -f "$ACTION_ARG" ]]; then
+      probe_installed_streams "$ACTION_ARG"
+      ok "任务 $ACTION_ARG 的 RTSP 视频流探测通过"
+    elif [[ -n "$ACTION_ARG" || -n "${EASYAIOT_RK3588_MANIFEST:-}" ]]; then
+      resolve_manifest_source
+      compile_task_plan
+      probe_plan_streams
+      ok "清单中的 RTSP 视频流探测通过"
+    elif [[ -s "$TASK_STATE_FILE" ]]; then
+      probe_installed_streams ""
+      ok "已安装任务的 RTSP 视频流探测通过"
+    else
+      fail "用法: bash $0 probe <任务清单.json> 或 probe [任务ID]"
+    fi
+    ;;
+  test-feed)
+    test_feed_action "$ACTION_ARG"
     ;;
   preflight)
     validate_paths
@@ -856,6 +1106,7 @@ case "$ACTION" in
     ;;
   restart)
     validate_paths
+    probe_installed_streams "$ACTION_ARG"
     [[ -z "$ACTION_ARG" ]] && stop_edge_services
     service_stop "$ACTION_ARG"
     service_start "$ACTION_ARG"
