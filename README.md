@@ -24,11 +24,9 @@ My vision is for this system to be accessible worldwide, achieving truly zero ba
   <a href="./README_ko.md">한국어</a>
 </h4>
 
-<div align="center">
-    <a href="https://atomgit.com/volara/easyaiot">
-        <img src="https://atomgit.com/volara/easyaiot/star/new_badge.svg" alt="AtomGit">
-    </a>
-</div>
+<p align="center" style="text-align: center; margin: 16px 0;">
+    <a href="https://atomgit.com/volara/easyaiot"><img src="https://atomgit.com/volara/easyaiot/star/new_badge.svg" alt="AtomGit"></a>
+</p>
 
 ## 🌐 Official Website
 
