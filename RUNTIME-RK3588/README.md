@@ -68,11 +68,24 @@ MPP 硬解 ──► 固定数量 NV12 DMA-BUF ───────────
 ### 1. 确认盒子可用
 
 ```bash
-# 只读检查：aarch64/RK3588 设备树、NPU/RGA/MPP/DRM 节点与 RKNN/RGA/MPP 库
-bash RUNTIME-RK3588/install_linux.sh preflight
+# 新盒子先确认设备节点，再补齐构建依赖和板端 RKNN SDK
+bash RUNTIME-RK3588/scripts/rk3588_preflight.sh --devices
+sudo bash .scripts/docker/install_linux.sh rk3588 deps
+bash .scripts/docker/install_linux.sh rk3588 preflight
 ```
 
-输出 `RK3588_PREFLIGHT_OK` 时会列出识别到的 NPU 节点。缺少 NPU 节点时，先检查当前系统内核是否加载并绑定了 Rockchip RKNPU 驱动。
+输出 `RK3588_PREFLIGHT_OK` 时会列出实际 NPU 节点。缺少 NPU 节点时，先检查当前系统内核是否加载并绑定了 Rockchip RKNPU 驱动。
+
+`install` 和 `build` 也会补齐依赖。板上已有成套的 RKNN 运行库和头文件时，安装器直接使用它们。缺少 SDK 时，安装器会从官方 Toolkit2 v2.3.2 获取并校验 Linux aarch64 的 `librknnrt.so` 和 `rknn_api.h`，按需装到 `/usr/local/lib` 和 `/usr/local/include`。厂商 SDK 缺少配套文件时，安装器会提示补齐对应版本。
+
+盒子访问不到 GitHub 时，把官方 SDK 中 `rknpu2/runtime/Linux/librknn_api/aarch64/librknnrt.so` 和 `include/rknn_api.h` 放到同一个目录，文件名保持原样。[Rockchip Toolkit2 v2.3.2 SDK](https://github.com/airockchip/rknn-toolkit2/tree/v2.3.2/rknpu2/runtime/Linux/librknn_api)
+
+```bash
+sudo env EASYAIOT_RK3588_RKNN_BUNDLE_DIR=/path/to/rknn-sdk-2.3.2 \
+  bash .scripts/docker/install_linux.sh rk3588 deps
+```
+
+安装器会使用板端已经通过 `pkg-config` 提供的 FFmpeg 开发库，仅安装 OpenCV 的 `core`、`imgproc`、`imgcodecs` 开发包。这样可以保留厂商 FFmpeg 的 `h264_rkmpp` 支持，并避免 Ubuntu 通用开发包的版本冲突。
 
 ### 2. 确认内置模型和类别文件
 
@@ -150,7 +163,17 @@ bash RUNTIME-RK3588/install_linux.sh restart north-gate
 curl -s http://127.0.0.1:8201/health
 ```
 
-`verify` 通过表示 MPP 硬解、RGA 和 RKNN 三核流水线在线；`/health` 中应出现 `infer_ep=rknn-rk3588-3core-ring`、`decode_ep=mpp-rk3588`、`encode_ep=h264_rkmpp`。不写任务 ID 时 `status`、`logs`、`verify`、`restart` 作用于全部视频流。`logs` 默认实时跟随，按 `Ctrl+C` 退出；只看最近 200 行可执行 `EASYAIOT_RK3588_LOG_FOLLOW=0 bash RUNTIME-RK3588/install_linux.sh logs north-gate`。
+`verify` 通过表示该任务已有 MPP 硬解帧和成功的 RKNN 推理。接入实际摄像头后，间隔几秒查看两次 `/health`，确认 `metrics.mpp_frames` 和 `npu_completed` 都在增长。启用 RTMP 时还可检查 `encode_ep=h264_rkmpp`。不写任务 ID 时 `status`、`logs`、`verify`、`restart` 作用于全部视频流。`logs` 默认实时跟随，按 `Ctrl+C` 退出；只看最近 200 行可执行 `EASYAIOT_RK3588_LOG_FOLLOW=0 bash RUNTIME-RK3588/install_linux.sh logs north-gate`。
+
+新盒子遇到启动问题时，按出错阶段排查：
+
+| 现象 | 检查 |
+| --- | --- |
+| `未找到 RKNPU 设备节点` | 看 `/sys/class/drm/renderD*/device/driver` 是否指向 RKNPU，结合 `uname -r` 和 `sudo dmesg \| grep -i rknpu` 检查内核驱动。 |
+| 安装前模型自检失败 | 记录 `RKNN_CHECK` 打印的运行库路径和返回码。核对 RKNN 运行库与模型转换版本，驱动版本可从 `/sys/kernel/debug/rknpu/version` 读取。 |
+| `/health` 已响应，帧数或推理数持续为零 | 查看该任务日志。MPP 解码帧不增长时检查 RTSP 和 MPP，解码增长而成功推理不增长时检查 RGA 和 RKNN。 |
+
+LubanCat 5 V2 的实测环境为 Ubuntu 22.04、内核 6.1.84、RKNPU 0.9.8、RKNN Runtime 2.3.2 和板载 Rockchip FFmpeg 6.1。两路 640×360 H.264 测试流重启后持续以每路 15 FPS 解码与推理，抽样期间 NPU 队列丢帧为 0。项目中的 RTSP 地址是示例，接入正式摄像头时请换成现场地址。
 
 修改清单（例如加一路视频）后重新编排：
 
@@ -286,7 +309,7 @@ enable_perf_query=false
 
 ## 150 FPS 真机基准
 
-构建会同时生成 `RUNTIME-RK3588-BENCH`。它用同一套 RGA 预处理、三核线程池、原生 INT8 后处理和多环队列持续压测，默认门槛是 150 FPS：
+构建会同时生成 `RUNTIME-RK3588-BENCH`。工具在计时前把测试图片转成 NV12 DMA-BUF，随后压测正式任务所用的 RGA 预处理、三核 RKNN 和 INT8 后处理。运行前请停止同板上的推理任务，默认门槛是三核合计 150 FPS。
 
 ```bash
 /opt/easyaiot/RUNTIME-RK3588/bin/RUNTIME-RK3588-BENCH \
@@ -295,7 +318,9 @@ enable_perf_query=false
   /opt/easyaiot/RUNTIME-RK3588/models/coco.names
 ```
 
-只有输出 `BENCH_PASS` 且 `dropped=0` 才通过。这里的 150 FPS 是三核 NPU 的**聚合推理吞吐验收目标**，不是把 25 FPS 摄像头虚构成 150 FPS，也不是对任意模型、频率、温度和系统镜像的无条件承诺。真机结果低于目标时应先检查 NPU/DDR 频率策略、RKNN 驱动与 Toolkit2 版本配套、散热降频和后台负载。
+验收条件为 `BENCH_PASS`、`dropped=0` 和 `failed=0`。硬件预热或推理失败时会提前退出。150 FPS 衡量固定模型在三核上的合计推理吞吐。真实摄像头的吞吐和掉帧以现场 RTSP 长时间运行的数据为准。
+
+上述 LubanCat 5 V2 使用内置 YOLOv8n INT8、640×360 测试图片和默认三核配置，30 秒完成 5,378 次推理，实测 **179.267 FPS**，丢帧和失败均为 0。
 
 ## 真机验收
 

@@ -45,11 +45,17 @@ The runtime does not depend on WEB, AI, VIDEO, MQTT, Docker, or any other platfo
 ### 1. Verify the box
 
 ```bash
-# Read-only: aarch64/RK3588 device tree, NPU/RGA/MPP/DRM nodes, RKNN/RGA/MPP libraries
-bash RUNTIME-RK3588/install_linux.sh preflight
+# On a new box, check the hardware devices and prepare the native build dependencies.
+bash RUNTIME-RK3588/scripts/rk3588_preflight.sh --devices
+sudo bash .scripts/docker/install_linux.sh rk3588 deps
+bash .scripts/docker/install_linux.sh rk3588 preflight
 ```
 
 The preflight prints the detected NPU node alongside `RK3588_PREFLIGHT_OK`. The Rockchip RKNPU driver can expose `/dev/rknpu`, `/dev/rknpu0`, or a bound DRM render node under `/dev/dri/`. If no NPU node appears, check whether the current kernel has loaded the RKNPU driver and bound it to the device.
+
+`install` and `build` also prepare the dependencies. An existing RKNN runtime and header are reused. When the SDK is missing, the installer downloads and SHA-256 checks the official Toolkit2 2.3.2 Linux aarch64 pair. For offline setup, place `librknnrt.so` and `rknn_api.h` from that release in one directory and run `sudo env EASYAIOT_RK3588_RKNN_BUNDLE_DIR=/path/to/rknn-sdk-2.3.2 bash .scripts/docker/install_linux.sh rk3588 deps`. [Rockchip Toolkit2 v2.3.2 SDK](https://github.com/airockchip/rknn-toolkit2/tree/v2.3.2/rknpu2/runtime/Linux/librknn_api)
+
+The installer reuses the FFmpeg development SDK detected by `pkg-config` and installs the OpenCV component packages required for the build. This keeps the Rockchip FFmpeg stack intact on Ubuntu-based boards.
 
 ### 2. Verify the bundled model and class names
 
@@ -127,7 +133,7 @@ bash RUNTIME-RK3588/install_linux.sh restart north-gate
 curl -s http://127.0.0.1:8201/health
 ```
 
-`verify` confirms MPP decode, RGA, and the three-core RKNN path. `/health` should report `infer_ep=rknn-rk3588-3core-ring`, `decode_ep=mpp-rk3588`, and `encode_ep=h264_rkmpp`. Without a task ID, `status`, `logs`, `verify`, and `restart` cover every stream. `logs` follows in real time by default; press `Ctrl+C` to stop, or run `EASYAIOT_RK3588_LOG_FOLLOW=0 bash RUNTIME-RK3588/install_linux.sh logs north-gate` to print the last 200 lines.
+`verify` requires decoded MPP frames and successful RKNN inferences. After connecting a real camera, check that `metrics.mpp_frames` and `npu_completed` continue to rise across separate `/health` requests. Without a task ID, `status`, `logs`, `verify`, and `restart` cover every stream. Press `Ctrl+C` to stop following `logs`, or set `EASYAIOT_RK3588_LOG_FOLLOW=0` to print the last 200 lines.
 
 After editing the manifest (for example, adding a stream), re-orchestrate the installed box:
 
@@ -227,7 +233,7 @@ use_sram=true
 enable_perf_query=false
 ```
 
-The build also produces `RUNTIME-RK3588-BENCH`. Run the same RGA/RKNN/ring pipeline on the target box:
+The build also produces `RUNTIME-RK3588-BENCH`. It converts the test image to an NV12 DMA-BUF before timing the RGA and RKNN pipeline. Stop inference tasks on the box before running the benchmark.
 
 ```bash
 /opt/easyaiot/RUNTIME-RK3588/bin/RUNTIME-RK3588-BENCH \
@@ -236,4 +242,6 @@ The build also produces `RUNTIME-RK3588-BENCH`. Run the same RGA/RKNN/ring pipel
   /opt/easyaiot/RUNTIME-RK3588/models/coco.names
 ```
 
-`BENCH_PASS` with zero drops validates the 150 FPS aggregate three-core target. This is a hardware acceptance target, not a claim that a 25 FPS input stream becomes 150 FPS or a guarantee across arbitrary models, clocks, thermals, drivers, and system images. `/health` exposes `npu_throughput_fps`, completed tasks, sampled NPU time, and ring drops.
+`BENCH_PASS` with zero drops and zero failures validates the 150 FPS aggregate three-core target. The benchmark exits early if a hardware operation fails. Use a sustained test with the actual RTSP cameras to measure production throughput and dropped frames.
+
+A LubanCat 5 V2 with Ubuntu 22.04, kernel 6.1.84, RKNPU driver 0.9.8, and RKNN Runtime 2.3.2 completed 5,378 inferences in 30 seconds with the bundled YOLOv8n INT8 model and a 640×360 test image. The measured throughput was **179.267 FPS**, with zero drops and zero failures.
