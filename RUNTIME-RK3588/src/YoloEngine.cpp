@@ -411,13 +411,24 @@ int YoloEngine::prepareRgaInput(const runtime::rk3588::FrameView& frame) {
     const int padX = (inputWidth_ - resizedWidth) / 2;
     const int padY = (inputHeight_ - resizedHeight) / 2;
 
-    IM_STATUS status = IM_STATUS_SUCCESS;
     if (!paddingInitialized_ || paddedWidth_ != resizedWidth || paddedHeight_ != resizedHeight) {
-        im_rect whole{0, 0, inputWidth_, inputHeight_};
-        status = imfill(destination, whole, 0x727272);
-        if (status != IM_STATUS_SUCCESS) {
-            LOG(ERROR) << "[RGA] letterbox 填充失败: " << imStrError(status);
-            return -4;
+        if (resizedWidth != inputWidth_ || resizedHeight != inputHeight_) {
+            if (inputMem_->virt_addr) {
+                // RGA2 color fill requires DMA32. Initialize static padding before RGA3 writes the image.
+                std::memset(inputMem_->virt_addr, 114, inputMem_->size);
+                const int ret = rknn_mem_sync(context_, inputMem_, RKNN_MEMORY_SYNC_TO_DEVICE);
+                if (ret != RKNN_SUCC) {
+                    LOG(ERROR) << "[RKNN] letterbox 填充同步失败 ret=" << ret;
+                    return -4;
+                }
+            } else {
+                const im_rect whole{0, 0, inputWidth_, inputHeight_};
+                const IM_STATUS status = imfill(destination, whole, 0x727272);
+                if (status != IM_STATUS_SUCCESS) {
+                    LOG(ERROR) << "[RGA] letterbox 填充失败: " << imStrError(status);
+                    return -4;
+                }
+            }
         }
         paddingInitialized_ = true;
         paddedWidth_ = resizedWidth;
@@ -428,8 +439,8 @@ int YoloEngine::prepareRgaInput(const runtime::rk3588::FrameView& frame) {
     im_rect patternRect{};
     rga_buffer_t pattern{};
     im_opt_t options{};
-    status = improcess(source, destination, pattern, sourceRect, destinationRect,
-                       patternRect, -1, nullptr, &options, IM_SYNC);
+    const IM_STATUS status = improcess(source, destination, pattern, sourceRect, destinationRect,
+                                       patternRect, -1, nullptr, &options, IM_SYNC);
     if (status != IM_STATUS_SUCCESS) {
         LOG(ERROR) << "[RGA] DMA 预处理失败: " << imStrError(status)
                    << " src=" << frame.width << "x" << frame.height

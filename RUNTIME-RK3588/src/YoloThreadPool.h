@@ -48,6 +48,7 @@ public:
     std::string modelLayout() const;
     uint64_t droppedTasks() const { return droppedTasks_.load(std::memory_order_relaxed); }
     uint64_t completedTasks() const { return completedTasks_.load(std::memory_order_relaxed); }
+    uint64_t failedTasks() const { return failedTasks_.load(std::memory_order_relaxed); }
     int64_t lastNpuDurationUs() const { return lastNpuDurationUs_.load(std::memory_order_relaxed); }
     double throughputFps() const { return throughputFps_.load(std::memory_order_relaxed); }
 
@@ -64,6 +65,7 @@ private:
         int modelId{0};
         int inputId{0};
         int frameId{0};
+        bool succeeded{false};
         int64_t npuDurationUs{0};
         std::vector<DetectObject> detections;
     };
@@ -113,6 +115,7 @@ private:
     std::atomic<bool> workersDone_{false};
     std::atomic<uint64_t> droppedTasks_{0};
     std::atomic<uint64_t> completedTasks_{0};
+    std::atomic<uint64_t> failedTasks_{0};
     std::atomic<int64_t> lastNpuDurationUs_{0};
     std::atomic<double> throughputFps_{0.0};
 };

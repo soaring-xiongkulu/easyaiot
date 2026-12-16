@@ -44,6 +44,7 @@ int YoloThreadPool::setUp(const std::vector<ModelSpec>& models,
     stop_.store(false, std::memory_order_release);
     workersDone_.store(false, std::memory_order_release);
     completedTasks_.store(0, std::memory_order_relaxed);
+    failedTasks_.store(0, std::memory_order_relaxed);
     droppedTasks_.store(0, std::memory_order_relaxed);
     models_.clear();
     models_.reserve(models.size());
@@ -128,10 +129,12 @@ void YoloThreadPool::publishDropped(const Task& task) {
 }
 
 void YoloThreadPool::publishCompletion(Completion completion) {
-    lastNpuDurationUs_.store(completion.npuDurationUs, std::memory_order_relaxed);
+    if (completion.succeeded) {
+        lastNpuDurationUs_.store(completion.npuDurationUs, std::memory_order_relaxed);
+        completedTasks_.fetch_add(1, std::memory_order_relaxed);
+    }
     storeResult(completion.modelId, completion.inputId, completion.frameId,
                 std::move(completion.detections));
-    completedTasks_.fetch_add(1, std::memory_order_relaxed);
     resultReady_.notify_all();
 }
 
@@ -206,7 +209,9 @@ void YoloThreadPool::worker(size_t modelIndex, size_t laneIndex) {
         completion.inputId = task.inputId;
         completion.frameId = task.frameId;
         const int ret = lane.engine->Run(task.frame, completion.detections);
+        completion.succeeded = ret == 0;
         if (ret != 0) {
+            failedTasks_.fetch_add(1, std::memory_order_relaxed);
             LOG(ERROR) << "[RKNN] 推理失败 model=" << modelIndex
                        << " npu_lane=" << laneIndex << " ret=" << ret;
             completion.detections.clear();
@@ -247,7 +252,7 @@ void YoloThreadPool::collectCompletions() {
                 Completion completion;
                 while (lane->completionRing->pop(completion)) {
                     found = true;
-                    ++windowCompleted;
+                    if (completion.succeeded) ++windowCompleted;
                     publishCompletion(std::move(completion));
                 }
             }
