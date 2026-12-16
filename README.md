@@ -25,8 +25,8 @@ My vision is for this system to be accessible worldwide, achieving truly zero ba
 </h4>
 
 <div align="center">
-    <a href="https://gitcode.com/volara/easyaiot">
-        <img src="https://gitcode.com/volara/easyaiot/star/new_badge.svg" alt="AtomGit G-Star">
+    <a href="https://atomgit.com/volara/easyaiot">
+        <img src="https://atomgit.com/volara/easyaiot/star/new_badge.svg" alt="AtomGit">
     </a>
 </div>
 
