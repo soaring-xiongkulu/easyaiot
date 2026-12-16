@@ -180,6 +180,7 @@ function packageHref(_item: DownloadPackage) {
           <div class="links">
             <a :href="LINKS.github" target="_blank" rel="noopener">GitHub 镜像</a>
             <a :href="LINKS.gitee" target="_blank" rel="noopener">Gitee 仓库</a>
+            <a :href="LINKS.gitcode" target="_blank" rel="noopener">GitCode 仓库</a>
             <a :href="LINKS.compileReadme" target="_blank" rel="noopener">COMPILE 说明</a>
           </div>
         </SectionReveal>

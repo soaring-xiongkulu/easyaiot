@@ -29,6 +29,11 @@ export const docs: DocLink[] = [
     href: LINKS.github,
   },
   {
+    title: 'GitCode 仓库',
+    description: '查看项目源码和仓库说明。',
+    href: LINKS.gitcode,
+  },
+  {
     title: 'WEB 管控台文档',
     description: '管理端前端模块说明与本地开发指引。',
     href: 'https://gitee.com/volara/easyaiot/blob/main/WEB/README.md',

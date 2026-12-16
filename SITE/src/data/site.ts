@@ -1,6 +1,7 @@
 export const LINKS = {
   gitee: 'https://gitee.com/volara/easyaiot',
   github: 'https://github.com/soaring-xiongkulu/easyaiot',
+  gitcode: 'https://gitcode.com/soaring-xiongkulu/easyaiot',
   releases: 'https://gitee.com/volara/easyaiot/releases',
   compileReadme:
     'https://gitee.com/volara/easyaiot/blob/main/COMPILE/README.md',

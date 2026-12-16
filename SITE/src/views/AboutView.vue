@@ -48,6 +48,9 @@ import { LINKS, MISSION, TAGLINE } from '../data/site'
             <a class="repo-link" :href="LINKS.github" target="_blank" rel="noopener">GitHub 镜像</a>
           </SectionReveal>
           <SectionReveal class="reveal-delay-2">
+            <a class="repo-link" :href="LINKS.gitcode" target="_blank" rel="noopener">GitCode 仓库</a>
+          </SectionReveal>
+          <SectionReveal class="reveal-delay-3">
             <a class="repo-link" :href="LINKS.releases" target="_blank" rel="noopener">安装包 Releases</a>
           </SectionReveal>
         </div>

@@ -32,6 +32,7 @@ const year = new Date().getFullYear()
         <div class="footer-links">
           <a :href="LINKS.gitee" target="_blank" rel="noopener">Gitee</a>
           <a :href="LINKS.github" target="_blank" rel="noopener">GitHub</a>
+          <a :href="LINKS.gitcode" target="_blank" rel="noopener">GitCode</a>
           <a :href="LINKS.releases" target="_blank" rel="noopener">Releases</a>
         </div>
       </div>
