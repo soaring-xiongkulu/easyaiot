@@ -28,8 +28,6 @@ My vision is for this system to be accessible worldwide, achieving truly zero ba
 [![Gitee fork](https://gitee.com/volara/easyaiot/badge/fork.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/members)
 [![GitHub stars](https://img.shields.io/github/stars/soaring-xiongkulu/easyaiot?style=social)](https://github.com/soaring-xiongkulu/easyaiot)
 [![GitHub forks](https://img.shields.io/github/forks/soaring-xiongkulu/easyaiot?style=social)](https://github.com/soaring-xiongkulu/easyaiot/forks)
-[![GitHub open issues](https://img.shields.io/github/issues/soaring-xiongkulu/easyaiot?style=social&logo=github)](https://github.com/soaring-xiongkulu/easyaiot/issues)
-[![GitHub license](https://img.shields.io/github/license/soaring-xiongkulu/easyaiot?style=social&logo=github)](https://github.com/soaring-xiongkulu/easyaiot/blob/main/LICENSE)
 
 </div>
 
