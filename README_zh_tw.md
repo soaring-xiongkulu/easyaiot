@@ -22,17 +22,20 @@
   <a href="./README_ko.md">한국어</a>
 </h4>
 
-<p align="center" style="text-align: center; margin: 12px 0;">
-    <a href="https://gitee.com/soaring-xiongkulu/easyaiot/stargazers"><img src="https://gitee.com/volara/easyaiot/badge/star.svg?theme=gvp" alt="Gitee star"></a>
-    <a href="https://gitee.com/soaring-xiongkulu/easyaiot/members"><img src="https://gitee.com/volara/easyaiot/badge/fork.svg?theme=gvp" alt="Gitee fork"></a>
-</p>
+<div align="center" style="text-align: center; margin: 12px 0;">
 
-<div align="center" style="text-align: center; margin: 16px 0;">
-
-[![GitHub stars](https://img.shields.io/github/stars/soaring-xiongkulu/easyaiot?style=social)](https://github.com/soaring-xiongkulu/easyaiot)&nbsp;&nbsp;
-<a href="https://atomgit.com/volara/easyaiot"><img src="https://atomgit.com/volara/easyaiot/star/new_badge.svg" alt="AtomGit"></a>
+[![Gitee star](https://gitee.com/volara/easyaiot/badge/star.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/stargazers)
+[![Gitee fork](https://gitee.com/volara/easyaiot/badge/fork.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/members)
+[![GitHub stars](https://img.shields.io/github/stars/soaring-xiongkulu/easyaiot?style=social)](https://github.com/soaring-xiongkulu/easyaiot)
+[![GitHub forks](https://img.shields.io/github/forks/soaring-xiongkulu/easyaiot?style=social)](https://github.com/soaring-xiongkulu/easyaiot/forks)
+[![GitHub open issues](https://img.shields.io/github/issues/soaring-xiongkulu/easyaiot?style=social&logo=github)](https://github.com/soaring-xiongkulu/easyaiot/issues)
+[![GitHub license](https://img.shields.io/github/license/soaring-xiongkulu/easyaiot?style=social&logo=github)](https://github.com/soaring-xiongkulu/easyaiot/blob/main/LICENSE)
 
 </div>
+
+<p align="center" style="text-align: center; margin: 16px 0;">
+    <a href="https://atomgit.com/volara/easyaiot"><img src="https://atomgit.com/volara/easyaiot/star/new_badge.svg" alt="AtomGit"></a>
+</p>
 
 ## 🌐 官方網站
 
