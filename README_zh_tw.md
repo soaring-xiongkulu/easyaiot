@@ -1,37 +1,26 @@
 <div align="center">
-    <img src=".image/logo.png" width="30%" height="30%" alt="EasyAIoT">
-</div>
-
-<h1 align="center">EasyAIoT（雲邊端一體化智能算法應用平臺）</h1>
-
-<p align="center" style="font-size: 16px; line-height: 1.8; color: #555; font-weight: 400; margin: 20px 0; text-align: center;">
-我希望全世界都能使用這個系統，實現AI的真正0門檻，人人都能體驗到AI帶來的好處，而並不只是掌握在少數人手裡。
-</p>
-
-<h4 align="center" style="display: flex; justify-content: center; gap: 20px; flex-wrap: wrap; padding: 20px; font-weight: bold;">
-  <a href="./README.md">English</a>
-  <span style="display: flex; align-items: center; color: #666; font-weight: bold;">|</span>
-  <a href="./README_zh.md">简体中文</a>
-  <span style="display: flex; align-items: center; color: #666; font-weight: bold;">|</span>
-  <a href="./README_zh_tw.md">繁體中文</a>
-  <span style="display: flex; align-items: center; color: #666; font-weight: bold;">|</span>
-  <a href="./README_ru.md">Русский</a>
-  <span style="display: flex; align-items: center; color: #666; font-weight: bold;">|</span>
-  <a href="./README_fr.md">Français</a>
-  <span style="display: flex; align-items: center; color: #666; font-weight: bold;">|</span>
-  <a href="./README_ko.md">한국어</a>
-</h4>
-
-<div align="center" style="text-align: center; margin: 12px 0;">
+  <img src=".image/logo.png" width="128" height="131" alt="">
+  <h1>EasyAIoT</h1>
+  <p><strong>雲邊端一體化智能算法應用平臺</strong></p>
 
 [![Gitee star](https://gitee.com/volara/easyaiot/badge/star.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/stargazers)
-[![Gitee fork](https://gitee.com/volara/easyaiot/badge/fork.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/members)
+[![Gitee fork](https://gitee.com/volara/easyaiot/badge/fork.svg?theme=gvp)](https://gitee.com/soaring-xiongkulu/easyaiot/members)&emsp;
 [![GitHub stars](https://img.shields.io/github/stars/soaring-xiongkulu/easyaiot?style=social)](https://github.com/soaring-xiongkulu/easyaiot)
-[![GitHub forks](https://img.shields.io/github/forks/soaring-xiongkulu/easyaiot?style=social)](https://github.com/soaring-xiongkulu/easyaiot/forks)
+[![GitHub forks](https://img.shields.io/github/forks/soaring-xiongkulu/easyaiot?style=social)](https://github.com/soaring-xiongkulu/easyaiot/forks)&emsp;
 [![AtomGit star](https://atomgit.com/volara/easyaiot/star/badge.svg)](https://atomgit.com/volara/easyaiot)
 [![AtomGit fork](https://atomgit.com/volara/easyaiot/fork/badge.svg)](https://atomgit.com/volara/easyaiot)
 
+<p>
+  <a href="./README.md">English</a>&nbsp;·
+  <a href="./README_zh.md">简体中文</a>&nbsp;·
+  <strong>繁體中文</strong>&nbsp;·
+  <a href="./README_ru.md">Русский</a>&nbsp;·
+  <a href="./README_fr.md">Français</a>&nbsp;·
+  <a href="./README_ko.md">한국어</a>
+</p>
 </div>
+
+我希望全世界都能使用這個系統，實現AI的真正0門檻，人人都能體驗到AI帶來的好處，而並不只是掌握在少數人手裡。
 
 ## 🌐 官方網站
 
