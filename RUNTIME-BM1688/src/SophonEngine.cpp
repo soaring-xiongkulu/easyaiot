@@ -14,6 +14,11 @@
 #include <limits>
 #include <numeric>
 #include <stdexcept>
+#include <utility>
+
+#if defined(EASYAIOT_BM1684)
+#include <dlfcn.h>
+#endif
 
 namespace easyaiot::bm1688 {
 namespace {
@@ -27,6 +32,22 @@ void requireBm(bm_status_t status, const std::string& action) {
 std::size_t shapeCount(const bm_shape_t& shape) {
     return static_cast<std::size_t>(bmrt_shape_count(&shape));
 }
+
+#if defined(EASYAIOT_BM1684)
+template <typename NetworkInfo>
+auto bm1684ZeroPoints(const NetworkInfo& network, int)
+    -> decltype(std::make_pair(network.input_zero_point, network.output_zero_point)) {
+    // BMNNSDK 2.7 returns a shorter bm_net_info_t. Only read the newer
+    // fields when the loaded BMRuntime exports the modern multi-core API.
+    if (!dlsym(RTLD_DEFAULT, "bmrt_launch_tensor_multi_cores")) return {};
+    return {network.input_zero_point, network.output_zero_point};
+}
+
+template <typename NetworkInfo>
+std::pair<const int*, const int*> bm1684ZeroPoints(const NetworkInfo&, long) {
+    return {};
+}
+#endif
 
 float overlap(const Detection& a, const Detection& b) {
     const float left = std::max(a.x1, b.x1);
@@ -109,10 +130,14 @@ void SophonEngine::initialize() {
     }
 #if defined(EASYAIOT_BM1684)
     if (network_->is_dynamic) throw std::runtime_error("BM1684 requires a static BModel");
+    const auto [inputZeroPoints, outputZeroPoints] = bm1684ZeroPoints(*network_, 0);
+    inputZeroPoint_ = inputZeroPoints ? inputZeroPoints[0] : 0;
+    outputZeroPoints_ = outputZeroPoints;
 #else
     if (network_->core_num < 2) {
         throw std::runtime_error("BModel is not compiled for BM1688 two-core runtime");
     }
+    outputZeroPoints_ = network_->output_zero_point;
 #endif
 
     // Prefer the largest static batch stage; workers fill a partial batch by
@@ -148,11 +173,14 @@ void SophonEngine::initialize() {
         });
     const auto& outputShape = outputShapes[0];
     const int classes = static_cast<int>(classes_.size());
-    const bool decodedOutput = network_->output_num == 1 && outputShape.num_dims == 3 &&
-        outputShape.dims[0] == batch_ && outputShape.dims[1] > 0 && outputShape.dims[2] > 0 &&
+    const bool singleOutput = network_->output_num == 1 && outputShape.num_dims == 3 &&
+        outputShape.dims[0] == batch_ && outputShape.dims[1] > 0 && outputShape.dims[2] > 0;
+    const bool decodedOutput = singleOutput &&
         (outputShape.dims[1] == classes + 4 || outputShape.dims[2] == classes + 4 ||
          outputShape.dims[2] == classes + 5);
-    if (classes == 0 || (!threeYoloV5Heads && !decodedOutput)) {
+    // Preserve existing dense one- and two-class models where their shapes overlap.
+    endToEndOutput_ = singleOutput && !decodedOutput && outputShape.dims[2] == 6;
+    if (classes == 0 || (!threeYoloV5Heads && !decodedOutput && !endToEndOutput_)) {
         throw std::runtime_error("BM1684 requires a supported YOLO output layout and matching class labels");
     }
 #endif
@@ -264,16 +292,9 @@ std::vector<std::vector<Detection>> SophonEngine::infer(const std::vector<cv::Ma
     conversion.alpha_0 = alpha;
     conversion.alpha_1 = alpha;
     conversion.alpha_2 = alpha;
-    // Match SOPHGO's BM1688 BMCV samples: model input_scale performs the
-    // quantisation and beta remains zero for RGB planar input.
-#if defined(EASYAIOT_BM1684)
-    const float zeroPoint = network_->input_zero_point ? network_->input_zero_point[0] : 0;
-#else
-    const float zeroPoint = 0.0F;
-#endif
-    conversion.beta_0 = zeroPoint;
-    conversion.beta_1 = zeroPoint;
-    conversion.beta_2 = zeroPoint;
+    conversion.beta_0 = inputZeroPoint_;
+    conversion.beta_1 = inputZeroPoint_;
+    conversion.beta_2 = inputZeroPoint_;
     requireBm(bmcv_image_convert_to(handle_, batch_, conversion,
                                     resized_.data(), converted_.data()),
               "bmcv_image_convert_to");
@@ -310,6 +331,9 @@ std::vector<std::vector<Detection>> SophonEngine::infer(const std::vector<cv::Ma
             results[batchIndex].insert(results[batchIndex].end(), decoded.begin(), decoded.end());
         }
     }
+#if defined(EASYAIOT_BM1684)
+    if (endToEndOutput_) return results;
+#endif
     for (auto& detections : results) nms(detections, nmsThreshold_);
     return results;
 }
@@ -328,7 +352,7 @@ std::vector<float> SophonEngine::readOutput(int outputIndex) {
         requireBm(bm_memcpy_d2s_partial(handle_, raw.data(), tensor.device_mem,
                                        bmrt_tensor_bytesize(&tensor)), "bm_memcpy_d2s_partial INT8");
         const float scale = network_->output_scales[outputIndex];
-        const int zero = network_->output_zero_point ? network_->output_zero_point[outputIndex] : 0;
+        const int zero = outputZeroPoints_ ? outputZeroPoints_[outputIndex] : 0;
         for (std::size_t i = 0; i < count; ++i) output[i] = (raw[i] - zero) * scale;
         return output;
     }
@@ -337,7 +361,7 @@ std::vector<float> SophonEngine::readOutput(int outputIndex) {
         requireBm(bm_memcpy_d2s_partial(handle_, raw.data(), tensor.device_mem,
                                        bmrt_tensor_bytesize(&tensor)), "bm_memcpy_d2s_partial UINT8");
         const float scale = network_->output_scales[outputIndex];
-        const int zero = network_->output_zero_point ? network_->output_zero_point[outputIndex] : 0;
+        const int zero = outputZeroPoints_ ? outputZeroPoints_[outputIndex] : 0;
         for (std::size_t i = 0; i < count; ++i) output[i] = (raw[i] - zero) * scale;
         return output;
     }
@@ -361,9 +385,9 @@ std::vector<Detection> SophonEngine::decodeOutput(
     const int dim2 = shape.dims[2];
 #if defined(EASYAIOT_BM1684)
     const int classes = static_cast<int>(classes_.size());
-    const bool channelsFirst = dim1 == classes + 4;
+    const bool channelsFirst = !endToEndOutput_ && dim1 == classes + 4;
     const bool yoloV5 = !channelsFirst && dim2 == classes + 5;
-    const bool fused = false;
+    const bool fused = endToEndOutput_;
 #else
     const bool channelsFirst = dim1 >= 6 && dim1 <= 512 && dim2 > dim1;
     const bool yoloV5 = false;
@@ -391,8 +415,14 @@ std::vector<Detection> SophonEngine::decodeOutput(
         Detection detection;
         if (fused) {
             detection.score = at(candidate, 4);
-            detection.classId = static_cast<int>(std::round(at(candidate, 5)));
             if (detection.score < confidence_) continue;
+#if defined(EASYAIOT_BM1684)
+            const float classId = at(candidate, 5);
+            if (!(classId >= 0.0F && classId < classes)) continue;
+            detection.classId = static_cast<int>(classId);
+#else
+            detection.classId = static_cast<int>(std::round(at(candidate, 5)));
+#endif
             detection.x1 = (at(candidate, 0) - padX) / ratio;
             detection.y1 = (at(candidate, 1) - padY) / ratio;
             detection.x2 = (at(candidate, 2) - padX) / ratio;
@@ -422,6 +452,9 @@ std::vector<Detection> SophonEngine::decodeOutput(
         detection.y1 = std::clamp(detection.y1, 0.0F, static_cast<float>(sourceHeight - 1));
         detection.x2 = std::clamp(detection.x2, 0.0F, static_cast<float>(sourceWidth - 1));
         detection.y2 = std::clamp(detection.y2, 0.0F, static_cast<float>(sourceHeight - 1));
+#if defined(EASYAIOT_BM1684)
+        if (fused && !(detection.x2 > detection.x1 && detection.y2 > detection.y1)) continue;
+#endif
         detection.modelId = model_.id;
         detection.className = detection.classId >= 0 && detection.classId < static_cast<int>(classes_.size())
             ? classes_[detection.classId]

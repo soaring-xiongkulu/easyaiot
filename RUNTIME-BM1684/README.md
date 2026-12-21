@@ -11,7 +11,13 @@ bash RUNTIME-BM1684/install_linux.sh build
 bash RUNTIME-BM1684/install_linux.sh preflight
 ```
 
-使用为 BM1684 编译的静态、单输入、RGB NCHW `.bmodel`，并提供与模型匹配的类别文件。支持解码后的 YOLOv5 `[N,K,5+C]`、YOLOv8 `[N,4+C,K]` 或 `[N,K,4+C]`，以及标准 YOLOv5 P5 的三个网格输出。三个网格输出使用标准 YOLOv5 的 stride 8/16/32 锚框。算能 [YOLOv5 示例](https://github.com/sophgo/sophon-demo/blob/release/sample/YOLOv5/README_EN.md) 提供 BM1684 的模型样例。运行时启动后会通过 BMLib 校验设备芯片 ID，由目标芯片的 BMRuntime 加载模型。
+使用为 BM1684 编译的静态、单输入、RGB NCHW `.bmodel`，并提供与模型匹配的类别文件。运行时启动后会通过 BMLib 校验设备芯片 ID，由目标芯片的 BMRuntime 加载模型。
+
+- YOLOv5 支持解码后的 `[N,K,5+C]` 和标准 YOLOv5 P5 的三个网格输出。网格输出使用 stride 8/16/32 锚框。算能 [YOLOv5 示例](https://github.com/sophgo/sophon-demo/blob/release/sample/YOLOv5/README_EN.md) 提供 BM1684 模型样例。
+- YOLOv8、YOLO11 和普通检测头导出的 YOLO26 支持 `[N,4+C,K]` 或 `[N,K,4+C]` 输出。
+- YOLO26 的端到端检测头支持 `[N,K,6]`，每行依次是 `x1,y1,x2,y2,confidence,class_id`。如果形状与普通检测头相同，运行时优先按普通检测头解析。此时请导出普通检测头。
+
+使用 BMNNSDK 2.7.0 等早期运行库时，请使用 FP32 模型或输入、输出量化零点均为 0 的 INT8 模型。
 
 ## 独立部署
 

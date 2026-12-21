@@ -67,12 +67,17 @@ private:
     bm_handle_t handle_{nullptr};
     void* runtime_{nullptr};
     const bm_net_info_t* network_{nullptr};
+    float inputZeroPoint_{0.0F};
+    const int* outputZeroPoints_{nullptr};
     std::string networkName_;
     int stageIndex_{0};
     int batch_{1};
     int inputWidth_{0};
     int inputHeight_{0};
     bool nchw_{true};
+#if defined(EASYAIOT_BM1684)
+    bool endToEndOutput_{false};
+#endif
     std::vector<bm_image> resized_;
     std::vector<bm_image> converted_;
     bool resizedAllocated_{false};

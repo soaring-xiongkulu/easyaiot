@@ -16,7 +16,7 @@ cmake -S "$root" -B "$build_dir" \
   -DRUNTIME_VERSION_STR="$version" \
   -DBUILD_TESTING=ON
 cmake --build "$build_dir" --parallel "${EASYAIOT_BUILD_JOBS:-$(nproc)}"
-ctest --test-dir "$build_dir" --output-on-failure
+(cd "$build_dir" && ctest --output-on-failure)
 install -m 0644 "$root/../RUNTIME-BM1688/models/coco.names" "$root/models/coco.names"
 
 cat > "$build_dir/VERSION" <<EOF_VERSION
