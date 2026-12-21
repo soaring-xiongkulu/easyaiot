@@ -119,16 +119,17 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 绿灯齐了就收工——比你想的轻松，今天可以提前喝杯咖啡了。
 </p>
 
-### 🧩 edge：单体 / 集群 × 通用主机 / RK3588 / BM1688 / 昇腾 310B / 310P / NVIDIA
+### 🧩 edge：单体 / 集群 × 通用主机 / RK3588 / BM1684 / BM1688 / 昇腾 310B / 310P / NVIDIA
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-上面三步装的是最轻的<strong>单体模式</strong>。可选通用主机，或选用 RK3588、BM1688、昇腾 310B / 310P、NVIDIA 的专用运行时。下表列出各模块的本地运行和中心接入方式。
+上面三步装的是最轻的<strong>单体模式</strong>。可选通用主机，或选用 RK3588、BM1684、BM1688、昇腾 310B / 310P、NVIDIA 的专用运行时。下表列出各模块的本地运行和中心接入方式。
 </p>
 
 | | 单体模式（菜单项 `standalone`，纯边缘形态） | 集群模式（菜单项 `integrated`，云边一体形态） |
 | :-- | :-- | :-- |
 | **通用主机**（x86_64 / 通用 ARM，不含专用芯片运行时） | WEB + VIDEO + 通用 `RUNTIME` 装在同一台机器，本地闭环 | 本机只装通用 `RUNTIME` 算力节点，接入中心平台（standard / full），任务由中心下发 |
 | **RK3588** | 只装 `RUNTIME-RK3588`，任务写在盒子本地清单，不依赖中心 | 同一运行时 + MQTT Agent，盒子出现在中心 WEB「边缘计算」菜单 |
+| **BM1684** | 独立运行 `RUNTIME-BM1684`，或由本机 VIDEO 编排实时任务，使用 BM1684 专用 `.bmodel`。 | VIDEO 选择 `bm1684` 并在 BM1684 主机上启动任务。 |
 | **BM1688 / CV186X** | 只装 `RUNTIME-BM1688`，或与本机 WEB + VIDEO 组成一体机；任务严格本机执行 | 当前不经远程 iot-node 分发；在 BM1688 盒子本机由 VIDEO 选择专用实时任务，避免误下发到不匹配芯片 |
 | **昇腾 310B** | `RUNTIME-ASCEND-310B` 支持独立运行或由本机 VIDEO 执行实时低时延任务，使用 DVPP 硬解，每路可绑定多个 OM 模型。 | VIDEO 在昇腾节点启停任务，告警和心跳通过 HTTP 回传。 |
 | **昇腾 310P** | `RUNTIME-ASCEND-310P` 支持独立运行或由本机 VIDEO 执行实时低时延任务，使用 DVPP 硬解，每路可绑定多个 OM 模型。 | VIDEO 在昇腾节点启停任务，告警和心跳通过 HTTP 回传。 |
@@ -204,7 +205,22 @@ bash .scripts/docker/install_linux.sh rk3588 start      # 启动；stop | restar
 
 **BM1684 · 独立运行时**
 
-BM1684 使用 `RUNTIME-BM1684`、对应的 SOPHONSDK 和 BM1684 专用 `.bmodel`。可以独立安装，也可以让同机的 VIDEO / WEB 编排本机实时任务。[BM1684 构建与部署说明](RUNTIME-BM1684/README.md)
+在设备上安装匹配的 SOPHONSDK，并准备为 BM1684 编译的 `.bmodel`。
+
+```bash
+cp RUNTIME-BM1684/config/config.example.ini ./bm1684-gate-a.ini
+# 在 bm1684-gate-a.ini 中填写 RTSP、模型和告警出口。
+sudo bash .scripts/docker/install_linux.sh bm1684 install ./bm1684-gate-a.ini gate-a
+bash .scripts/docker/install_linux.sh bm1684 status gate-a
+```
+
+如需在本机 WEB 创建和管理算法任务，在 BM1684 主机上安装 edge 形态。
+
+```bash
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=bm1684 bash .scripts/docker/install_linux.sh install
+```
+
+[BM1684 构建与部署说明](RUNTIME-BM1684/README.md)
 
 **⑤ BM1688 / CV186X · 单体模式（只装专用运行时）**
 
@@ -309,7 +325,7 @@ RK3588 模块决定设备能否在本地实时推理并长期稳定运行；紧�
 
 ### 🧠 昇腾 310B 与 310P 边缘 AI 运行时
 
-`RUNTIME-ASCEND-310B` / `RUNTIME-ASCEND-310P` 是 EasyAIoT 面向 **Atlas 200I/500 A2（昇腾 310B）** 和 **昇腾 310P 推理设备** 的专用实时视频运行时，基于 CANN 8.5.0。FFmpeg 解复用 RTSP 或本地视频，输出 H.264/H.265 Annex B 码流。DVPP VDEC 在设备上硬解出 NV12 帧，DVPP VPC 等比缩放并填充，直接写入 OM 模型输入。静态 AIPP 完成色彩转换与归一化后，AscendCL 在 NPU 上异步推理，CPU 完成 YOLO 后处理并将检测框映射回原始画面。
+`RUNTIME-ASCEND-310B` 面向 **Atlas 200I/500 A2（昇腾 310B）**，`RUNTIME-ASCEND-310P` 面向 **昇腾 310P 推理设备**。两个实时视频运行时均基于 CANN 8.5.0。FFmpeg 解复用 RTSP 或本地视频，输出 H.264/H.265 Annex B 码流。DVPP VDEC 在设备上硬解出 NV12 帧，DVPP VPC 等比缩放并填充，直接写入 OM 模型输入。静态 AIPP 完成色彩转换与归一化后，AscendCL 在 NPU 上异步推理，CPU 完成 YOLO 后处理并将检测框映射回原始画面。
 
 - 在 **310P** 上，NV12 行步幅按 16 字节向上对齐，VPC 粘贴区域的宽度和左偏移按 16 像素对齐，检测框按实际处理区域映射回原图。310P 模型的静态 AIPP 输入宽度须为 16 的倍数。
 - 每路视频使用独立进程和 `ascend.vdec_channel`。310B 的解码通道号范围为 0–127，310P 为 0–255。一个进程可挂载多个 `.om` 模型，并复用各模型的输入和输出缓冲。
@@ -317,26 +333,52 @@ RK3588 模块决定设备能否在本地实时推理并长期稳定运行；紧�
 
 **昇腾 310B / 310P 系统架构**
 
-![昇腾 310B 与 310P 架构图，展示 DVPP 硬解、VPC 预处理、AscendCL 推理和 310P 对齐规则](.image/ascend/ascend-310b-architecture.png)
-
-下面以 310B 为例。310P 使用 `ascend310p` 和自己的模块目录。先用 `npu-smi info` 确认具体 SoC，按实际型号准备 `.om` 权重。独立运行时，将示例 INI 复制为 `RUNTIME-ASCEND-310B/config/gate-a.ini`，填入 RTSP 地址和模型路径。
-
-**独立部署并启动一路任务**
-
-```bash
-bash .scripts/docker/install_linux.sh ascend310b preflight
-sudo bash .scripts/docker/install_linux.sh ascend310b install RUNTIME-ASCEND-310B/config/gate-a.ini gate-a
-bash .scripts/docker/install_linux.sh ascend310b verify gate-a 8200
+```mermaid
+flowchart TB
+    subgraph B["RUNTIME-ASCEND-310B"]
+        B1["FFmpeg"] --> B2["DVPP VDEC → VPC"] --> B3["AscendCL · 310B OM"] --> B4["YOLO + NMS → HTTP"]
+    end
+    subgraph P["RUNTIME-ASCEND-310P"]
+        P1["FFmpeg"] --> P2["DVPP VDEC → VPC"] --> P3["AscendCL · 310P OM"] --> P4["YOLO + NMS → HTTP"]
+    end
 ```
 
-安装会启动任务。手动停止后，可用 `sudo bash .scripts/docker/install_linux.sh ascend310b start gate-a` 再次启动。
+构建前安装与芯片匹配的 CANN Toolkit 和驱动。两个模块各自包含源码、构建脚本、任务配置和 systemd 服务。在仓库根目录执行与芯片匹配的命令。先用 `npu-smi info` 确认具体 SoC，再准备为该型号编译的 `.om`。
+
+**昇腾 310B · 独立部署**
+
+```bash
+bash RUNTIME-ASCEND-310B/install_linux.sh build
+cp RUNTIME-ASCEND-310B/config/config.example.ini RUNTIME-ASCEND-310B/config/gate-a.ini
+# 在 gate-a.ini 中填写 RTSP、模型和告警出口。
+sudo bash RUNTIME-ASCEND-310B/install_linux.sh install RUNTIME-ASCEND-310B/config/gate-a.ini gate-a
+bash RUNTIME-ASCEND-310B/install_linux.sh verify gate-a 8200
+```
+
+**昇腾 310P · 独立部署**
+
+```bash
+bash RUNTIME-ASCEND-310P/install_linux.sh build
+cp RUNTIME-ASCEND-310P/config/config.example.ini RUNTIME-ASCEND-310P/config/gate-a.ini
+# 在 gate-a.ini 中填写 RTSP、模型和告警出口。
+sudo bash RUNTIME-ASCEND-310P/install_linux.sh install RUNTIME-ASCEND-310P/config/gate-a.ini gate-a
+bash RUNTIME-ASCEND-310P/install_linux.sh verify gate-a 8200
+```
 
 **接入本机 VIDEO**
 
-安装好 CANN 和华为 Ascend Docker Runtime 后，在芯片节点安装 VIDEO。随后在 WEB 新建「实时视频分析（低时延）」任务，选择昇腾运行时、本机调度和匹配芯片的 OM 模型。
+在目标主机安装 CANN 和华为 Ascend Docker Runtime，执行对应芯片的 VIDEO 安装命令。在 WEB 新建「实时视频分析（低时延）」任务，选择对应的昇腾运行时、本机部署和匹配的 OM 模型。
+
+**310B**
 
 ```bash
 sudo EASYAIOT_RUNTIME_TARGET=ascend310b bash VIDEO/install_linux.sh install
+```
+
+**310P**
+
+```bash
+sudo EASYAIOT_RUNTIME_TARGET=ascend310p bash VIDEO/install_linux.sh install
 ```
 
 [RUNTIME-ASCEND-310B](RUNTIME-ASCEND-310B/README.md) · [RUNTIME-ASCEND-310P](RUNTIME-ASCEND-310P/README.md)
@@ -625,7 +667,7 @@ TensorRT engine 必须在实际目标盒子上按 GPU 架构与 TensorRT 版本�
 > **NFS 能力边界**：mini 不部署 `iot-node`，因此 WEB 不提供 NFS 多集群纳管、集群拓扑、SSH 节点部署和远程文件目录能力；这些能力请使用 standard / full。mini 仍可通过 `EASYAIOT_MEDIA_ROOT` 使用本机目录或已挂载的 NFS 保存录像、告警图片等媒体文件，两者不是同一项能力。
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0 8px 0;">
-<strong>edge 部署入口：</strong>通用主机、RK3588、BM1688、NVIDIA 的单体与集群完整命令统一见上方“edge：单体 / 集群”部署矩阵；本节只说明四档硬件定位与容量边界。
+<strong>edge 部署入口</strong>见上方硬件矩阵及各运行时章节，其中列出了单体和集群部署命令。
 </p>
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">

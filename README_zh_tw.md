@@ -119,16 +119,17 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 綠燈齊了就收工——比你想的輕鬆，今天可以提前喝杯咖啡了。
 </p>
 
-### 🧩 edge：單體 / 集群 × 通用主機 / RK3588 / BM1688 / 昇騰 310B / 310P / NVIDIA
+### 🧩 edge：單體 / 集群 × 通用主機 / RK3588 / BM1684 / BM1688 / 昇騰 310B / 310P / NVIDIA
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-上面三步裝的是最輕的<strong>單體模式</strong>。可選通用主機，或使用 RK3588、BM1688、昇騰 310B / 310P、NVIDIA 的專用執行環境。下表列出各模組在本機執行和接入中心的方式。
+上面三步裝的是最輕的<strong>單體模式</strong>。可選通用主機，或使用 RK3588、BM1684、BM1688、昇騰 310B / 310P、NVIDIA 的專用執行環境。下表列出各模組在本機執行和接入中心的方式。
 </p>
 
 | | 單體模式（選單項 `standalone`，純邊緣形態） | 集群模式（選單項 `integrated`，雲邊一體形態） |
 | :-- | :-- | :-- |
-| **通用主機**（x86_64 / 通用 ARM，不含 RK3588/BM1688） | WEB + VIDEO + 通用 `RUNTIME` 裝在同一台機器，本地閉環 | 本機只裝通用 `RUNTIME` 算力節點，接入中心平台（standard / full），任務由中心下發 |
+| **通用主機**（x86_64 / 通用 ARM，不含專用晶片執行環境） | WEB + VIDEO + 通用 `RUNTIME` 裝在同一台機器，本地閉環 | 本機只裝通用 `RUNTIME` 算力節點，接入中心平台（standard / full），任務由中心下發 |
 | **RK3588** | 只裝 `RUNTIME-RK3588`，任務寫在盒子本地清單，不依賴中心 | 同一執行環境 + MQTT Agent，盒子出現在中心 WEB「邊緣計算」選單 |
+| **BM1684** | 獨立執行 `RUNTIME-BM1684`，或由本機 VIDEO 執行即時任務，使用為 BM1684 編譯的 `.bmodel`。 | VIDEO 選擇 `bm1684` 並在 BM1684 主機上啟動任務。 |
 | **BM1688 / CV186X** | 只裝 `RUNTIME-BM1688`，或與本機 WEB + VIDEO 組成一體機；任務固定本機執行 | 目前不經遠端 iot-node 分發；在盒子本機由 VIDEO 選擇 BM1688 即時任務 |
 | **昇騰 310B** | `RUNTIME-ASCEND-310B` 支援獨立執行或由本機 VIDEO 執行即時低延遲任務，使用 DVPP 硬體解碼，每路可載入多個 OM 模型。 | VIDEO 在昇騰節點啟停任務，告警和心跳透過 HTTP 回傳。 |
 | **昇騰 310P** | `RUNTIME-ASCEND-310P` 支援獨立執行或由本機 VIDEO 執行即時低延遲任務，使用 DVPP 硬體解碼，每路可載入多個 OM 模型。 | VIDEO 在昇騰節點啟停任務，告警和心跳透過 HTTP 回傳。 |
@@ -201,6 +202,25 @@ bash .scripts/docker/install_linux.sh rk3588 start      # 啟動；stop | restar
 "node_name": "園區北區-RK3588-01"
 }
 ```
+
+**BM1684 · 獨立執行環境**
+
+在裝置上安裝相符的 SOPHONSDK，並準備為 BM1684 編譯的 `.bmodel`。
+
+```bash
+cp RUNTIME-BM1684/config/config.example.ini ./bm1684-gate-a.ini
+# 在 bm1684-gate-a.ini 填入 RTSP、模型與告警接收端。
+sudo bash .scripts/docker/install_linux.sh bm1684 install ./bm1684-gate-a.ini gate-a
+bash .scripts/docker/install_linux.sh bm1684 status gate-a
+```
+
+若要在本機 WEB 建立和管理演算法任務，在 BM1684 主機上安裝 edge 模式。
+
+```bash
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=bm1684 bash .scripts/docker/install_linux.sh install
+```
+
+[BM1684 建置與部署說明](RUNTIME-BM1684/README.md)
 
 **⑤ BM1688 / CV186X · 單體模式（只裝專用運行時）**
 
@@ -303,9 +323,9 @@ RK3588 模組決定設備能否在本地即時推理並長期穩定運行；緊�
 
 每一路攝影機對應一個受監管任務；同一配置可用 `model_path_1`、`model_path_2` 綁定多個 BModel。BM1688 的單體與集群命令已集中在上方部署矩陣。
 
-### 🧠 昇騰 310B / 310P 邊緣 AI 硬體模組
+### 🧠 昇騰 310B 與 310P 邊緣 AI 執行環境
 
-`RUNTIME-ASCEND-310B` / `RUNTIME-ASCEND-310P` 是 EasyAIoT 為 **Atlas 200I/500 A2（昇騰 310B）** 與 **昇騰 310P 推論裝置** 提供的即時影像執行環境，採用 CANN 8.5.0。FFmpeg 將 RTSP 或本機影片解多工，輸出 H.264/H.265 Annex B 位元流。DVPP VDEC 在裝置上解碼成 NV12 影格，DVPP VPC 等比例縮放並填補邊緣，再直接寫入 OM 模型輸入。靜態 AIPP 完成色彩轉換與正規化後，AscendCL 在 NPU 上非同步推論，CPU 執行 YOLO 後處理並將偵測框映射回原始畫面。
+`RUNTIME-ASCEND-310B` 適用於 **Atlas 200I/500 A2（昇騰 310B）**，`RUNTIME-ASCEND-310P` 適用於 **昇騰 310P 推論裝置**。兩個即時影像執行環境均採用 CANN 8.5.0。FFmpeg 將 RTSP 或本機影片解多工，輸出 H.264/H.265 Annex B 位元流。DVPP VDEC 在裝置上解碼成 NV12 影格，DVPP VPC 等比例縮放並填補邊緣，再直接寫入 OM 模型輸入。靜態 AIPP 完成色彩轉換與正規化後，AscendCL 在 NPU 上非同步推論，CPU 執行 YOLO 後處理並將偵測框映射回原始畫面。
 
 - 在 **310P** 上，NV12 每列步幅向上對齊至 16 位元組，VPC 貼上區域的寬度和左偏移按 16 像素對齊。偵測框依實際處理區域映射回原始畫面。310P 模型的靜態 AIPP 輸入寬度須為 16 的倍數。
 - 每路影片使用獨立程序和 `ascend.vdec_channel`。310B 的解碼通道編號範圍為 0–127，310P 為 0–255。每個程序可載入多個 `.om` 模型，並重複使用各模型的輸入與輸出緩衝區。
@@ -313,26 +333,52 @@ RK3588 模組決定設備能否在本地即時推理並長期穩定運行；緊�
 
 **昇騰 310B / 310P 系統架構**
 
-![昇騰 310B 與 310P 架構圖，顯示 DVPP 硬體解碼、VPC 前處理、AscendCL 推論與 310P 對齊規則](.image/ascend/ascend-310b-architecture.png)
-
-以下命令從儲存庫根目錄執行。先用 `npu-smi info` 確認實際 SoC，並準備對應型號的 `.om` 權重。獨立執行時，將範例 INI 複製為 `RUNTIME-ASCEND-310B/config/gate-a.ini`，填入 RTSP 位址和模型路徑。
-
-**獨立部署並啟動單路任務**
-
-```bash
-bash .scripts/docker/install_linux.sh ascend310b preflight
-sudo bash .scripts/docker/install_linux.sh ascend310b install RUNTIME-ASCEND-310B/config/gate-a.ini gate-a
-bash .scripts/docker/install_linux.sh ascend310b verify gate-a 8200
+```mermaid
+flowchart TB
+    subgraph B["RUNTIME-ASCEND-310B"]
+        B1["FFmpeg"] --> B2["DVPP VDEC → VPC"] --> B3["AscendCL · 310B OM"] --> B4["YOLO + NMS → HTTP"]
+    end
+    subgraph P["RUNTIME-ASCEND-310P"]
+        P1["FFmpeg"] --> P2["DVPP VDEC → VPC"] --> P3["AscendCL · 310P OM"] --> P4["YOLO + NMS → HTTP"]
+    end
 ```
 
-安裝時會啟動任務。手動停止後，可用 `sudo bash .scripts/docker/install_linux.sh ascend310b start gate-a` 再次啟動。
+建置前安裝與晶片相符的 CANN Toolkit 和驅動程式。兩個模組各自包含原始碼、建置指令碼、任務設定和 systemd 服務。請在儲存庫根目錄執行對應晶片的命令。先用 `npu-smi info` 確認實際 SoC，再準備為該型號編譯的 `.om`。
+
+**昇騰 310B · 獨立部署**
+
+```bash
+bash RUNTIME-ASCEND-310B/install_linux.sh build
+cp RUNTIME-ASCEND-310B/config/config.example.ini RUNTIME-ASCEND-310B/config/gate-a.ini
+# 在 gate-a.ini 填入 RTSP、模型與告警接收端。
+sudo bash RUNTIME-ASCEND-310B/install_linux.sh install RUNTIME-ASCEND-310B/config/gate-a.ini gate-a
+bash RUNTIME-ASCEND-310B/install_linux.sh verify gate-a 8200
+```
+
+**昇騰 310P · 獨立部署**
+
+```bash
+bash RUNTIME-ASCEND-310P/install_linux.sh build
+cp RUNTIME-ASCEND-310P/config/config.example.ini RUNTIME-ASCEND-310P/config/gate-a.ini
+# 在 gate-a.ini 填入 RTSP、模型與告警接收端。
+sudo bash RUNTIME-ASCEND-310P/install_linux.sh install RUNTIME-ASCEND-310P/config/gate-a.ini gate-a
+bash RUNTIME-ASCEND-310P/install_linux.sh verify gate-a 8200
+```
 
 **接入本機 VIDEO**
 
-安裝 CANN 和華為 Ascend Docker Runtime 後，在晶片節點安裝 VIDEO。接著在 WEB 新增「即時視訊分析（低延遲）」任務，選擇昇騰執行環境、本機排程和與晶片相符的 OM 模型。
+在目標主機安裝 CANN 和華為 Ascend Docker Runtime，再執行對應晶片的 VIDEO 安裝命令。在 WEB 建立「即時影像分析（低延遲）」任務，選擇對應的昇騰執行環境、本機部署及相符的 OM 模型。
+
+**310B**
 
 ```bash
 sudo EASYAIOT_RUNTIME_TARGET=ascend310b bash VIDEO/install_linux.sh install
+```
+
+**310P**
+
+```bash
+sudo EASYAIOT_RUNTIME_TARGET=ascend310p bash VIDEO/install_linux.sh install
 ```
 
 [RUNTIME-ASCEND-310B](RUNTIME-ASCEND-310B/README.md) · [RUNTIME-ASCEND-310P](RUNTIME-ASCEND-310P/README.md)
@@ -567,7 +613,7 @@ TensorRT engine 必須依目標 GPU 架構與 TensorRT 版本在實際盒子上�
 | **full** 完整版（預設） | <strong>AIoT 智能全棧一體機</strong>（企業級全棧智控一體機、行業物聯網全棧主機、雲邊端一體智能平臺一體機） | ≥ 20 GB | <strong>一箱配齊 IoT + 視頻 + AI</strong>：設備納管、海量接入、智能分析、指揮研判一體化，全量能力長期穩跑；含 <strong>POST 定製研判</strong>與對外業務流轉 | 約 14 GB，全能力開啓仍留足餘量 |
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0 8px 0;">
-<strong>edge 部署入口：</strong>通用主機、RK3588、BM1688、NVIDIA 的單體與集群完整命令統一見上方「edge：單體 / 集群」部署矩陣；本節只說明四檔硬體定位與容量邊界。
+<strong>edge 部署入口</strong>請見上方硬體矩陣和各執行環境章節，其中列出單體及集群部署命令。
 </p>
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">

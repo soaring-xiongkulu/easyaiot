@@ -119,16 +119,17 @@ Puis ouvrez <code>https://&lt;IP-serveur&gt;:8888</code> — compte par défaut 
 Tout vert ? C’est plié — plus simple que vous ne le craigniez. Allez prendre un café plus tôt.
 </p>
 
-### 🧩 edge : autonome / cluster × générique / RK3588 / BM1688 / Ascend 310B / 310P / NVIDIA
+### 🧩 edge : autonome / cluster × générique / RK3588 / BM1684 / BM1688 / Ascend 310B / 310P / NVIDIA
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-Ces trois étapes installent le <strong>mode autonome</strong>, le plus léger. Vous pouvez utiliser un hôte générique ou un runtime dédié à RK3588, BM1688, Ascend 310B / 310P ou NVIDIA. Le tableau indique comment chaque option se raccorde à la plateforme centrale.
+Ces trois étapes installent le <strong>mode autonome</strong>, le plus léger. Vous pouvez utiliser un hôte générique ou un runtime dédié à RK3588, BM1684, BM1688, Ascend 310B / 310P ou NVIDIA. Le tableau indique comment chaque option se raccorde à la plateforme centrale.
 </p>
 
 | | Mode autonome (entrée de menu `standalone`, edge pur) | Mode cluster (entrée de menu `integrated`, cloud-edge) |
 | :-- | :-- | :-- |
-| **Hôte générique** (x86_64 / ARM générique, hors RK3588/BM1688) | WEB + VIDEO + `RUNTIME` générique sur une seule machine, boucle fermée en local | La machine n'héberge que le nœud de calcul `RUNTIME` générique ; elle rejoint une plateforme centrale (standard / full) et ses tâches viennent du centre |
+| **Hôte générique** (x86_64 / ARM générique, hors plateformes à runtime dédié) | WEB + VIDEO + `RUNTIME` générique sur une seule machine, boucle fermée en local | La machine n'héberge que le nœud de calcul `RUNTIME` générique ; elle rejoint une plateforme centrale (standard / full) et ses tâches viennent du centre |
 | **RK3588** | Seul `RUNTIME-RK3588` est installé ; les tâches vivent dans le manifeste local du boîtier, sans centre | Même runtime + Agent MQTT ; le boîtier apparaît dans le menu **Edge Computing** du WEB central |
+| **BM1684** | `RUNTIME-BM1684` s’exécute en mode autonome ou avec VIDEO en local. Il utilise un `.bmodel` compilé pour BM1684. | VIDEO sélectionne `bm1684` et démarre les tâches sur l’hôte BM1684. |
 | **BM1688 / CV186X** | `RUNTIME-BM1688` seul ou associé à WEB + VIDEO local ; les tâches restent sur la puce | La distribution iot-node distante est désactivée ; VIDEO sélectionne la cible temps réel dédiée directement sur le boîtier |
 | **Ascend 310B** | `RUNTIME-ASCEND-310B` Décodage DVPP et plusieurs modèles OM par flux, en mode autonome ou comme tâche VIDEO locale en temps réel. | VIDEO démarre et arrête le Runtime sur le nœud Ascend. Les alertes et les signaux de présence passent par HTTP. |
 | **Ascend 310P** | `RUNTIME-ASCEND-310P` Décodage DVPP et plusieurs modèles OM par flux, en mode autonome ou comme tâche VIDEO locale en temps réel. | VIDEO démarre et arrête le Runtime sur le nœud Ascend. Les alertes et les signaux de présence passent par HTTP. |
@@ -201,6 +202,25 @@ Renseignez la section `control_plane` ainsi (l'exemple a déjà `enabled` activ�
 "node_name": "Parc Nord-RK3588-01"
 }
 ```
+
+**BM1684 · mode autonome**
+
+Installez le SOPHONSDK adapté à l’appareil et préparez un `.bmodel` compilé pour BM1684.
+
+```bash
+cp RUNTIME-BM1684/config/config.example.ini ./bm1684-gate-a.ini
+# Renseignez l’URL RTSP, le modèle et la destination des alertes dans bm1684-gate-a.ini.
+sudo bash .scripts/docker/install_linux.sh bm1684 install ./bm1684-gate-a.ini gate-a
+bash .scripts/docker/install_linux.sh bm1684 status gate-a
+```
+
+Pour gérer les tâches dans le WEB local, installez le profil edge sur l’hôte BM1684.
+
+```bash
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=bm1684 bash .scripts/docker/install_linux.sh install
+```
+
+[Guide de compilation et de déploiement BM1684](RUNTIME-BM1684/README.md)
 
 **⑤ BM1688 / CV186X · mode autonome (runtime dédié uniquement)**
 
@@ -303,9 +323,9 @@ Rattaché au centre, le boîtier apparaît dans le menu indépendant **Edge Comp
 
 Chaque caméra dispose d'une tâche supervisée ; `model_path_1`, `model_path_2`, etc. associent plusieurs BModels à un flux. Les commandes BM1688 autonome et cluster sont centralisées dans la matrice ci-dessus.
 
-### 🧠 Module Edge AI Ascend 310B / 310P
+### 🧠 Runtimes edge Ascend 310B et 310P
 
-`RUNTIME-ASCEND-310B` / `RUNTIME-ASCEND-310P` est le runtime vidéo temps réel d'EasyAIoT pour **Atlas 200I/500 A2 (Ascend 310B)** et les **appareils d’inférence Ascend 310P**, basé sur CANN 8.5.0. FFmpeg démultiplexe les flux RTSP ou les fichiers locaux en H.264/H.265 au format Annex B. DVPP VDEC décode la vidéo en NV12 dans la mémoire de l'accélérateur. DVPP VPC redimensionne l'image en conservant ses proportions, la complète et écrit directement dans le tampon d'entrée du modèle OM. L'AIPP statique convertit et normalise les couleurs, puis AscendCL exécute l'inférence asynchrone sur le NPU. Le CPU traite la sortie YOLO et ramène les cadres de détection aux coordonnées de l'image source.
+`RUNTIME-ASCEND-310B` et `RUNTIME-ASCEND-310P` sont les deux runtimes vidéo temps réel d’EasyAIoT pour **Atlas 200I/500 A2 (Ascend 310B)** et les **appareils d’inférence Ascend 310P**. Ils utilisent CANN 8.5.0. FFmpeg démultiplexe les flux RTSP ou les fichiers locaux en H.264/H.265 au format Annex B. DVPP VDEC décode la vidéo en NV12 dans la mémoire de l'accélérateur. DVPP VPC redimensionne l'image en conservant ses proportions, la complète et écrit directement dans le tampon d'entrée du modèle OM. L'AIPP statique convertit et normalise les couleurs, puis AscendCL exécute l'inférence asynchrone sur le NPU. Le CPU traite la sortie YOLO et ramène les cadres de détection aux coordonnées de l'image source.
 
 - Sur **310P**, le runtime aligne le pas de ligne NV12 sur 16 octets, et la largeur ainsi que le décalage gauche de la zone de collage VPC sur 16 pixels. Il utilise cette zone pour ramener les cadres aux coordonnées d’origine. La largeur d’entrée de l’AIPP statique doit être un multiple de 16.
 - Chaque flux utilise son propre processus et son propre `ascend.vdec_channel`. Les identifiants de canal vont de 0 à 127 sur 310B et de 0 à 255 sur 310P. Un processus peut exécuter plusieurs modèles `.om` avec des tampons d’entrée et de sortie réutilisables.
@@ -313,26 +333,52 @@ Chaque caméra dispose d'une tâche supervisée ; `model_path_1`, `model_path_2`
 
 **Architecture système Ascend 310B / 310P**
 
-![Architecture Ascend 310B et 310P avec traitement vidéo DVPP et règles d’alignement 310P](.image/ascend/ascend-310b-architecture.png)
-
-Exécutez ces commandes à la racine du dépôt. Vérifiez le SoC exact avec `npu-smi info` et préparez le modèle `.om` correspondant. En mode autonome, copiez le fichier INI d’exemple vers `RUNTIME-ASCEND-310B/config/gate-a.ini` et renseignez l’URL RTSP et le chemin du modèle.
-
-**Déployer et démarrer une tâche autonome**
-
-```bash
-bash .scripts/docker/install_linux.sh ascend310b preflight
-sudo bash .scripts/docker/install_linux.sh ascend310b install RUNTIME-ASCEND-310B/config/gate-a.ini gate-a
-bash .scripts/docker/install_linux.sh ascend310b verify gate-a 8200
+```mermaid
+flowchart TB
+    subgraph B["RUNTIME-ASCEND-310B"]
+        B1["FFmpeg"] --> B2["DVPP VDEC → VPC"] --> B3["AscendCL · 310B OM"] --> B4["YOLO + NMS → HTTP"]
+    end
+    subgraph P["RUNTIME-ASCEND-310P"]
+        P1["FFmpeg"] --> P2["DVPP VDEC → VPC"] --> P3["AscendCL · 310P OM"] --> P4["YOLO + NMS → HTTP"]
+    end
 ```
 
-L’installation démarre la tâche. Après un arrêt manuel, relancez-la avec `sudo bash .scripts/docker/install_linux.sh ascend310b start gate-a`.
+Installez le CANN Toolkit et les pilotes correspondant à la puce avant la compilation. Chaque runtime possède son propre code source, ses scripts de compilation, sa configuration et son service systemd. Exécutez les commandes correspondant à votre puce depuis la racine du dépôt. Vérifiez le SoC avec `npu-smi info` et préparez un modèle `.om` compilé pour ce SoC.
 
-**Utiliser VIDEO en local**
+**Ascend 310B · déploiement autonome**
 
-Installez CANN et Ascend Docker Runtime de Huawei avant d’installer VIDEO sur le nœud Ascend. Dans WEB, créez une tâche d’analyse vidéo temps réel à faible latence, puis choisissez Ascend, la planification locale et le modèle OM correspondant.
+```bash
+bash RUNTIME-ASCEND-310B/install_linux.sh build
+cp RUNTIME-ASCEND-310B/config/config.example.ini RUNTIME-ASCEND-310B/config/gate-a.ini
+# Renseignez l’URL RTSP, le modèle et la destination des alertes dans gate-a.ini.
+sudo bash RUNTIME-ASCEND-310B/install_linux.sh install RUNTIME-ASCEND-310B/config/gate-a.ini gate-a
+bash RUNTIME-ASCEND-310B/install_linux.sh verify gate-a 8200
+```
+
+**Ascend 310P · déploiement autonome**
+
+```bash
+bash RUNTIME-ASCEND-310P/install_linux.sh build
+cp RUNTIME-ASCEND-310P/config/config.example.ini RUNTIME-ASCEND-310P/config/gate-a.ini
+# Renseignez l’URL RTSP, le modèle et la destination des alertes dans gate-a.ini.
+sudo bash RUNTIME-ASCEND-310P/install_linux.sh install RUNTIME-ASCEND-310P/config/gate-a.ini gate-a
+bash RUNTIME-ASCEND-310P/install_linux.sh verify gate-a 8200
+```
+
+**Utilisation avec VIDEO en local**
+
+Installez CANN et Huawei Ascend Docker Runtime sur l’hôte cible, puis lancez la commande VIDEO correspondant à la puce. Dans WEB, créez une tâche d’analyse vidéo temps réel à faible latence et sélectionnez le runtime Ascend, l’exécution locale et le modèle OM correspondants.
+
+**310B**
 
 ```bash
 sudo EASYAIOT_RUNTIME_TARGET=ascend310b bash VIDEO/install_linux.sh install
+```
+
+**310P**
+
+```bash
+sudo EASYAIOT_RUNTIME_TARGET=ascend310p bash VIDEO/install_linux.sh install
 ```
 
 [RUNTIME-ASCEND-310B](RUNTIME-ASCEND-310B/README.md) · [RUNTIME-ASCEND-310P](RUNTIME-ASCEND-310P/README.md)
@@ -558,7 +604,7 @@ Beaucoup de projets IoT intelligents butent au déploiement : <strong>les foncti
 | **full** Complet (défaut) | <strong>Tout-en-un full-stack AIoT</strong> (tout-en-un pilotage full-stack entreprise, hôte IoT full-stack sectoriel, plateforme intelligente cloud-bord-périphérique) | ≥ 20 GB | <strong>IoT + vidéo + IA en une boîte</strong> : gestion des appareils, accès massif, analyse intelligente, commandement unifié — capacités complètes à long terme ; inclut <strong>jugement personnalisé POST</strong> et flux métier externe | ~14 GB, pleine capacité avec marge |
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0 8px 0;">
-<strong>Entrée de déploiement edge :</strong> les commandes autonomes et cluster complètes pour hôtes génériques, RK3588, BM1688 et NVIDIA sont centralisées dans la matrice « edge : autonome / cluster » ci-dessus. Cette section décrit uniquement le positionnement et les limites de capacité des quatre profils.
+Pour les commandes de déploiement autonome et en cluster, consultez la matrice matérielle ci-dessus et les sections de chaque runtime.
 </p>
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">

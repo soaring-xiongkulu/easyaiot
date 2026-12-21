@@ -119,16 +119,17 @@ Then open <code>https://&lt;server-ip&gt;:8888</code> — default <code>admin</c
 All green? You’re done—easier than you feared. Go grab that coffee early.
 </p>
 
-### 🧩 edge: standalone / cluster × generic / RK3588 / BM1688 / Ascend 310B / 310P / NVIDIA
+### 🧩 edge: standalone / cluster × generic / RK3588 / BM1684 / BM1688 / Ascend 310B / 310P / NVIDIA
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-Those three steps give you the lightest <strong>standalone mode</strong>. Choose a generic host or a dedicated runtime for RK3588, BM1688, Ascend 310B / 310P, or NVIDIA. The table shows how each option connects to the central platform.
+Those three steps give you the lightest <strong>standalone mode</strong>. Choose a generic host or a dedicated runtime for RK3588, BM1684, BM1688, Ascend 310B / 310P, or NVIDIA. The table shows how each option connects to the central platform.
 </p>
 
 | | Standalone mode (menu item `standalone`, pure edge) | Cluster mode (menu item `integrated`, cloud-edge) |
 | :-- | :-- | :-- |
 | **Generic host** (x86_64 / generic ARM, excluding dedicated chip runtimes) | WEB + VIDEO + generic `RUNTIME` on one machine, closing the loop locally | This machine only runs the generic `RUNTIME` compute node; it joins a central platform (standard / full) and its tasks come from the center |
 | **RK3588** | Only `RUNTIME-RK3588` is installed; tasks live in the box's local manifest, no center needed | Same runtime + MQTT Agent; the box shows up in the central WEB **Edge Computing** menu |
+| **BM1684** | Run `RUNTIME-BM1684` standalone or use local VIDEO for real-time tasks with a BM1684 `.bmodel`. | VIDEO selects `bm1684` and starts tasks on the BM1684 host. |
 | **BM1688 / CV186X** | Install only `RUNTIME-BM1688`, or pair it with local WEB + VIDEO; tasks stay on this chip | Remote iot-node distribution is intentionally disabled for now; VIDEO selects the dedicated realtime target on the BM1688 box itself |
 | **Ascend 310B** | `RUNTIME-ASCEND-310B` runs DVPP decoding and multiple OM models per stream, either standalone or as a local VIDEO real-time task. | VIDEO starts and stops the Runtime on the Ascend node. Alerts and heartbeats use HTTP. |
 | **Ascend 310P** | `RUNTIME-ASCEND-310P` runs DVPP decoding and multiple OM models per stream, either standalone or as a local VIDEO real-time task. | VIDEO starts and stops the Runtime on the Ascend node. Alerts and heartbeats use HTTP. |
@@ -205,6 +206,25 @@ Fill in the `control_plane` section like this (the example already has `enabled`
 "node_name": "Park North-RK3588-01"
 }
 ```
+
+**BM1684 · standalone runtime**
+
+Install the matching SOPHONSDK and prepare a `.bmodel` compiled for BM1684.
+
+```bash
+cp RUNTIME-BM1684/config/config.example.ini ./bm1684-gate-a.ini
+# Set the RTSP URL, model and alert destination in bm1684-gate-a.ini.
+sudo bash .scripts/docker/install_linux.sh bm1684 install ./bm1684-gate-a.ini gate-a
+bash .scripts/docker/install_linux.sh bm1684 status gate-a
+```
+
+To use the local WEB and VIDEO task interface, install the edge profile on the BM1684 host.
+
+```bash
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=bm1684 bash .scripts/docker/install_linux.sh install
+```
+
+[BM1684 build and deployment guide](RUNTIME-BM1684/README.md)
 
 **⑤ BM1688 / CV186X · standalone mode (dedicated runtime only)**
 
@@ -317,26 +337,52 @@ Each camera has one supervised task, while `model_path_1`, `model_path_2`, and s
 
 **Ascend 310B / 310P system architecture**
 
-![Ascend 310B and 310P architecture showing the DVPP video pipeline and 310P alignment rules](.image/ascend/ascend-310b-architecture.png)
-
-The commands below use 310B. For 310P, use `ascend310p` and its module directory. Check the exact SoC with `npu-smi info` and prepare a matching `.om` model. For standalone use, copy the sample INI to `RUNTIME-ASCEND-310B/config/gate-a.ini` and set the RTSP URL and model path.
-
-**Deploy and start a standalone task**
-
-```bash
-bash .scripts/docker/install_linux.sh ascend310b preflight
-sudo bash .scripts/docker/install_linux.sh ascend310b install RUNTIME-ASCEND-310B/config/gate-a.ini gate-a
-bash .scripts/docker/install_linux.sh ascend310b verify gate-a 8200
+```mermaid
+flowchart TB
+    subgraph B["RUNTIME-ASCEND-310B"]
+        B1["FFmpeg"] --> B2["DVPP VDEC → VPC"] --> B3["AscendCL · 310B OM"] --> B4["YOLO + NMS → HTTP"]
+    end
+    subgraph P["RUNTIME-ASCEND-310P"]
+        P1["FFmpeg"] --> P2["DVPP VDEC → VPC"] --> P3["AscendCL · 310P OM"] --> P4["YOLO + NMS → HTTP"]
+    end
 ```
 
-Installation starts the task. After stopping it manually, start it again with `sudo bash .scripts/docker/install_linux.sh ascend310b start gate-a`.
+Install the CANN Toolkit and drivers for your chip before building. Each runtime ships its own source, build scripts, configuration and systemd service. Run the commands for your chip from the repository root. Check the exact SoC with `npu-smi info` and prepare a matching `.om` model.
+
+**Ascend 310B · standalone deployment**
+
+```bash
+bash RUNTIME-ASCEND-310B/install_linux.sh build
+cp RUNTIME-ASCEND-310B/config/config.example.ini RUNTIME-ASCEND-310B/config/gate-a.ini
+# Set the RTSP URL, model and alert destination in gate-a.ini.
+sudo bash RUNTIME-ASCEND-310B/install_linux.sh install RUNTIME-ASCEND-310B/config/gate-a.ini gate-a
+bash RUNTIME-ASCEND-310B/install_linux.sh verify gate-a 8200
+```
+
+**Ascend 310P · standalone deployment**
+
+```bash
+bash RUNTIME-ASCEND-310P/install_linux.sh build
+cp RUNTIME-ASCEND-310P/config/config.example.ini RUNTIME-ASCEND-310P/config/gate-a.ini
+# Set the RTSP URL, model and alert destination in gate-a.ini.
+sudo bash RUNTIME-ASCEND-310P/install_linux.sh install RUNTIME-ASCEND-310P/config/gate-a.ini gate-a
+bash RUNTIME-ASCEND-310P/install_linux.sh verify gate-a 8200
+```
 
 **Run with local VIDEO**
 
-Install CANN and Huawei Ascend Docker Runtime before installing VIDEO on the Ascend node. In WEB, create a low-latency real-time video analysis task and select Ascend, local scheduling, and the matching OM model.
+Install CANN and Huawei Ascend Docker Runtime on the target host. Run the VIDEO install command for that chip. In WEB, create a low-latency real-time video analysis task with the matching Ascend target, local scheduling and an OM model for that SoC.
+
+**310B**
 
 ```bash
 sudo EASYAIOT_RUNTIME_TARGET=ascend310b bash VIDEO/install_linux.sh install
+```
+
+**310P**
+
+```bash
+sudo EASYAIOT_RUNTIME_TARGET=ascend310p bash VIDEO/install_linux.sh install
 ```
 
 [RUNTIME-ASCEND-310B](RUNTIME-ASCEND-310B/README.md) · [RUNTIME-ASCEND-310P](RUNTIME-ASCEND-310P/README.md)
@@ -578,7 +624,7 @@ Many intelligent IoT projects stall at deployment: <strong>full features won't f
 | **full** Full (default) | <strong>AIoT full-stack all-in-one</strong> (enterprise full-stack control all-in-one, industry IoT full-stack host, cloud-edge-device smart platform all-in-one) | ≥ 20 GB | <strong>IoT + video + AI in one box</strong>: device management, massive access, intelligent analysis, command and judgment unified—full capabilities long-term; includes <strong>POST custom judgment</strong> and outbound business flow | ~14 GB, full features with headroom |
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0 8px 0;">
-<strong>Edge deployment entry:</strong> the complete standalone and cluster commands for generic hosts, RK3588, BM1688 and NVIDIA are centralized in the **edge: standalone / cluster** matrix above. This section only explains hardware-tier positioning and capacity boundaries.
+<strong>Edge deployment:</strong> see the hardware matrix above and the runtime sections for standalone and cluster commands.
 </p>
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">

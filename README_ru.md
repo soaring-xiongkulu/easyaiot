@@ -119,16 +119,17 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 Всё зелёное? Готово — проще, чем казалось. Можно раньше взять кофе.
 </p>
 
-### 🧩 edge: автономный / кластерный × обычный / RK3588 / BM1688 / Ascend 310B / 310P / NVIDIA
+### 🧩 edge: автономный / кластерный × обычный / RK3588 / BM1684 / BM1688 / Ascend 310B / 310P / NVIDIA
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-Эти три шага дают самый лёгкий <strong>автономный режим</strong>. Можно использовать обычный хост или специализированную среду для RK3588, BM1688, Ascend 310B / 310P либо NVIDIA. В таблице показано, как каждый вариант подключается к центральной платформе.
+Эти три шага дают самый лёгкий <strong>автономный режим</strong>. Можно использовать обычный хост или специализированную среду для RK3588, BM1684, BM1688, Ascend 310B / 310P либо NVIDIA. В таблице показано, как каждый вариант подключается к центральной платформе.
 </p>
 
 | | Автономный режим (пункт меню `standalone`, чистый edge) | Кластерный режим (пункт меню `integrated`, облако-край) |
 | :-- | :-- | :-- |
-| **Обычный хост** (x86_64 / универсальный ARM, кроме RK3588/BM1688) | WEB + VIDEO + универсальный `RUNTIME` на одной машине, контур замкнут локально | На машине ставится только универсальный вычислительный узел `RUNTIME`; она подключается к центральной платформе (standard / full), задачи приходят из центра |
+| **Обычный хост** (x86_64 / универсальный ARM, кроме платформ со специализированной средой выполнения) | WEB + VIDEO + универсальный `RUNTIME` на одной машине, контур замкнут локально | На машине ставится только универсальный вычислительный узел `RUNTIME`; она подключается к центральной платформе (standard / full), задачи приходят из центра |
 | **RK3588** | Ставится только `RUNTIME-RK3588`; задачи описаны в локальном манифесте блока, центр не нужен | Тот же рантайм + MQTT Agent; блок появляется в меню **Edge Computing** центрального WEB |
+| **BM1684** | `RUNTIME-BM1684` работает автономно или с локальным VIDEO и использует `.bmodel`, скомпилированную для BM1684. | VIDEO выбирает `bm1684` и запускает задачи на узле BM1684. |
 | **BM1688 / CV186X** | Только `RUNTIME-BM1688` или вместе с локальными WEB + VIDEO; задачи выполняются на этой микросхеме | Удалённая доставка через iot-node отключена; VIDEO выбирает специальную realtime-цель непосредственно на блоке BM1688 |
 | **Ascend 310B** | `RUNTIME-ASCEND-310B` Аппаратное декодирование DVPP и несколько моделей OM на поток в автономном режиме или в локальной задаче VIDEO в реальном времени. | VIDEO запускает и останавливает Runtime на узле Ascend. Оповещения и сигналы активности передаются по HTTP. |
 | **Ascend 310P** | `RUNTIME-ASCEND-310P` Аппаратное декодирование DVPP и несколько моделей OM на поток в автономном режиме или в локальной задаче VIDEO в реальном времени. | VIDEO запускает и останавливает Runtime на узле Ascend. Оповещения и сигналы активности передаются по HTTP. |
@@ -201,6 +202,25 @@ bash .scripts/docker/install_linux.sh rk3588 start      # Запуск; stop | r
 "node_name": "Парк Северный-RK3588-01"
 }
 ```
+
+**BM1684 · автономный режим**
+
+Установите подходящий SOPHONSDK и подготовьте модель `.bmodel`, скомпилированную для BM1684.
+
+```bash
+cp RUNTIME-BM1684/config/config.example.ini ./bm1684-gate-a.ini
+# Укажите адрес RTSP, модель и получателя оповещений в bm1684-gate-a.ini.
+sudo bash .scripts/docker/install_linux.sh bm1684 install ./bm1684-gate-a.ini gate-a
+bash .scripts/docker/install_linux.sh bm1684 status gate-a
+```
+
+Для управления задачами из локального WEB установите профиль edge на узле BM1684.
+
+```bash
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=bm1684 bash .scripts/docker/install_linux.sh install
+```
+
+[Сборка и развёртывание BM1684](RUNTIME-BM1684/README.md)
 
 **⑤ BM1688 / CV186X · автономный режим (только специализированный runtime)**
 
@@ -303,9 +323,9 @@ EasyAIoT — это интеллектуальная платформа Инте
 
 Каждая камера получает отдельную контролируемую задачу; `model_path_1`, `model_path_2` привязывают несколько BModel к одному потоку. Команды BM1688 для автономного и кластерного режимов собраны в матрице выше.
 
-### 🧠 Периферийный ИИ-модуль Ascend 310B / 310P
+### 🧠 Периферийные среды выполнения Ascend 310B и 310P
 
-`RUNTIME-ASCEND-310B` / `RUNTIME-ASCEND-310P` — среда EasyAIoT для обработки видео в реальном времени на **Atlas 200I/500 A2 (Ascend 310B)** и **устройствах вывода Ascend 310P** с CANN 8.5.0. FFmpeg извлекает поток H.264/H.265 в формате Annex B из RTSP или локального файла. DVPP VDEC декодирует кадры NV12 в памяти ускорителя, а DVPP VPC масштабирует их с сохранением пропорций, добавляет поля и записывает результат во входной буфер модели OM. Статический AIPP выполняет цветовое преобразование и нормализацию, после чего AscendCL запускает асинхронный вывод на NPU. CPU обрабатывает выход YOLO и переводит координаты рамок в систему координат исходного кадра.
+`RUNTIME-ASCEND-310B` и `RUNTIME-ASCEND-310P` — отдельные среды обработки видео в реальном времени для **Atlas 200I/500 A2 (Ascend 310B)** и **устройств вывода Ascend 310P** соответственно. Обе используют CANN 8.5.0. FFmpeg извлекает поток H.264/H.265 в формате Annex B из RTSP или локального файла. DVPP VDEC декодирует кадры NV12 в памяти ускорителя, а DVPP VPC масштабирует их с сохранением пропорций, добавляет поля и записывает результат во входной буфер модели OM. Статический AIPP выполняет цветовое преобразование и нормализацию, после чего AscendCL запускает асинхронный вывод на NPU. CPU обрабатывает выход YOLO и переводит координаты рамок в систему координат исходного кадра.
 
 - На **310P** шаг строки NV12 выравнивается по 16 байтам, а ширина и левое смещение области вставки VPC выравниваются по 16 пикселям. Координаты рамок пересчитываются с учётом фактической области вставки. Ширина входа статического AIPP должна быть кратна 16.
 - Для каждого потока выделяется процесс и отдельный `ascend.vdec_channel`. На 310B допустимы номера каналов от 0 до 127, на 310P от 0 до 255. Один процесс может запускать несколько моделей `.om` с повторным использованием входных и выходных буферов.
@@ -313,26 +333,52 @@ EasyAIoT — это интеллектуальная платформа Инте
 
 **Архитектура Ascend 310B / 310P**
 
-![Архитектура Ascend 310B и 310P с конвейером DVPP и правилами выравнивания 310P](.image/ascend/ascend-310b-architecture.png)
-
-Выполняйте команды из корня репозитория. Уточните модель SoC с помощью `npu-smi info` и подготовьте подходящую модель `.om`. Для автономного режима скопируйте пример INI в `RUNTIME-ASCEND-310B/config/gate-a.ini`, укажите адрес RTSP и путь к модели.
-
-**Развёртывание и запуск автономной задачи**
-
-```bash
-bash .scripts/docker/install_linux.sh ascend310b preflight
-sudo bash .scripts/docker/install_linux.sh ascend310b install RUNTIME-ASCEND-310B/config/gate-a.ini gate-a
-bash .scripts/docker/install_linux.sh ascend310b verify gate-a 8200
+```mermaid
+flowchart TB
+    subgraph B["RUNTIME-ASCEND-310B"]
+        B1["FFmpeg"] --> B2["DVPP VDEC → VPC"] --> B3["AscendCL · 310B OM"] --> B4["YOLO + NMS → HTTP"]
+    end
+    subgraph P["RUNTIME-ASCEND-310P"]
+        P1["FFmpeg"] --> P2["DVPP VDEC → VPC"] --> P3["AscendCL · 310P OM"] --> P4["YOLO + NMS → HTTP"]
+    end
 ```
 
-Установка запускает задачу. После ручной остановки запустите её командой `sudo bash .scripts/docker/install_linux.sh ascend310b start gate-a`.
+Перед сборкой установите CANN Toolkit и драйверы для нужной микросхемы. У каждого модуля свои исходники, скрипты сборки, настройки задач и служба systemd. Выполняйте команды для нужной микросхемы из корня репозитория. Уточните модель SoC с помощью `npu-smi info` и подготовьте подходящую модель `.om`.
 
-**Работа с локальным VIDEO**
+**Ascend 310B · автономное развёртывание**
 
-Перед установкой VIDEO на узле Ascend установите CANN и Huawei Ascend Docker Runtime. В WEB создайте задачу анализа видео в реальном времени с низкой задержкой и выберите Ascend, локальное планирование и подходящую модель OM.
+```bash
+bash RUNTIME-ASCEND-310B/install_linux.sh build
+cp RUNTIME-ASCEND-310B/config/config.example.ini RUNTIME-ASCEND-310B/config/gate-a.ini
+# Укажите адрес RTSP, модель и получателя оповещений в gate-a.ini.
+sudo bash RUNTIME-ASCEND-310B/install_linux.sh install RUNTIME-ASCEND-310B/config/gate-a.ini gate-a
+bash RUNTIME-ASCEND-310B/install_linux.sh verify gate-a 8200
+```
+
+**Ascend 310P · автономное развёртывание**
+
+```bash
+bash RUNTIME-ASCEND-310P/install_linux.sh build
+cp RUNTIME-ASCEND-310P/config/config.example.ini RUNTIME-ASCEND-310P/config/gate-a.ini
+# Укажите адрес RTSP, модель и получателя оповещений в gate-a.ini.
+sudo bash RUNTIME-ASCEND-310P/install_linux.sh install RUNTIME-ASCEND-310P/config/gate-a.ini gate-a
+bash RUNTIME-ASCEND-310P/install_linux.sh verify gate-a 8200
+```
+
+**Подключение локального VIDEO**
+
+Установите CANN и Huawei Ascend Docker Runtime на целевом узле, затем выполните команду установки VIDEO для своей микросхемы. В WEB создайте задачу анализа видео в реальном времени с малой задержкой и выберите нужную среду Ascend, локальное исполнение и подходящую модель OM.
+
+**310B**
 
 ```bash
 sudo EASYAIOT_RUNTIME_TARGET=ascend310b bash VIDEO/install_linux.sh install
+```
+
+**310P**
+
+```bash
+sudo EASYAIOT_RUNTIME_TARGET=ascend310p bash VIDEO/install_linux.sh install
 ```
 
 [RUNTIME-ASCEND-310B](RUNTIME-ASCEND-310B/README.md) · [RUNTIME-ASCEND-310P](RUNTIME-ASCEND-310P/README.md)
@@ -558,7 +604,7 @@ Engine TensorRT необходимо собирать на целевом бло
 | **full** Полный (по умолч.) | <strong>AIoT full-stack «всё в одном»</strong> (корпоративный full-stack, отраслевой IoT full-stack хост, облачно-периферийная платформа) | ≥ 20 GB | <strong>IoT + видео + AI в одной коробке</strong>: управление устройствами, массовый доступ, интеллектуальный анализ, единое командование — полные возможности долгосрочно; включает <strong>кастомное суждение POST</strong> и внешний бизнес-поток | ~14 GB, полный функционал с запасом |
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0 8px 0;">
-<strong>Точка входа edge:</strong> полные команды автономного и кластерного режимов для обычных хостов, RK3588, BM1688 и NVIDIA собраны в матрице «edge: автономный / кластерный» выше. Этот раздел описывает только позиционирование и границы ёмкости четырёх уровней оборудования.
+Команды автономного и кластерного развёртывания приведены в таблице оборудования выше и в разделах отдельных сред выполнения.
 </p>
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">

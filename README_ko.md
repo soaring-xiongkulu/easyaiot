@@ -119,16 +119,17 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 초록불이 떴다면 퇴근입니다 — 생각보다 쉽죠. 오늘 커피는 일찍 마셔도 됩니다.
 </p>
 
-### 🧩 edge: 단독 / 클러스터 × 범용 / RK3588 / BM1688 / Ascend 310B / 310P / NVIDIA
+### 🧩 edge: 단독 / 클러스터 × 범용 / RK3588 / BM1684 / BM1688 / Ascend 310B / 310P / NVIDIA
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-위 세 단계는 가장 가벼운 <strong>단독 모드</strong>입니다. 범용 호스트 또는 RK3588, BM1688, Ascend 310B / 310P, NVIDIA 전용 런타임을 선택할 수 있습니다. 아래 표는 각 런타임의 로컬 실행 방식과 중앙 플랫폼 연결 방식을 보여 줍니다.
+위 세 단계는 가장 가벼운 <strong>단독 모드</strong>입니다. 범용 호스트 또는 RK3588, BM1684, BM1688, Ascend 310B / 310P, NVIDIA 전용 런타임을 선택할 수 있습니다. 아래 표는 각 런타임의 로컬 실행 방식과 중앙 플랫폼 연결 방식을 보여 줍니다.
 </p>
 
 | | 단독 모드 (메뉴 항목 `standalone`, 순수 엣지 형태) | 클러스터 모드 (메뉴 항목 `integrated`, 클라우드-엣지 일체형) |
 | :-- | :-- | :-- |
-| **범용 호스트** (x86_64 / 범용 ARM, RK3588/BM1688 제외) | 한 대의 머신에 WEB + VIDEO + 범용 `RUNTIME`을 설치해 로컬에서 폐루프 | 이 머신에는 범용 `RUNTIME` 연산 노드만 설치하고 중앙 플랫폼(standard / full)에 연결하며, 작업은 중앙에서 내려옵니다 |
+| **범용 호스트** (x86_64 / 범용 ARM, 전용 런타임 대상 제외) | 한 대의 머신에 WEB + VIDEO + 범용 `RUNTIME`을 설치해 로컬에서 폐루프 | 이 머신에는 범용 `RUNTIME` 연산 노드만 설치하고 중앙 플랫폼(standard / full)에 연결하며, 작업은 중앙에서 내려옵니다 |
 | **RK3588** | `RUNTIME-RK3588`만 설치하고 작업은 박스 로컬 매니페스트에 기록, 중앙 불필요 | 동일한 런타임 + MQTT Agent, 박스가 중앙 WEB **Edge Computing** 메뉴에 표시됩니다 |
+| **BM1684** | `RUNTIME-BM1684`를 단독으로 실행하거나 로컬 VIDEO에서 실시간 작업을 실행합니다. BM1684용 `.bmodel`을 사용합니다. | VIDEO가 `bm1684`를 선택하고 BM1684 호스트에서 작업을 시작합니다. |
 | **BM1688 / CV186X** | `RUNTIME-BM1688`만 설치하거나 로컬 WEB + VIDEO와 결합; 작업은 칩 로컬 고정 | 원격 iot-node 배포는 비활성화되며 BM1688 박스의 VIDEO에서 전용 실시간 대상을 선택합니다 |
 | **Ascend 310B** | `RUNTIME-ASCEND-310B` 독립 실행 또는 VIDEO의 로컬 실시간 작업으로 DVPP 디코딩과 스트림별 다중 OM 모델을 지원합니다. | VIDEO가 Ascend 노드에서 런타임을 시작하고 중지합니다. 알람과 하트비트는 HTTP로 전송합니다. |
 | **Ascend 310P** | `RUNTIME-ASCEND-310P` 독립 실행 또는 VIDEO의 로컬 실시간 작업으로 DVPP 디코딩과 스트림별 다중 OM 모델을 지원합니다. | VIDEO가 Ascend 노드에서 런타임을 시작하고 중지합니다. 알람과 하트비트는 HTTP로 전송합니다. |
@@ -201,6 +202,25 @@ bash .scripts/docker/install_linux.sh rk3588 start      # 시작; stop | restart
 "node_name": "파크 북구-RK3588-01"
 }
 ```
+
+**BM1684 · 단독 실행**
+
+장치에 맞는 SOPHONSDK를 설치하고 BM1684용으로 컴파일한 `.bmodel`을 준비합니다.
+
+```bash
+cp RUNTIME-BM1684/config/config.example.ini ./bm1684-gate-a.ini
+# bm1684-gate-a.ini에 RTSP 주소, 모델 경로와 알림 수신처를 설정합니다.
+sudo bash .scripts/docker/install_linux.sh bm1684 install ./bm1684-gate-a.ini gate-a
+bash .scripts/docker/install_linux.sh bm1684 status gate-a
+```
+
+로컬 WEB에서 알고리즘 작업을 관리하려면 BM1684 호스트에 edge 프로필을 설치합니다.
+
+```bash
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=bm1684 bash .scripts/docker/install_linux.sh install
+```
+
+[BM1684 빌드 및 배포 안내](RUNTIME-BM1684/README.md)
 
 **⑤ BM1688 / CV186X · 단독 모드 (전용 런타임만 설치)**
 
@@ -303,9 +323,9 @@ RK3588 모듈은 장비가 로컬에서 실시간 추론을 수행하고 장기�
 
 카메라마다 감독 작업 하나를 두며 `model_path_1`, `model_path_2`로 한 스트림에 여러 BModel을 연결할 수 있습니다. BM1688 단독·클러스터 명령은 위 배포 매트릭스에 모았습니다.
 
-### 🧠 Ascend 310B / 310P 엣지 AI 모듈
+### 🧠 Ascend 310B 및 310P 엣지 런타임
 
-`RUNTIME-ASCEND-310B` / `RUNTIME-ASCEND-310P`는 CANN 8.5.0 기반의 **Atlas 200I/500 A2 (Ascend 310B)**와 **Ascend 310P 추론 장치**용 EasyAIoT 실시간 영상 런타임입니다. FFmpeg는 RTSP나 로컬 파일에서 H.264/H.265 Annex B 비트스트림을 추출합니다. DVPP VDEC는 장치 메모리에 NV12 프레임을 디코딩하고, DVPP VPC는 종횡비를 유지한 채 크기를 조정하고 여백을 채운 프레임을 OM 모델 입력에 직접 씁니다. 정적 AIPP가 색상 변환과 정규화를 수행한 뒤 AscendCL이 NPU에서 비동기 추론을 실행합니다. CPU는 YOLO 출력을 후처리하고 검출 상자를 원본 영상 좌표로 변환합니다.
+`RUNTIME-ASCEND-310B`와 `RUNTIME-ASCEND-310P`는 각각 **Atlas 200I/500 A2 (Ascend 310B)**와 **Ascend 310P 추론 장치**용 실시간 영상 런타임입니다. 두 런타임은 CANN 8.5.0을 사용합니다. FFmpeg는 RTSP나 로컬 파일에서 H.264/H.265 Annex B 비트스트림을 추출합니다. DVPP VDEC는 장치 메모리에 NV12 프레임을 디코딩하고, DVPP VPC는 종횡비를 유지한 채 크기를 조정하고 여백을 채운 프레임을 OM 모델 입력에 직접 씁니다. 정적 AIPP가 색상 변환과 정규화를 수행한 뒤 AscendCL이 NPU에서 비동기 추론을 실행합니다. CPU는 YOLO 출력을 후처리하고 검출 상자를 원본 영상 좌표로 변환합니다.
 
 - **310P**에서는 NV12 행 스트라이드를 16바이트에 맞추고 VPC 붙여넣기 영역의 너비와 왼쪽 오프셋을 16픽셀에 맞춥니다. 정렬된 실제 영역을 기준으로 검출 상자를 원본 좌표로 변환합니다. 정적 AIPP 입력 너비는 16의 배수여야 합니다.
 - 스트림마다 프로세스 하나와 고유한 `ascend.vdec_channel`을 사용합니다. 채널 번호 범위는 310B에서 0–127, 310P에서 0–255입니다. 하나의 프로세스에서 모델별 입출력 버퍼를 재사용하며 여러 `.om` 모델을 실행할 수 있습니다.
@@ -313,26 +333,52 @@ RK3588 모듈은 장비가 로컬에서 실시간 추론을 수행하고 장기�
 
 **Ascend 310B / 310P 시스템 아키텍처**
 
-![DVPP 영상 처리 경로와 310P 정렬 규칙을 보여 주는 Ascend 310B 및 310P 아키텍처](.image/ascend/ascend-310b-architecture.png)
-
-저장소 루트에서 다음 명령을 실행합니다. `npu-smi info`로 정확한 SoC를 확인하고 해당 칩에 맞는 `.om` 모델을 준비합니다. 독립 실행 시 예제 INI를 `RUNTIME-ASCEND-310B/config/gate-a.ini`로 복사한 뒤 RTSP 주소와 모델 경로를 설정합니다.
-
-**독립 작업 배포 및 시작**
-
-```bash
-bash .scripts/docker/install_linux.sh ascend310b preflight
-sudo bash .scripts/docker/install_linux.sh ascend310b install RUNTIME-ASCEND-310B/config/gate-a.ini gate-a
-bash .scripts/docker/install_linux.sh ascend310b verify gate-a 8200
+```mermaid
+flowchart TB
+    subgraph B["RUNTIME-ASCEND-310B"]
+        B1["FFmpeg"] --> B2["DVPP VDEC → VPC"] --> B3["AscendCL · 310B OM"] --> B4["YOLO + NMS → HTTP"]
+    end
+    subgraph P["RUNTIME-ASCEND-310P"]
+        P1["FFmpeg"] --> P2["DVPP VDEC → VPC"] --> P3["AscendCL · 310P OM"] --> P4["YOLO + NMS → HTTP"]
+    end
 ```
 
-설치하면 작업이 시작됩니다. 수동으로 중지한 뒤에는 `sudo bash .scripts/docker/install_linux.sh ascend310b start gate-a`로 다시 시작합니다.
+빌드 전에 칩에 맞는 CANN Toolkit과 드라이버를 설치합니다. 각 모듈에는 소스 코드, 빌드 스크립트, 작업 설정과 systemd 서비스가 따로 들어 있습니다. 저장소 루트에서 해당 칩의 명령을 실행합니다. `npu-smi info`로 SoC 모델을 확인한 후 그 모델용으로 컴파일한 `.om`을 준비합니다.
 
-**로컬 VIDEO와 연동**
+**Ascend 310B · 단독 배포**
 
-CANN과 Huawei Ascend Docker Runtime을 설치한 뒤 Ascend 노드에 VIDEO를 설치합니다. WEB에서 저지연 실시간 영상 분석 작업을 만들고 Ascend 런타임, 로컬 스케줄링, 대상 칩에 맞는 OM 모델을 선택합니다.
+```bash
+bash RUNTIME-ASCEND-310B/install_linux.sh build
+cp RUNTIME-ASCEND-310B/config/config.example.ini RUNTIME-ASCEND-310B/config/gate-a.ini
+# gate-a.ini에 RTSP 주소, 모델 경로와 알림 수신처를 설정합니다.
+sudo bash RUNTIME-ASCEND-310B/install_linux.sh install RUNTIME-ASCEND-310B/config/gate-a.ini gate-a
+bash RUNTIME-ASCEND-310B/install_linux.sh verify gate-a 8200
+```
+
+**Ascend 310P · 단독 배포**
+
+```bash
+bash RUNTIME-ASCEND-310P/install_linux.sh build
+cp RUNTIME-ASCEND-310P/config/config.example.ini RUNTIME-ASCEND-310P/config/gate-a.ini
+# gate-a.ini에 RTSP 주소, 모델 경로와 알림 수신처를 설정합니다.
+sudo bash RUNTIME-ASCEND-310P/install_linux.sh install RUNTIME-ASCEND-310P/config/gate-a.ini gate-a
+bash RUNTIME-ASCEND-310P/install_linux.sh verify gate-a 8200
+```
+
+**로컬 VIDEO에 연결**
+
+대상 호스트에 CANN과 Huawei Ascend Docker Runtime을 설치한 뒤 칩에 맞는 VIDEO 설치 명령을 실행합니다. WEB에서 저지연 실시간 영상 분석 작업을 만들고 해당 Ascend 런타임, 로컬 배포 및 OM 모델을 선택합니다.
+
+**310B**
 
 ```bash
 sudo EASYAIOT_RUNTIME_TARGET=ascend310b bash VIDEO/install_linux.sh install
+```
+
+**310P**
+
+```bash
+sudo EASYAIOT_RUNTIME_TARGET=ascend310p bash VIDEO/install_linux.sh install
 ```
 
 [RUNTIME-ASCEND-310B](RUNTIME-ASCEND-310B/README.md) · [RUNTIME-ASCEND-310P](RUNTIME-ASCEND-310P/README.md)
@@ -558,7 +604,7 @@ TensorRT engine은 대상 GPU와 TensorRT 버전에 맞춰 실제 박스에서 �
 | **full** 완전판 (기본) | <strong>AIoT 풀스택 일체기</strong> (엔터프라이즈 풀스택 지능관제 일체기, 산업 IoT 풀스택 호스트, 클라우드-엣지-디바이스 통합 플랫폼) | ≥ 20 GB | <strong>한 박스에 IoT + 영상 + AI</strong>: 장치 통합관리·대량 접속·지능 분석·지휘 판단 일체화, 전량 역량 장기 안정; <strong>POST 맞춤 판정</strong>과 대외 업무 흐름 포함 | 약 14 GB, 전 기능 여유 확보 |
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0 8px 0;">
-<strong>edge 배포 진입점:</strong> 범용 호스트, RK3588, BM1688, NVIDIA의 단독·클러스터 전체 명령은 위 「edge: 단독 / 클러스터」매트릭스에 모았습니다. 이 절은 네 가지 하드웨어 등급의 포지셔닝과 용량 경계만 설명합니다.
+단독 및 클러스터 배포 명령은 위의 하드웨어 표와 각 런타임 절을 참고하세요.
 </p>
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
