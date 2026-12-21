@@ -403,30 +403,52 @@ class NvidiaRuntimeIniTest(unittest.TestCase):
 
 class AscendRuntimeTaskTest(unittest.TestCase):
     def test_detects_supported_socs_and_rejects_other_ascend_devices(self):
-        for name, expected in (('310B4', True), ('Ascend310P3', True), ('Ascend910B', False)):
+        for name, expected in (
+            ('310B4', {'ascend310b'}),
+            ('Ascend310P3', {'ascend310p'}),
+            ('Ascend910B', set()),
+            ('310B4 | 310P3', {'ascend310b', 'ascend310p'}),
+        ):
             with self.subTest(name=name), patch.object(rcs.shutil, 'which', return_value='/bin/npu-smi'), \
                     patch.object(Path, 'glob', return_value=[Path('/dev/davinci0')]), \
                     patch.object(rcs.subprocess, 'run', return_value=SimpleNamespace(stdout=f'| {name} |')):
-                self.assertEqual(rcs._host_is_ascend.__wrapped__(), expected)
+                self.assertEqual(rcs._host_ascend_targets.__wrapped__(), expected)
         with patch.dict(os.environ, {}, clear=True), patch.object(rcs, '_host_is_rk3588', return_value=False), \
+                patch.object(rcs, '_host_is_bm1684', return_value=False), \
                 patch.object(rcs, '_host_is_bm1688', return_value=False), \
                 patch.object(rcs, '_host_is_nvidia', return_value=False), \
-                patch.object(rcs, '_host_is_ascend', return_value=True):
-            self.assertEqual(rcs.resolve_runtime_target(requested='auto'), 'ascend')
+                patch.object(rcs, '_host_ascend_targets', return_value={'ascend310p'}):
+            self.assertEqual(rcs.resolve_runtime_target(requested='auto'), 'ascend310p')
+            self.assertEqual(rcs.resolve_runtime_target(requested='ascend'), 'ascend310p')
+
+    def test_legacy_ascend_requires_an_unambiguous_family(self):
+        task = SimpleNamespace(runtime_target='ascend')
+        with patch.dict(os.environ, {}, clear=True), patch.object(
+            rcs, '_host_ascend_targets', return_value={'ascend310b', 'ascend310p'}
+        ):
+            with self.assertRaisesRegex(ValueError, '明确选择'):
+                rcs.resolve_runtime_target(task)
+            with patch.dict(os.environ, {'EASYAIOT_RUNTIME_TARGET': 'ascend310b'}):
+                self.assertEqual(rcs.resolve_runtime_target(task), 'ascend310b')
+        with self.assertRaisesRegex(ValueError, '本机调度'):
+            rcs.resolve_remote_runtime_target(task)
 
     def test_task_scope_and_model_limit(self):
-        for alias in ('ascend-310b', 'Ascend310P3'):
-            self.assertEqual(rcs.parse_runtime_target(alias), 'ascend')
-        with self.assertRaisesRegex(ValueError, '本机调度'):
-            rcs.resolve_remote_runtime_target(SimpleNamespace(runtime_target='ascend310p'))
-        with self.assertRaisesRegex(ValueError, '只开放实时'):
-            rcs.validate_runtime_task_policy('ascend', 'snap', 'local')
-        with self.assertRaisesRegex(ValueError, '16'):
-            rcs.validate_runtime_model_contract('ascend', range(1, 18))
+        for alias, target, family in (('ascend-310b', 'ascend310b', '310B'), ('Ascend310P3', 'ascend310p', '310P')):
+            with self.subTest(alias=alias):
+                self.assertEqual(rcs.parse_runtime_target(alias), target)
+                self.assertEqual(rcs.runtime_module_name(target), f'RUNTIME-ASCEND-{family}')
+                self.assertEqual(rcs.runtime_bin_env_key(target), f'RUNTIME_ASCEND_{family}_BIN')
+                with self.assertRaisesRegex(ValueError, '本机调度'):
+                    rcs.resolve_remote_runtime_target(SimpleNamespace(runtime_target=target))
+                with self.assertRaisesRegex(ValueError, '只开放实时'):
+                    rcs.validate_runtime_task_policy(target, 'snap', 'local')
+                with self.assertRaisesRegex(ValueError, '16'):
+                    rcs.validate_runtime_model_contract(target, range(1, 18))
 
     def test_local_ini_uses_om_and_http_without_an_rtmp_output(self):
         task = RknnRuntimeIniTest()._task()
-        task.runtime_target = 'ascend'
+        task.runtime_target = 'ascend310p'
         task.task_type = 'realtime'
         task.alert_event_enabled = True
         task.alert_class_names = '["person"]'
@@ -438,16 +460,18 @@ class AscendRuntimeTaskTest(unittest.TestCase):
             names = Path(tmp) / 'coco.names'
             names.write_text('person\n', encoding='utf-8')
             with patch.dict(os.environ, {
-                'RUNTIME_ASCEND_CONFIG_DIR': tmp,
-                'RUNTIME_ASCEND_MODEL_PATH': str(model_path),
-                'RUNTIME_ASCEND_CLASSES_PATH': str(names),
-                'RUNTIME_ASCEND_DEVICE_ID': '1',
+                'RUNTIME_ASCEND_310P_CONFIG_DIR': tmp,
+                'RUNTIME_ASCEND_310P_MODEL_PATH': str(model_path),
+                'RUNTIME_ASCEND_310P_CLASSES_PATH': str(names),
+                'RUNTIME_ASCEND_310P_DEVICE_ID': '1',
+                'RUNTIME_ASCEND_310B_MODEL_PATH': str(Path(tmp) / 'wrong-chip.om'),
                 'ALGO_BUS_TRANSPORT': 'mqtt',
             }, clear=True), patch('app.utils.service_urls.resolve_alert_hook_url', return_value='http://video/alert'):
                 paths = rcs.generate_runtime_inis(task, log_path=tmp, heartbeat_url='http://video/heartbeat')
                 config = configparser.ConfigParser()
                 config.read(paths[0], encoding='utf-8')
             self.assertEqual(config['ai']['model_path'], str(model_path))
+            self.assertEqual(config['task']['target'], 'ascend310p')
             self.assertEqual(config['ascend']['device_id'], '1')
             self.assertEqual(config['ascend']['vdec_channel'], 'auto')
             self.assertEqual(config['alarm']['alert_hook_url'], 'http://video/alert')
@@ -474,7 +498,7 @@ class AscendRuntimeTaskTest(unittest.TestCase):
             binary.write_text('#!/bin/sh\nprintf "%s\\n%s\\n" "$ASCEND_TEST_VALUE" "$1"\n', encoding='utf-8')
             (folder / 'cann_env.sh').write_text('load_cann_env() { export ASCEND_TEST_VALUE=loaded; }\n', encoding='utf-8')
             ini = folder / 'local task.ini'
-            cmd = rcs.runtime_launch_command(str(binary), str(ini), 'ascend')
+            cmd = rcs.runtime_launch_command(str(binary), str(ini), 'ascend310b')
             result = subprocess.run(cmd, capture_output=True, check=True, text=True)
             self.assertEqual(result.stdout.splitlines(), ['loaded', str(ini)])
 

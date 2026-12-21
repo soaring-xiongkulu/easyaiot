@@ -8,7 +8,7 @@
 #   bash VIDEO/scripts/ensure_runtime_cpp.sh skip-check
 #
 # 目标芯片:
-#   EASYAIOT_RUNTIME_TARGET=auto|generic|rk3588|bm1684|bm1688|nvidia|ascend
+#   EASYAIOT_RUNTIME_TARGET=auto|generic|rk3588|bm1684|bm1688|nvidia|ascend310b|ascend310p
 #   auto（默认）识别 RK3588 / BM1684 SoC / BM1688 / NVIDIA / 昇腾 310B 与 310P
 #
 # 依赖环境变量（可由调用方设置）:
@@ -33,17 +33,29 @@ print_success() { echo -e "${GREEN}[SUCCESS]${NC} $1"; }
 print_warning() { echo -e "${YELLOW}[WARNING]${NC} $1"; }
 print_error() { echo -e "${RED}[ERROR]${NC} $1"; }
 
+probe_ascend_target() {
+  local helper="${EASYAIOT_ROOT}/RUNTIME-ASCEND-COMMON/scripts/detect_target.sh"
+  [[ -r "$helper" ]] || return 1
+  source "$helper"
+  detect_ascend_target
+}
+
 detect_runtime_target() {
   local requested
   requested="$(printf '%s' "${EASYAIOT_RUNTIME_TARGET:-${RUNTIME_TARGET:-auto}}" | tr '[:upper:]' '[:lower:]')"
   requested="${requested//_/-}"
-  if [[ "$requested" =~ ^(ascend-?)?310[bp][0-9]*$ ]]; then echo "ascend"; return 0; fi
+  if [[ "$requested" =~ ^((runtime-)?ascend-?)?(310[bp])[0-9]*$ ]]; then
+    echo "ascend${BASH_REMATCH[3]}"
+    return 0
+  fi
   case "$requested" in
     rk3588|rknn-rk3588|runtime-rk3588|rockchip-rk3588) echo "rk3588"; return 0 ;;
     bm1684|sophon-bm1684|runtime-bm1684|sophgo-bm1684) echo "bm1684"; return 0 ;;
     bm1688|cv186x|sophon-bm1688|runtime-bm1688|sophgo-bm1688) echo "bm1688"; return 0 ;;
     nvidia|runtime-nvidia|tensorrt|nvdec) echo "nvidia"; return 0 ;;
-    ascend|runtime-ascend) echo "ascend"; return 0 ;;
+    ascend|runtime-ascend)
+      probe_ascend_target || { print_error "请明确设置 ascend310b 或 ascend310p" >&2; return 1; }
+      return 0 ;;
     generic|runtime|onnx|cpu|cuda) echo "generic"; return 0 ;;
   esac
   local probe
@@ -80,12 +92,16 @@ detect_runtime_target() {
     echo "nvidia"
     return 0
   fi
-  local report
-  if command -v npu-smi >/dev/null 2>&1 &&
-     report="$(timeout 3 npu-smi info 2>/dev/null)" &&
-     [[ "$(printf '%s' "$report" | tr '[:upper:]' '[:lower:]')" =~ (^|[[:space:][:punct:]])(ascend)?310[bp][0-9]*([[:space:][:punct:]]|$) ]]; then
-    echo "ascend"
+  local detected status
+  if detected="$(probe_ascend_target)"; then
+    echo "$detected"
     return 0
+  else
+    status=$?
+    if [[ "$status" == 2 ]]; then
+      print_error "检测到两种昇腾芯片，请明确设置 ascend310b 或 ascend310p" >&2
+      return 1
+    fi
   fi
   echo "generic"
 }
@@ -190,8 +206,8 @@ wire_runtime_override() {
     wire_sophon_override "$target"
   elif [[ "$target" == "nvidia" ]]; then
     wire_nvidia_override
-  elif [[ "$target" == "ascend" ]]; then
-    wire_ascend_override
+  elif [[ "$target" == ascend310b || "$target" == ascend310p ]]; then
+    wire_ascend_override "$target"
   else
     wire_generic_runtime_override
   fi
@@ -456,52 +472,61 @@ wire_nvidia_override() {
 }
 
 wire_ascend_override() {
-  local module_dir="${EASYAIOT_ROOT}/RUNTIME-ASCEND"
-  local build_dir="${ASCEND_BUILD_DIR:-$module_dir/build}"
+  local target="$1" chip="${1: -4}"
+  chip="${chip^^}"
+  local module="RUNTIME-ASCEND-$chip"
+  local module_dir="${EASYAIOT_ROOT}/$module"
+  local common_dir="${EASYAIOT_ROOT}/RUNTIME-ASCEND-COMMON"
+  local container_dir="/opt/easyaiot/$module"
+  local build_var="ASCEND_${chip}_BUILD_DIR"
+  local device_var="RUNTIME_ASCEND_${chip}_DEVICE_ID"
+  local build_dir="${!build_var:-$module_dir/build}"
   local config_dir="$module_dir/config"
   local override_file="${VIDEO_DIR}/.docker-compose.runtime.override.yaml"
   local cann_env cann_dir
   if [[ ! -x "$build_dir/RUNTIME" ]]; then
-    print_error "未找到 RUNTIME-ASCEND 二进制，请先执行构建"
+    print_error "未找到 $module 二进制，请先执行构建"
     return 1
   fi
-  # shellcheck source=/dev/null
-  source "$module_dir/scripts/cann_env.sh"
+  source "$common_dir/scripts/cann_env.sh"
   cann_env="$(find_cann_env)" || return 1
   cann_dir="$(cd "$(dirname "$cann_env")" && pwd -P)" || return 1
   cann_env="$cann_dir/${cann_env##*/}"
   build_dir="$(cd "$build_dir" && pwd -P)" || return 1
-  mkdir -p "$config_dir"
+  mkdir -p "$config_dir" "$module_dir/build"
   {
     echo "services:"
     echo "  video-service:"
     echo "    runtime: ascend"
     echo "    volumes:"
-    echo "      - \"$module_dir:/opt/easyaiot/RUNTIME-ASCEND:ro\""
-    echo "      - \"$config_dir:/opt/easyaiot/RUNTIME-ASCEND/config:rw\""
+    echo "      - "$module_dir:$container_dir:ro""
+    echo "      - "$common_dir:/opt/easyaiot/RUNTIME-ASCEND-COMMON:ro""
+    echo "      - "$config_dir:$container_dir/config:rw""
     if [[ "$build_dir" != "$module_dir/build" ]]; then
-      mkdir -p "$module_dir/build"
-      echo "      - \"$build_dir:/opt/easyaiot/RUNTIME-ASCEND/build:ro\""
+      echo "      - "$build_dir:$container_dir/build:ro""
     fi
-    echo "      - \"$cann_dir:$cann_dir:ro\""
+    echo "      - "$cann_dir:$cann_dir:ro""
     echo "    environment:"
-    echo "      - \"ASCEND_CANN_ENV=$cann_env\""
-    echo "      - \"ASCEND_VISIBLE_DEVICES=${ASCEND_VISIBLE_DEVICES:-0}\""
-    echo "      - \"RUNTIME_ASCEND_DEVICE_ID=${RUNTIME_ASCEND_DEVICE_ID:-0}\""
+    echo "      - "ASCEND_CANN_ENV=$cann_env""
+    echo "      - "ASCEND_VISIBLE_DEVICES=${ASCEND_VISIBLE_DEVICES:-0}""
+    echo "      - "$device_var=${!device_var:-${RUNTIME_ASCEND_DEVICE_ID:-0}}""
     echo "      - ASCEND_ALLOW_LINK=True"
-    echo "      - EASYAIOT_RUNTIME_TARGET=ascend"
-    echo "      - RUNTIME_ASCEND_BIN=/opt/easyaiot/RUNTIME-ASCEND/build/RUNTIME"
-    echo "      - RUNTIME_ASCEND_CONFIG_DIR=/opt/easyaiot/RUNTIME-ASCEND/config"
+    echo "      - EASYAIOT_RUNTIME_TARGET=$target"
+    echo "      - RUNTIME_ASCEND_${chip}_BIN=$container_dir/build/RUNTIME"
+    echo "      - RUNTIME_ASCEND_${chip}_CONFIG_DIR=$container_dir/config"
   } > "$override_file"
-  print_success "已配置 RUNTIME-ASCEND 与 Ascend Docker Runtime ($override_file)"
+  print_success "已配置 $module 与 Ascend Docker Runtime ($override_file)"
 }
 
 ensure_ascend_runtime() {
-  local module_dir="${EASYAIOT_ROOT}/RUNTIME-ASCEND"
-  if [[ ! -x "${ASCEND_BUILD_DIR:-$module_dir/build}/RUNTIME" ]]; then
+  local target="$1" chip="${1: -4}"
+  chip="${chip^^}"
+  local module_dir="${EASYAIOT_ROOT}/RUNTIME-ASCEND-$chip"
+  local build_var="ASCEND_${chip}_BUILD_DIR"
+  if [[ ! -x "${!build_var:-$module_dir/build}/RUNTIME" ]]; then
     bash "$module_dir/install_linux.sh" build || return 1
   fi
-  wire_ascend_override
+  wire_ascend_override "$target"
 }
 
 wire_generic_runtime_override() {
@@ -726,7 +751,7 @@ ensure_runtime_cpp() {
     rk3588) ensure_rk3588_runtime; return 0 ;;
     bm1684|bm1688) ensure_sophon_runtime "$target"; return ;;
     nvidia) ensure_nvidia_runtime; return 0 ;;
-    ascend) ensure_ascend_runtime; return ;;
+    ascend310b|ascend310p) ensure_ascend_runtime "$target"; return ;;
   esac
 
   local runtime_install="${EASYAIOT_ROOT}/RUNTIME/install_linux.sh"

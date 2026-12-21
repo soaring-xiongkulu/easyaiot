@@ -130,7 +130,8 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 | **범용 호스트** (x86_64 / 범용 ARM, RK3588/BM1688 제외) | 한 대의 머신에 WEB + VIDEO + 범용 `RUNTIME`을 설치해 로컬에서 폐루프 | 이 머신에는 범용 `RUNTIME` 연산 노드만 설치하고 중앙 플랫폼(standard / full)에 연결하며, 작업은 중앙에서 내려옵니다 |
 | **RK3588** | `RUNTIME-RK3588`만 설치하고 작업은 박스 로컬 매니페스트에 기록, 중앙 불필요 | 동일한 런타임 + MQTT Agent, 박스가 중앙 WEB **Edge Computing** 메뉴에 표시됩니다 |
 | **BM1688 / CV186X** | `RUNTIME-BM1688`만 설치하거나 로컬 WEB + VIDEO와 결합; 작업은 칩 로컬 고정 | 원격 iot-node 배포는 비활성화되며 BM1688 박스의 VIDEO에서 전용 실시간 대상을 선택합니다 |
-| **Ascend 310B / 310P** | `RUNTIME-ASCEND` 독립 실행 또는 VIDEO의 로컬 실시간 작업으로 DVPP 디코딩과 스트림별 다중 OM 모델을 지원합니다. | VIDEO가 Ascend 노드에서 런타임을 시작하고 중지합니다. 알람과 하트비트는 HTTP로 전송합니다. |
+| **Ascend 310B** | `RUNTIME-ASCEND-310B` 독립 실행 또는 VIDEO의 로컬 실시간 작업으로 DVPP 디코딩과 스트림별 다중 OM 모델을 지원합니다. | VIDEO가 Ascend 노드에서 런타임을 시작하고 중지합니다. 알람과 하트비트는 HTTP로 전송합니다. |
+| **Ascend 310P** | `RUNTIME-ASCEND-310P` 독립 실행 또는 VIDEO의 로컬 실시간 작업으로 DVPP 디코딩과 스트림별 다중 OM 모델을 지원합니다. | VIDEO가 Ascend 노드에서 런타임을 시작하고 중지합니다. 알람과 하트비트는 HTTP로 전송합니다. |
 | **NVIDIA** | `RUNTIME-NVIDIA`만 설치하거나 WEB + VIDEO와 한 장비로 구성 | VIDEO에서 로컬 NVDEC + CUDA + TensorRT 실시간 대상을 선택하며 정적 engine은 대상 GPU와 TensorRT 버전에 고정됩니다 |
 
 **① 범용 호스트 · 단독 모드** (위 세 단계와 동일)
@@ -304,7 +305,7 @@ RK3588 모듈은 장비가 로컬에서 실시간 추론을 수행하고 장기�
 
 ### 🧠 Ascend 310B / 310P 엣지 AI 모듈
 
-`RUNTIME-ASCEND`는 CANN 8.5.0 기반의 **Atlas 200I/500 A2 (Ascend 310B)**와 **Ascend 310P 추론 장치**용 EasyAIoT 실시간 영상 런타임입니다. FFmpeg는 RTSP나 로컬 파일에서 H.264/H.265 Annex B 비트스트림을 추출합니다. DVPP VDEC는 장치 메모리에 NV12 프레임을 디코딩하고, DVPP VPC는 종횡비를 유지한 채 크기를 조정하고 여백을 채운 프레임을 OM 모델 입력에 직접 씁니다. 정적 AIPP가 색상 변환과 정규화를 수행한 뒤 AscendCL이 NPU에서 비동기 추론을 실행합니다. CPU는 YOLO 출력을 후처리하고 검출 상자를 원본 영상 좌표로 변환합니다.
+`RUNTIME-ASCEND-310B` / `RUNTIME-ASCEND-310P`는 CANN 8.5.0 기반의 **Atlas 200I/500 A2 (Ascend 310B)**와 **Ascend 310P 추론 장치**용 EasyAIoT 실시간 영상 런타임입니다. FFmpeg는 RTSP나 로컬 파일에서 H.264/H.265 Annex B 비트스트림을 추출합니다. DVPP VDEC는 장치 메모리에 NV12 프레임을 디코딩하고, DVPP VPC는 종횡비를 유지한 채 크기를 조정하고 여백을 채운 프레임을 OM 모델 입력에 직접 씁니다. 정적 AIPP가 색상 변환과 정규화를 수행한 뒤 AscendCL이 NPU에서 비동기 추론을 실행합니다. CPU는 YOLO 출력을 후처리하고 검출 상자를 원본 영상 좌표로 변환합니다.
 
 - **310P**에서는 NV12 행 스트라이드를 16바이트에 맞추고 VPC 붙여넣기 영역의 너비와 왼쪽 오프셋을 16픽셀에 맞춥니다. 정렬된 실제 영역을 기준으로 검출 상자를 원본 좌표로 변환합니다. 정적 AIPP 입력 너비는 16의 배수여야 합니다.
 - 스트림마다 프로세스 하나와 고유한 `ascend.vdec_channel`을 사용합니다. 채널 번호 범위는 310B에서 0–127, 310P에서 0–255입니다. 하나의 프로세스에서 모델별 입출력 버퍼를 재사용하며 여러 `.om` 모델을 실행할 수 있습니다.
@@ -314,27 +315,27 @@ RK3588 모듈은 장비가 로컬에서 실시간 추론을 수행하고 장기�
 
 ![DVPP 영상 처리 경로와 310P 정렬 규칙을 보여 주는 Ascend 310B 및 310P 아키텍처](.image/ascend/ascend-310b-architecture.png)
 
-저장소 루트에서 다음 명령을 실행합니다. `npu-smi info`로 정확한 SoC를 확인하고 해당 칩에 맞는 `.om` 모델을 준비합니다. 독립 실행 시 예제 INI를 `RUNTIME-ASCEND/config/gate-a.ini`로 복사한 뒤 RTSP 주소와 모델 경로를 설정합니다.
+저장소 루트에서 다음 명령을 실행합니다. `npu-smi info`로 정확한 SoC를 확인하고 해당 칩에 맞는 `.om` 모델을 준비합니다. 독립 실행 시 예제 INI를 `RUNTIME-ASCEND-310B/config/gate-a.ini`로 복사한 뒤 RTSP 주소와 모델 경로를 설정합니다.
 
 **독립 작업 배포 및 시작**
 
 ```bash
-bash .scripts/docker/install_linux.sh ascend preflight
-sudo bash .scripts/docker/install_linux.sh ascend install RUNTIME-ASCEND/config/gate-a.ini gate-a
-bash .scripts/docker/install_linux.sh ascend verify gate-a 8200
+bash .scripts/docker/install_linux.sh ascend310b preflight
+sudo bash .scripts/docker/install_linux.sh ascend310b install RUNTIME-ASCEND-310B/config/gate-a.ini gate-a
+bash .scripts/docker/install_linux.sh ascend310b verify gate-a 8200
 ```
 
-설치하면 작업이 시작됩니다. 수동으로 중지한 뒤에는 `sudo bash .scripts/docker/install_linux.sh ascend start gate-a`로 다시 시작합니다.
+설치하면 작업이 시작됩니다. 수동으로 중지한 뒤에는 `sudo bash .scripts/docker/install_linux.sh ascend310b start gate-a`로 다시 시작합니다.
 
 **로컬 VIDEO와 연동**
 
 CANN과 Huawei Ascend Docker Runtime을 설치한 뒤 Ascend 노드에 VIDEO를 설치합니다. WEB에서 저지연 실시간 영상 분석 작업을 만들고 Ascend 런타임, 로컬 스케줄링, 대상 칩에 맞는 OM 모델을 선택합니다.
 
 ```bash
-sudo EASYAIOT_RUNTIME_TARGET=ascend bash VIDEO/install_linux.sh install
+sudo EASYAIOT_RUNTIME_TARGET=ascend310b bash VIDEO/install_linux.sh install
 ```
 
-[RUNTIME-ASCEND 배포 안내](RUNTIME-ASCEND/README.md)
+[RUNTIME-ASCEND-310B](RUNTIME-ASCEND-310B/README.md) · [RUNTIME-ASCEND-310P](RUNTIME-ASCEND-310P/README.md)
 
 ### 🚀 NVIDIA GPU 엣지 AI 모듈
 

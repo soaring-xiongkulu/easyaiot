@@ -130,7 +130,8 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 | **通用主機**（x86_64 / 通用 ARM，不含 RK3588/BM1688） | WEB + VIDEO + 通用 `RUNTIME` 裝在同一台機器，本地閉環 | 本機只裝通用 `RUNTIME` 算力節點，接入中心平台（standard / full），任務由中心下發 |
 | **RK3588** | 只裝 `RUNTIME-RK3588`，任務寫在盒子本地清單，不依賴中心 | 同一執行環境 + MQTT Agent，盒子出現在中心 WEB「邊緣計算」選單 |
 | **BM1688 / CV186X** | 只裝 `RUNTIME-BM1688`，或與本機 WEB + VIDEO 組成一體機；任務固定本機執行 | 目前不經遠端 iot-node 分發；在盒子本機由 VIDEO 選擇 BM1688 即時任務 |
-| **昇騰 310B / 310P** | `RUNTIME-ASCEND` 支援獨立執行或由本機 VIDEO 執行即時低延遲任務，使用 DVPP 硬體解碼，每路可載入多個 OM 模型。 | VIDEO 在昇騰節點啟停任務，告警和心跳透過 HTTP 回傳。 |
+| **昇騰 310B** | `RUNTIME-ASCEND-310B` 支援獨立執行或由本機 VIDEO 執行即時低延遲任務，使用 DVPP 硬體解碼，每路可載入多個 OM 模型。 | VIDEO 在昇騰節點啟停任務，告警和心跳透過 HTTP 回傳。 |
+| **昇騰 310P** | `RUNTIME-ASCEND-310P` 支援獨立執行或由本機 VIDEO 執行即時低延遲任務，使用 DVPP 硬體解碼，每路可載入多個 OM 模型。 | VIDEO 在昇騰節點啟停任務，告警和心跳透過 HTTP 回傳。 |
 | **NVIDIA** | 只裝 `RUNTIME-NVIDIA`，或使用 WEB + VIDEO + `RUNTIME-NVIDIA` 組成一體機 | VIDEO 選擇本機 NVDEC + CUDA + TensorRT 即時目標；靜態 engine 與目標 GPU、TensorRT 版本綁定 |
 
 **① 通用主機 · 單體模式**（即上面三步）
@@ -304,7 +305,7 @@ RK3588 模組決定設備能否在本地即時推理並長期穩定運行；緊�
 
 ### 🧠 昇騰 310B / 310P 邊緣 AI 硬體模組
 
-`RUNTIME-ASCEND` 是 EasyAIoT 為 **Atlas 200I/500 A2（昇騰 310B）** 與 **昇騰 310P 推論裝置** 提供的即時影像執行環境，採用 CANN 8.5.0。FFmpeg 將 RTSP 或本機影片解多工，輸出 H.264/H.265 Annex B 位元流。DVPP VDEC 在裝置上解碼成 NV12 影格，DVPP VPC 等比例縮放並填補邊緣，再直接寫入 OM 模型輸入。靜態 AIPP 完成色彩轉換與正規化後，AscendCL 在 NPU 上非同步推論，CPU 執行 YOLO 後處理並將偵測框映射回原始畫面。
+`RUNTIME-ASCEND-310B` / `RUNTIME-ASCEND-310P` 是 EasyAIoT 為 **Atlas 200I/500 A2（昇騰 310B）** 與 **昇騰 310P 推論裝置** 提供的即時影像執行環境，採用 CANN 8.5.0。FFmpeg 將 RTSP 或本機影片解多工，輸出 H.264/H.265 Annex B 位元流。DVPP VDEC 在裝置上解碼成 NV12 影格，DVPP VPC 等比例縮放並填補邊緣，再直接寫入 OM 模型輸入。靜態 AIPP 完成色彩轉換與正規化後，AscendCL 在 NPU 上非同步推論，CPU 執行 YOLO 後處理並將偵測框映射回原始畫面。
 
 - 在 **310P** 上，NV12 每列步幅向上對齊至 16 位元組，VPC 貼上區域的寬度和左偏移按 16 像素對齊。偵測框依實際處理區域映射回原始畫面。310P 模型的靜態 AIPP 輸入寬度須為 16 的倍數。
 - 每路影片使用獨立程序和 `ascend.vdec_channel`。310B 的解碼通道編號範圍為 0–127，310P 為 0–255。每個程序可載入多個 `.om` 模型，並重複使用各模型的輸入與輸出緩衝區。
@@ -314,27 +315,27 @@ RK3588 模組決定設備能否在本地即時推理並長期穩定運行；緊�
 
 ![昇騰 310B 與 310P 架構圖，顯示 DVPP 硬體解碼、VPC 前處理、AscendCL 推論與 310P 對齊規則](.image/ascend/ascend-310b-architecture.png)
 
-以下命令從儲存庫根目錄執行。先用 `npu-smi info` 確認實際 SoC，並準備對應型號的 `.om` 權重。獨立執行時，將範例 INI 複製為 `RUNTIME-ASCEND/config/gate-a.ini`，填入 RTSP 位址和模型路徑。
+以下命令從儲存庫根目錄執行。先用 `npu-smi info` 確認實際 SoC，並準備對應型號的 `.om` 權重。獨立執行時，將範例 INI 複製為 `RUNTIME-ASCEND-310B/config/gate-a.ini`，填入 RTSP 位址和模型路徑。
 
 **獨立部署並啟動單路任務**
 
 ```bash
-bash .scripts/docker/install_linux.sh ascend preflight
-sudo bash .scripts/docker/install_linux.sh ascend install RUNTIME-ASCEND/config/gate-a.ini gate-a
-bash .scripts/docker/install_linux.sh ascend verify gate-a 8200
+bash .scripts/docker/install_linux.sh ascend310b preflight
+sudo bash .scripts/docker/install_linux.sh ascend310b install RUNTIME-ASCEND-310B/config/gate-a.ini gate-a
+bash .scripts/docker/install_linux.sh ascend310b verify gate-a 8200
 ```
 
-安裝時會啟動任務。手動停止後，可用 `sudo bash .scripts/docker/install_linux.sh ascend start gate-a` 再次啟動。
+安裝時會啟動任務。手動停止後，可用 `sudo bash .scripts/docker/install_linux.sh ascend310b start gate-a` 再次啟動。
 
 **接入本機 VIDEO**
 
 安裝 CANN 和華為 Ascend Docker Runtime 後，在晶片節點安裝 VIDEO。接著在 WEB 新增「即時視訊分析（低延遲）」任務，選擇昇騰執行環境、本機排程和與晶片相符的 OM 模型。
 
 ```bash
-sudo EASYAIOT_RUNTIME_TARGET=ascend bash VIDEO/install_linux.sh install
+sudo EASYAIOT_RUNTIME_TARGET=ascend310b bash VIDEO/install_linux.sh install
 ```
 
-[RUNTIME-ASCEND 部署說明](RUNTIME-ASCEND/README.md)
+[RUNTIME-ASCEND-310B](RUNTIME-ASCEND-310B/README.md) · [RUNTIME-ASCEND-310P](RUNTIME-ASCEND-310P/README.md)
 
 ### 🚀 NVIDIA GPU 邊緣 AI 模組
 

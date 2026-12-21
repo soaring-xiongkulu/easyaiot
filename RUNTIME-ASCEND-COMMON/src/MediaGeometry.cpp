@@ -1,4 +1,5 @@
 #include "MediaGeometry.h"
+#include "RuntimeTarget.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,9 +9,13 @@
 namespace easyaiot::ascend {
 
 MediaProfile mediaProfileForSoc(std::string_view soc) {
-    if (soc.rfind("Ascend310B", 0) == 0) return {2, 128};
-    if (soc.rfind("Ascend310P", 0) == 0) return {16, 256};
-    throw std::runtime_error("Expected an Ascend 310B or 310P device, found: " + std::string(soc));
+    if (soc.substr(0, kSocPrefix.size()) == kSocPrefix) {
+        const auto suffix = soc.substr(kSocPrefix.size());
+        if (suffix.find_first_not_of("0123456789") == std::string_view::npos) {
+            return {kVpcWidthAlignment, kDecoderChannels};
+        }
+    }
+    throw std::runtime_error(std::string(kRuntimeModule) + " cannot run on " + std::string(soc));
 }
 
 Nv12Layout nv12Layout(unsigned width, unsigned height, MediaProfile profile) {

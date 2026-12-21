@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+chip="${1:-}"
+case "$chip" in 310B|310P) ;; *) exit 2 ;; esac
+shift
+
 if (( $# < 6 || $# > 7 )); then
-    echo "Usage: $0 <model.onnx> <output.om> <Ascend310B*|Ascend310P*> <input_name> <width> <height> [bt709-limited|bt601-limited|bt709-full|bt601-full]" >&2
+    echo "Usage: RUNTIME-ASCEND-$chip/scripts/convert_om.sh <model.onnx> <output.om> <Ascend${chip}*> <input_name> <width> <height> [bt709-limited|bt601-limited|bt709-full|bt601-full]" >&2
     exit 2
 fi
 model=$1 output=$2 soc=$3 input=$4 width=$5 height=$6 colorspace=${7:-bt709-limited}
-[[ "$soc" =~ ^Ascend310[BP][0-9]+$ ]] || { echo "Specify the exact Ascend 310B or 310P target SoC" >&2; exit 2; }
+[[ "$soc" =~ ^Ascend${chip}[0-9]+$ ]] || { echo "Specify the exact Ascend $chip target SoC" >&2; exit 2; }
 [[ -f "$model" && "$model" == *.onnx && "$output" == *.om &&
    -n "$input" && "$input" != *:* && "$input" != *';'* &&
    "$width" =~ ^[1-9][0-9]{0,3}$ && "$height" =~ ^[1-9][0-9]{0,3}$ ]] || exit 2

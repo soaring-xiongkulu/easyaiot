@@ -1,3 +1,4 @@
+#include "RuntimeTarget.h"
 #include "Config.h"
 #include "Demuxer.h"
 #include "Hardware.h"
@@ -88,7 +89,7 @@ public:
             Json::Value value;
             value["ok"] = ready;
             value["status"] = ready ? "ok" : "unavailable";
-            value["runtime_target"] = "ascend";
+            value["runtime_target"] = kRuntimeTarget;
             value["soc"] = soc;
             value["decode_ep"] = "cann-dvpp-vdec";
             value["preprocess_ep"] = "cann-dvpp-vpc-aipp";
@@ -371,7 +372,7 @@ int run(const Config& config, Status& status) {
 int main(int argc, char** argv) {
     using namespace easyaiot::ascend;
     if (argc == 2 && (std::string_view(argv[1]) == "--version" || std::string_view(argv[1]) == "-V")) {
-        std::cout << "RUNTIME-ASCEND " << RUNTIME_VERSION_STR << '\n';
+        std::cout << kRuntimeModule << ' ' << RUNTIME_VERSION_STR << '\n';
         return 0;
     }
     std::signal(SIGINT, onSignal);
@@ -398,7 +399,7 @@ int main(int argc, char** argv) {
         return 2;
     } catch (const std::exception& error) {
         if (signalStop || status.stop.load()) return 0;
-        std::cerr << "RUNTIME-ASCEND: " << error.what() << '\n';
+        std::cerr << kRuntimeModule << ": " << error.what() << '\n';
         return 1;
     }
 }

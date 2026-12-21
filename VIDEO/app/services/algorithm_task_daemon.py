@@ -708,6 +708,7 @@ class AlgorithmTaskDaemon:
     def _get_cpp_deploy_args_for_ini(self, runtime_ini: str) -> tuple:
         """按指定 ini 构造 RUNTIME 启动参数。"""
         from app.services.runtime_config_service import (
+            ASCEND_RUNTIME_TARGETS,
             HARDWARE_RUNTIME_TARGETS,
             resolve_runtime_target,
             runtime_bin_env_key,
@@ -755,7 +756,7 @@ class AlgorithmTaskDaemon:
             env.update(self._extra_env)
         disable_post_for_http_alerts(env)
         # 非 CUDA 硬件运行时使用自己的 NPU/TPU。
-        if runtime_target in ('rk3588', 'bm1684', 'bm1688', 'ascend'):
+        if runtime_target in ('rk3588', 'bm1684', 'bm1688', *ASCEND_RUNTIME_TARGETS):
             env['USE_GPU'] = 'false'
             env['RUNTIME_PREFER_GPU'] = 'false'
         else:
@@ -766,7 +767,7 @@ class AlgorithmTaskDaemon:
         # Ensure target-specific libs are visible
         try:
             lib_path = runtime_library_path_env(runtime_target)
-            if runtime_target == 'ascend' or (lib_path and runtime_target in HARDWARE_RUNTIME_TARGETS):
+            if runtime_target in ASCEND_RUNTIME_TARGETS or (lib_path and runtime_target in HARDWARE_RUNTIME_TARGETS):
                 env['LD_LIBRARY_PATH'] = lib_path
             elif lib_path:
                 existing = (env.get('LD_LIBRARY_PATH') or '').strip()

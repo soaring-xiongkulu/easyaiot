@@ -1,0 +1,4 @@
+/build*/
+/models/*.om
+/config/*.ini
+!/config/config.example.ini

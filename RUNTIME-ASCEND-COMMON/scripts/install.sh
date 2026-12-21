@@ -1,16 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
-base="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-build_dir="${ASCEND_BUILD_DIR:-$base/build}"
-installed=/opt/easyaiot/RUNTIME-ASCEND
-configs=/etc/easyaiot/runtime-ascend
-template=easyaiot-runtime-ascend@.service
+common="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+chip="${1:-}"
+case "$chip" in 310B|310P) ;; *) exit 2 ;; esac
+shift
+module="RUNTIME-ASCEND-$chip"
+base="$(dirname -- "$common")/$module"
+build_var="ASCEND_${chip}_BUILD_DIR"
+build_dir="${!build_var:-$base/build}"
+installed="/opt/easyaiot/$module"
+configs="/etc/easyaiot/runtime-ascend-${chip,,}"
+service="easyaiot-runtime-ascend-${chip,,}"
+template="$service@.service"
 service_dir=/etc/systemd/system
+entry="$base/install_linux.sh"
 
 usage() {
-    cat <<'USAGE'
-RUNTIME-ASCEND
-  preflight [设备ID]               检查 CANN 与 310B / 310P 设备
+    cat <<USAGE
+$module
+  preflight [设备ID]               检查 CANN 与 $chip 设备
   build                            编译 RUNTIME
   config-check <任务.ini>          校验模型和配置路径
   run <任务.ini>                   前台运行单路实时任务
@@ -22,20 +30,20 @@ USAGE
 }
 
 run_runtime() {
-    source "$base/scripts/cann_env.sh"
+    source "$common/scripts/cann_env.sh"
     load_cann_env
     if [[ -x "$build_dir/RUNTIME" ]]; then
         "$build_dir/RUNTIME" "$@"
     elif [[ -x "$installed/bin/RUNTIME" ]]; then
         "$installed/bin/RUNTIME" "$@"
     else
-        echo "Run $0 build first" >&2
+        echo "Run $entry build first" >&2
         return 1
     fi
 }
 
 preflight() {
-    source "$base/scripts/cann_env.sh"
+    source "$common/scripts/cann_env.sh"
     load_cann_env
     if [[ -x "$build_dir/RUNTIME" || -x "$installed/bin/RUNTIME" ]]; then
         run_runtime --check-device "${1:-0}"
@@ -44,8 +52,9 @@ preflight() {
         local report
         report="$(npu-smi info)"
         printf '%s\n' "$report"
-        [[ "$report" =~ (^|[[:space:][:punct:]])(Ascend)?310[BP][0-9]*([[:space:][:punct:]]|$) ]] || {
-            echo "npu-smi did not report an Ascend 310B or 310P device" >&2
+        source "$common/scripts/detect_target.sh"
+        grep -qx "ascend${chip,,}" <<< "$(ascend_targets_in_report "$report")" || {
+            echo "npu-smi did not report an Ascend $chip device" >&2
             return 1
         }
         echo "CANN environment and supported Ascend hardware detected. Build RUNTIME to check the selected ACL device and DVPP."
@@ -58,7 +67,7 @@ task_name() {
 
 require_systemd() {
     if [[ ! -d /run/systemd/system ]] || ! command -v systemctl >/dev/null; then
-        echo "systemd is unavailable. Foreground mode: $0 run <task.ini>" >&2
+        echo "systemd is unavailable. Foreground mode: $entry run <task.ini>" >&2
         exit 1
     fi
 }
@@ -74,25 +83,33 @@ deploy() {
     require_systemd
     config="$(realpath -e -- "$config")"
     [[ "$config" != "$configs/$name.ini" ]] || { echo "Use the source INI path" >&2; return 1; }
-    if [[ ! -x "$build_dir/RUNTIME" ]]; then "$base/scripts/build_linux.sh"; fi
+    if [[ ! -x "$build_dir/RUNTIME" ]]; then bash "$common/scripts/build_linux.sh" "$chip"; fi
     run_runtime --check-config "$config"
     install -d "$installed/bin"
     install -d -m 0700 "$configs"
     install -m 0755 "$build_dir/RUNTIME" "$installed/bin/RUNTIME.new"
     mv -f -- "$installed/bin/RUNTIME.new" "$installed/bin/RUNTIME"
-    install -m 0755 "$base/scripts/run.sh" "$installed/bin/run.sh"
-    install -m 0644 "$base/scripts/cann_env.sh" "$installed/bin/cann_env.sh"
-    install -m 0644 "$base/systemd/$template" "$service_dir/$template"
+    if [[ -f "$build_dir/VERSION" ]]; then
+        install -m 0644 "$build_dir/VERSION" "$installed/bin/VERSION"
+    fi
+    install -m 0755 "$common/scripts/run.sh" "$installed/bin/run.sh"
+    install -m 0644 "$common/scripts/cann_env.sh" "$installed/bin/cann_env.sh"
+    local unit_file
+    unit_file="$(mktemp)"
+    sed -e "s|@CHIP@|$chip|g" -e "s|@CONFIGS@|$configs|g" -e "s|@INSTALLED@|$installed|g" \
+        "$common/systemd/runtime@.service.in" > "$unit_file"
+    install -m 0644 "$unit_file" "$service_dir/$template"
+    rm -f -- "$unit_file"
     ln -sfnT -- "$config" "$configs/$name.ini"
     systemctl daemon-reload
-    systemctl enable "easyaiot-runtime-ascend@$name.service"
-    systemctl restart "easyaiot-runtime-ascend@$name.service"
+    systemctl enable "$service@$name.service"
+    systemctl restart "$service@$name.service"
 }
 
 case "${1:-help}" in
     help|-h|--help) usage ;;
     preflight) preflight "${2:-0}" ;;
-    build) shift; "$base/scripts/build_linux.sh" "$@" ;;
+    build) shift; bash "$common/scripts/build_linux.sh" "$chip" "$@" ;;
     config-check) run_runtime --check-config "${2:?Missing task INI}" ;;
     run) run_runtime "${2:?Missing task INI}" ;;
     install) deploy "${3:-default}" "${2:?Missing task INI}" ;;
@@ -102,7 +119,7 @@ case "${1:-help}" in
         name="${2:?Missing task name}"
         task_name "$name"
         require_systemd
-        unit="easyaiot-runtime-ascend@$name.service"
+        unit="$service@$name.service"
         case "$operation" in
             logs) journalctl -u "$unit" -n 200 --follow ;;
             remove)

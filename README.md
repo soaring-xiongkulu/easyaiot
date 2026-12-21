@@ -130,7 +130,8 @@ Those three steps give you the lightest <strong>standalone mode</strong>. Choose
 | **Generic host** (x86_64 / generic ARM, excluding dedicated chip runtimes) | WEB + VIDEO + generic `RUNTIME` on one machine, closing the loop locally | This machine only runs the generic `RUNTIME` compute node; it joins a central platform (standard / full) and its tasks come from the center |
 | **RK3588** | Only `RUNTIME-RK3588` is installed; tasks live in the box's local manifest, no center needed | Same runtime + MQTT Agent; the box shows up in the central WEB **Edge Computing** menu |
 | **BM1688 / CV186X** | Install only `RUNTIME-BM1688`, or pair it with local WEB + VIDEO; tasks stay on this chip | Remote iot-node distribution is intentionally disabled for now; VIDEO selects the dedicated realtime target on the BM1688 box itself |
-| **Ascend 310B / 310P** | `RUNTIME-ASCEND` runs DVPP decoding and multiple OM models per stream, either standalone or as a local VIDEO real-time task. | VIDEO starts and stops the Runtime on the Ascend node. Alerts and heartbeats use HTTP. |
+| **Ascend 310B** | `RUNTIME-ASCEND-310B` runs DVPP decoding and multiple OM models per stream, either standalone or as a local VIDEO real-time task. | VIDEO starts and stops the Runtime on the Ascend node. Alerts and heartbeats use HTTP. |
+| **Ascend 310P** | `RUNTIME-ASCEND-310P` runs DVPP decoding and multiple OM models per stream, either standalone or as a local VIDEO real-time task. | VIDEO starts and stops the Runtime on the Ascend node. Alerts and heartbeats use HTTP. |
 | **NVIDIA** | Install only `RUNTIME-NVIDIA`, or use WEB + VIDEO + `RUNTIME-NVIDIA` as one appliance | VIDEO selects the local NVDEC + CUDA + TensorRT realtime target; static engines stay bound to the target GPU and TensorRT version |
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
@@ -306,9 +307,9 @@ When attached to a center, the box appears under the independent **Edge Computin
 
 Each camera has one supervised task, while `model_path_1`, `model_path_2`, and so on bind multiple BModels to one stream. The dedicated runtime does not start unrelated modules; BM1688 standalone and cluster commands are centralized in the deployment matrix above.
 
-### 🧠 Ascend 310B / 310P Edge AI Module
+### 🧠 Ascend 310B and 310P Edge AI Runtimes
 
-`RUNTIME-ASCEND` is EasyAIoT's dedicated real-time video runtime for **Atlas 200I/500 A2 (Ascend 310B) and Ascend 310P inference devices**, built on CANN 8.5.0. FFmpeg demuxes RTSP or local files into H.264/H.265 Annex B. DVPP VDEC decodes the stream to NV12 in device memory, then DVPP VPC resizes and pads the frame directly into the OM model input. Static AIPP converts color and normalizes the data before AscendCL runs asynchronous NPU inference. The CPU applies YOLO post-processing and maps boxes to the source frame.
+`RUNTIME-ASCEND-310B` and `RUNTIME-ASCEND-310P` are separate real-time video runtimes for Ascend 310B and Ascend 310P devices, built on CANN 8.5.0. FFmpeg demuxes RTSP or local files into H.264/H.265 Annex B. DVPP VDEC decodes the stream to NV12 in device memory, then DVPP VPC resizes and pads the frame directly into the OM model input. Static AIPP converts color and normalizes the data before AscendCL runs asynchronous NPU inference. The CPU applies YOLO post-processing and maps boxes to the source frame.
 
 - On **310P**, the runtime aligns the NV12 row stride to 16 bytes and the VPC paste region’s width and left offset to 16 pixels. It uses the resulting region to map boxes back to the source frame. The static AIPP input width must be a multiple of 16.
 - Each stream has one process and uses its own `ascend.vdec_channel`. Channel IDs range from 0–127 on 310B and 0–255 on 310P. One process can run multiple `.om` models with reusable input and output buffers.
@@ -318,27 +319,27 @@ Each camera has one supervised task, while `model_path_1`, `model_path_2`, and s
 
 ![Ascend 310B and 310P architecture showing the DVPP video pipeline and 310P alignment rules](.image/ascend/ascend-310b-architecture.png)
 
-Run these commands from the repository root. Check the exact SoC with `npu-smi info` and prepare a matching `.om` model. For standalone use, copy the sample INI to `RUNTIME-ASCEND/config/gate-a.ini` and set the RTSP URL and model path.
+The commands below use 310B. For 310P, use `ascend310p` and its module directory. Check the exact SoC with `npu-smi info` and prepare a matching `.om` model. For standalone use, copy the sample INI to `RUNTIME-ASCEND-310B/config/gate-a.ini` and set the RTSP URL and model path.
 
 **Deploy and start a standalone task**
 
 ```bash
-bash .scripts/docker/install_linux.sh ascend preflight
-sudo bash .scripts/docker/install_linux.sh ascend install RUNTIME-ASCEND/config/gate-a.ini gate-a
-bash .scripts/docker/install_linux.sh ascend verify gate-a 8200
+bash .scripts/docker/install_linux.sh ascend310b preflight
+sudo bash .scripts/docker/install_linux.sh ascend310b install RUNTIME-ASCEND-310B/config/gate-a.ini gate-a
+bash .scripts/docker/install_linux.sh ascend310b verify gate-a 8200
 ```
 
-Installation starts the task. After stopping it manually, start it again with `sudo bash .scripts/docker/install_linux.sh ascend start gate-a`.
+Installation starts the task. After stopping it manually, start it again with `sudo bash .scripts/docker/install_linux.sh ascend310b start gate-a`.
 
 **Run with local VIDEO**
 
 Install CANN and Huawei Ascend Docker Runtime before installing VIDEO on the Ascend node. In WEB, create a low-latency real-time video analysis task and select Ascend, local scheduling, and the matching OM model.
 
 ```bash
-sudo EASYAIOT_RUNTIME_TARGET=ascend bash VIDEO/install_linux.sh install
+sudo EASYAIOT_RUNTIME_TARGET=ascend310b bash VIDEO/install_linux.sh install
 ```
 
-[RUNTIME-ASCEND deployment guide](RUNTIME-ASCEND/README.md)
+[RUNTIME-ASCEND-310B](RUNTIME-ASCEND-310B/README.md) · [RUNTIME-ASCEND-310P](RUNTIME-ASCEND-310P/README.md)
 
 ### 🚀 NVIDIA GPU Edge AI Module
 

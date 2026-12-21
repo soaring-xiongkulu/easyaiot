@@ -1,4 +1,5 @@
 #include "Config.h"
+#include "RuntimeTarget.h"
 
 #include <array>
 #include <charconv>
@@ -123,6 +124,10 @@ std::string httpUrl(const Ini& ini, const char* key) {
 
 Config Config::load(const std::string& path) {
     const Ini ini(path);
+    const auto target = ini.get("task.target");
+    if (!target.empty() && target != "ascend" && target != kRuntimeTarget) {
+        throw std::runtime_error("INI targets " + target + "; expected " + kRuntimeTarget);
+    }
     const auto directory = std::filesystem::canonical(path).parent_path();
     Config config;
     const auto source = ini.get("video.rtsp_url");
@@ -166,7 +171,7 @@ Config Config::load(const std::string& path) {
     }
     config.deviceId = ini.integer("ascend.device_id", 0, 0, 255);
     config.vdecChannel = ini.get("ascend.vdec_channel") == "auto"
-        ? -1 : ini.integer("ascend.vdec_channel", 0, 0, 255);
+        ? -1 : ini.integer("ascend.vdec_channel", 0, 0, kDecoderChannels - 1);
     config.decodeBuffers = ini.integer("ascend.decode_buffers", 20, 8, 32);
     config.packetLimitMiB = ini.integer("ascend.packet_limit_mib", 2, 1, 16);
     config.timeoutMs = ini.integer("ascend.timeout_ms", 10000, 1000, 60000);

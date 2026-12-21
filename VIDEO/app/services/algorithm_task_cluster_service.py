@@ -518,6 +518,7 @@ def _build_shard_env(
     env['ALGORITHM_SHARD_DEVICE_IDS'] = env['DEVICE_IDS']
     if _normalize_executor(task) == 'cpp':
         from app.services.runtime_config_service import (
+            ASCEND_RUNTIME_TARGETS,
             remote_runtime_bin,
             remote_runtime_library_path,
             resolve_remote_runtime_target,
@@ -530,7 +531,7 @@ def _build_shard_env(
         if not local:
             env['RUNTIME_BIN'] = remote_runtime_bin(target)
             env['LD_LIBRARY_PATH'] = remote_runtime_library_path(target)
-        if target in ('rk3588', 'bm1684', 'bm1688', 'ascend'):
+        if target in ('rk3588', 'bm1684', 'bm1688', *ASCEND_RUNTIME_TARGETS):
             env['USE_GPU'] = 'false'
             env['RUNTIME_PREFER_GPU'] = 'false'
         else:
@@ -547,6 +548,7 @@ def _deploy_shard_locally(
 ) -> Dict[str, Any]:
     from app.services.camera_service import _get_host_ip_for_stream_urls
     from app.services.runtime_config_service import (
+        ASCEND_RUNTIME_TARGETS,
         ensure_runtime_bin_ready,
         generate_runtime_inis,
         resolve_runtime_target,
@@ -586,7 +588,7 @@ def _deploy_shard_locally(
     ))
     env['RUNTIME_BIN'] = runtime_bin
     lib_path = runtime_library_path_env(runtime_target)
-    if runtime_target == 'ascend':
+    if runtime_target in ASCEND_RUNTIME_TARGETS:
         env['LD_LIBRARY_PATH'] = lib_path
     elif lib_path:
         if runtime_target in ('rk3588', 'bm1684', 'bm1688', 'nvidia'):

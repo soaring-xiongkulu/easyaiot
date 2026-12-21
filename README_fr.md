@@ -130,7 +130,8 @@ Ces trois étapes installent le <strong>mode autonome</strong>, le plus léger. 
 | **Hôte générique** (x86_64 / ARM générique, hors RK3588/BM1688) | WEB + VIDEO + `RUNTIME` générique sur une seule machine, boucle fermée en local | La machine n'héberge que le nœud de calcul `RUNTIME` générique ; elle rejoint une plateforme centrale (standard / full) et ses tâches viennent du centre |
 | **RK3588** | Seul `RUNTIME-RK3588` est installé ; les tâches vivent dans le manifeste local du boîtier, sans centre | Même runtime + Agent MQTT ; le boîtier apparaît dans le menu **Edge Computing** du WEB central |
 | **BM1688 / CV186X** | `RUNTIME-BM1688` seul ou associé à WEB + VIDEO local ; les tâches restent sur la puce | La distribution iot-node distante est désactivée ; VIDEO sélectionne la cible temps réel dédiée directement sur le boîtier |
-| **Ascend 310B / 310P** | `RUNTIME-ASCEND` Décodage DVPP et plusieurs modèles OM par flux, en mode autonome ou comme tâche VIDEO locale en temps réel. | VIDEO démarre et arrête le Runtime sur le nœud Ascend. Les alertes et les signaux de présence passent par HTTP. |
+| **Ascend 310B** | `RUNTIME-ASCEND-310B` Décodage DVPP et plusieurs modèles OM par flux, en mode autonome ou comme tâche VIDEO locale en temps réel. | VIDEO démarre et arrête le Runtime sur le nœud Ascend. Les alertes et les signaux de présence passent par HTTP. |
+| **Ascend 310P** | `RUNTIME-ASCEND-310P` Décodage DVPP et plusieurs modèles OM par flux, en mode autonome ou comme tâche VIDEO locale en temps réel. | VIDEO démarre et arrête le Runtime sur le nœud Ascend. Les alertes et les signaux de présence passent par HTTP. |
 | **NVIDIA** | `RUNTIME-NVIDIA` seul, ou WEB + VIDEO + `RUNTIME-NVIDIA` sur la même appliance | VIDEO sélectionne la cible locale NVDEC + CUDA + TensorRT ; l'engine statique reste lié au GPU et à la version TensorRT |
 
 **① Hôte générique · mode autonome** (les trois étapes ci-dessus)
@@ -304,7 +305,7 @@ Chaque caméra dispose d'une tâche supervisée ; `model_path_1`, `model_path_2`
 
 ### 🧠 Module Edge AI Ascend 310B / 310P
 
-`RUNTIME-ASCEND` est le runtime vidéo temps réel d'EasyAIoT pour **Atlas 200I/500 A2 (Ascend 310B)** et les **appareils d’inférence Ascend 310P**, basé sur CANN 8.5.0. FFmpeg démultiplexe les flux RTSP ou les fichiers locaux en H.264/H.265 au format Annex B. DVPP VDEC décode la vidéo en NV12 dans la mémoire de l'accélérateur. DVPP VPC redimensionne l'image en conservant ses proportions, la complète et écrit directement dans le tampon d'entrée du modèle OM. L'AIPP statique convertit et normalise les couleurs, puis AscendCL exécute l'inférence asynchrone sur le NPU. Le CPU traite la sortie YOLO et ramène les cadres de détection aux coordonnées de l'image source.
+`RUNTIME-ASCEND-310B` / `RUNTIME-ASCEND-310P` est le runtime vidéo temps réel d'EasyAIoT pour **Atlas 200I/500 A2 (Ascend 310B)** et les **appareils d’inférence Ascend 310P**, basé sur CANN 8.5.0. FFmpeg démultiplexe les flux RTSP ou les fichiers locaux en H.264/H.265 au format Annex B. DVPP VDEC décode la vidéo en NV12 dans la mémoire de l'accélérateur. DVPP VPC redimensionne l'image en conservant ses proportions, la complète et écrit directement dans le tampon d'entrée du modèle OM. L'AIPP statique convertit et normalise les couleurs, puis AscendCL exécute l'inférence asynchrone sur le NPU. Le CPU traite la sortie YOLO et ramène les cadres de détection aux coordonnées de l'image source.
 
 - Sur **310P**, le runtime aligne le pas de ligne NV12 sur 16 octets, et la largeur ainsi que le décalage gauche de la zone de collage VPC sur 16 pixels. Il utilise cette zone pour ramener les cadres aux coordonnées d’origine. La largeur d’entrée de l’AIPP statique doit être un multiple de 16.
 - Chaque flux utilise son propre processus et son propre `ascend.vdec_channel`. Les identifiants de canal vont de 0 à 127 sur 310B et de 0 à 255 sur 310P. Un processus peut exécuter plusieurs modèles `.om` avec des tampons d’entrée et de sortie réutilisables.
@@ -314,27 +315,27 @@ Chaque caméra dispose d'une tâche supervisée ; `model_path_1`, `model_path_2`
 
 ![Architecture Ascend 310B et 310P avec traitement vidéo DVPP et règles d’alignement 310P](.image/ascend/ascend-310b-architecture.png)
 
-Exécutez ces commandes à la racine du dépôt. Vérifiez le SoC exact avec `npu-smi info` et préparez le modèle `.om` correspondant. En mode autonome, copiez le fichier INI d’exemple vers `RUNTIME-ASCEND/config/gate-a.ini` et renseignez l’URL RTSP et le chemin du modèle.
+Exécutez ces commandes à la racine du dépôt. Vérifiez le SoC exact avec `npu-smi info` et préparez le modèle `.om` correspondant. En mode autonome, copiez le fichier INI d’exemple vers `RUNTIME-ASCEND-310B/config/gate-a.ini` et renseignez l’URL RTSP et le chemin du modèle.
 
 **Déployer et démarrer une tâche autonome**
 
 ```bash
-bash .scripts/docker/install_linux.sh ascend preflight
-sudo bash .scripts/docker/install_linux.sh ascend install RUNTIME-ASCEND/config/gate-a.ini gate-a
-bash .scripts/docker/install_linux.sh ascend verify gate-a 8200
+bash .scripts/docker/install_linux.sh ascend310b preflight
+sudo bash .scripts/docker/install_linux.sh ascend310b install RUNTIME-ASCEND-310B/config/gate-a.ini gate-a
+bash .scripts/docker/install_linux.sh ascend310b verify gate-a 8200
 ```
 
-L’installation démarre la tâche. Après un arrêt manuel, relancez-la avec `sudo bash .scripts/docker/install_linux.sh ascend start gate-a`.
+L’installation démarre la tâche. Après un arrêt manuel, relancez-la avec `sudo bash .scripts/docker/install_linux.sh ascend310b start gate-a`.
 
 **Utiliser VIDEO en local**
 
 Installez CANN et Ascend Docker Runtime de Huawei avant d’installer VIDEO sur le nœud Ascend. Dans WEB, créez une tâche d’analyse vidéo temps réel à faible latence, puis choisissez Ascend, la planification locale et le modèle OM correspondant.
 
 ```bash
-sudo EASYAIOT_RUNTIME_TARGET=ascend bash VIDEO/install_linux.sh install
+sudo EASYAIOT_RUNTIME_TARGET=ascend310b bash VIDEO/install_linux.sh install
 ```
 
-[Guide de déploiement RUNTIME-ASCEND](RUNTIME-ASCEND/README.md)
+[RUNTIME-ASCEND-310B](RUNTIME-ASCEND-310B/README.md) · [RUNTIME-ASCEND-310P](RUNTIME-ASCEND-310P/README.md)
 
 ### 🚀 Module Edge AI NVIDIA GPU
 

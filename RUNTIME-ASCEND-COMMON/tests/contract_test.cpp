@@ -1,3 +1,4 @@
+#include "RuntimeTarget.h"
 #include "Config.h"
 #include "Detection.h"
 #include "MediaGeometry.h"
@@ -62,10 +63,15 @@ void detectionContract() {
 }
 
 void mediaContract() {
-    const auto p310 = mediaProfileForSoc("Ascend310P3");
-    const auto b310 = mediaProfileForSoc("Ascend310B1");
-    require(mediaProfileForSoc("Ascend310P").decoderChannels == 256 &&
-            p310.decoderChannels == 256 && b310.decoderChannels == 128, "incorrect VDEC channel limits");
+    const MediaProfile p310{16, 256};
+    const MediaProfile b310{2, 128};
+    const auto actual = mediaProfileForSoc(std::string(kSocPrefix) + "1");
+    const bool is310P = std::string_view(kRuntimeTarget) == "ascend310p";
+    const auto expected = is310P ? p310 : b310;
+    require(actual.widthAlignment == expected.widthAlignment &&
+            actual.decoderChannels == expected.decoderChannels, "incorrect selected DVPP profile");
+    reject([&] { mediaProfileForSoc(is310P ? "Ascend310B1" : "Ascend310P1"); },
+           "sibling Ascend family accepted");
     reject([] { mediaProfileForSoc("Ascend310"); }, "original Ascend 310 accepted");
 
     const auto padded = nv12Layout(1922, 1080, p310);
@@ -115,6 +121,13 @@ void configContract() {
     std::ofstream(fixture.root / "labels.txt") << "person\r\n\ncar\r\n";
     const std::string minimal = "[video]\nrtsp_url=rtsp://camera/stream\n[ai]\n"
                                 "model_path=one.om\nclasses_path=labels.txt\n";
+    const bool is310P = std::string_view(kRuntimeTarget) == "ascend310p";
+    const char* siblingTarget = is310P ? "ascend310b" : "ascend310p";
+    std::ofstream(ini) << minimal << "[task]\ntarget=" << siblingTarget << '\n';
+    reject([&] { Config::load(ini.string()); }, "sibling module INI accepted");
+    std::ofstream(ini) << minimal << "[task]\ntarget=" << kRuntimeTarget
+                       << "\n[ascend]\nvdec_channel=" << kDecoderChannels << '\n';
+    reject([&] { Config::load(ini.string()); }, "out-of-range VDEC channel accepted");
     std::ofstream(ini) << minimal << "model_path_2=two.om\nclasses_path_2=labels.txt\nmodel_id_2=12\n";
     std::filesystem::create_directory(fixture.root / "services");
     const auto link = fixture.root / "services" / "enabled.ini";
@@ -122,14 +135,13 @@ void configContract() {
     const auto loaded = Config::load(link.string());
     require(loaded.models.size() == 2 && loaded.models[1].id == 12 &&
             loaded.models[0].classes.at(1) == "car", "multi-model or relative path resolution failed");
-    std::ofstream(ini) << minimal << "[ascend]\nvdec_channel=255\n";
-    require(Config::load(ini.string()).vdecChannel == 255, "310P channel 255 was rejected by the INI parser");
+    std::ofstream(ini) << minimal << "[ascend]\nvdec_channel=" << kDecoderChannels - 1 << '\n';
+    require(Config::load(ini.string()).vdecChannel == kDecoderChannels - 1,
+            "last VDEC channel was rejected by the INI parser");
     std::ofstream(ini) << minimal << "[ascend]\nvdec_channel=auto\n[alarm]\nalert_class_names=[\"person\"]\n";
     const auto automatic = Config::load(ini.string());
     require(automatic.vdecChannel == -1 && automatic.alertClassNames == "[\"person\"]",
             "VIDEO auto channel or alarm labels were not parsed");
-    std::ofstream(ini) << minimal << "[ascend]\nvdec_channel=256\n";
-    reject([&] { Config::load(ini.string()); }, "invalid VDEC channel accepted");
     std::ofstream(ini) << minimal << "frame_skip=1x\n";
     reject([&] { Config::load(ini.string()); }, "invalid frame skip accepted");
     std::ofstream(ini) << minimal << "classes_path_1=labels.txt\n";

@@ -1,5 +1,5 @@
-cmake_minimum_required(VERSION 3.18)
-project(RUNTIME_ASCEND LANGUAGES CXX)
+set(ASCEND_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}")
+set(ASCEND_MODULE "RUNTIME-ASCEND-${ASCEND_CHIP}")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,13 +13,17 @@ option(ASCEND_HOST_TESTS_ONLY "Build model/config contract tests without CANN" O
 set(CANN_ROOT "" CACHE PATH "Root of the installed CANN Toolkit and matching operators")
 set(RUNTIME_VERSION_STR "unknown" CACHE STRING "Runtime version")
 
-add_library(ascend_contract STATIC src/Config.cpp src/Detection.cpp src/MediaGeometry.cpp)
-target_include_directories(ascend_contract PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+add_library(ascend_contract STATIC
+    ${ASCEND_SOURCE_DIR}/src/Config.cpp
+    ${ASCEND_SOURCE_DIR}/src/Detection.cpp
+    ${ASCEND_SOURCE_DIR}/src/MediaGeometry.cpp)
+target_include_directories(ascend_contract PUBLIC "${ASCEND_SOURCE_DIR}/src")
+target_compile_definitions(ascend_contract PUBLIC EASYAIOT_ASCEND_${ASCEND_CHIP}=1)
 target_compile_options(ascend_contract PRIVATE -Wall -Wextra -Wpedantic)
 
 if(BUILD_TESTING OR ASCEND_HOST_TESTS_ONLY)
     enable_testing()
-    add_executable(ascend_contract_test tests/contract_test.cpp)
+    add_executable(ascend_contract_test ${ASCEND_SOURCE_DIR}/tests/contract_test.cpp)
     target_link_libraries(ascend_contract_test PRIVATE ascend_contract)
     target_compile_options(ascend_contract_test PRIVATE -Wall -Wextra -Wpedantic)
     add_test(NAME ascend_contract COMMAND ascend_contract_test)
@@ -30,7 +34,7 @@ endif()
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR
    NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|x86_64|AMD64)$")
-    message(FATAL_ERROR "RUNTIME-ASCEND requires CANN on aarch64 or x86_64 Linux")
+    message(FATAL_ERROR "${ASCEND_MODULE} requires CANN on aarch64 or x86_64 Linux")
 endif()
 
 set(cann_hints ${CANN_ROOT} "$ENV{ASCEND_HOME_PATH}" /usr/local/Ascend/cann
@@ -45,15 +49,18 @@ find_library(ASCEND_DVPP_LIBRARY NAMES acl_dvpp_mpi HINTS ${cann_hints}
     PATH_SUFFIXES lib64 lib "${CMAKE_SYSTEM_PROCESSOR}-linux/lib64")
 if(NOT ASCEND_ACL_INCLUDE OR NOT ASCEND_DVPP_INCLUDE OR
    NOT ASCEND_ACL_LIBRARY OR NOT ASCEND_DVPP_LIBRARY)
-    message(FATAL_ERROR "CANN AscendCL and DVPP V2 are required. Install the Toolkit and matching 310B or 310P ops, then set CANN_ROOT.")
+    message(FATAL_ERROR "CANN AscendCL and DVPP V2 are required. Install the Toolkit and matching ${ASCEND_CHIP} ops, then set CANN_ROOT.")
 endif()
 
 find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(ASCEND_FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil)
 pkg_check_modules(ASCEND_HTTP REQUIRED IMPORTED_TARGET libcurl jsoncpp)
-set(EASYAIOT_HTTPLIB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../RUNTIME-RK3588/3rdparty/cpp-httplib")
-add_executable(RUNTIME src/main.cpp src/Demuxer.cpp src/Hardware.cpp)
+set(EASYAIOT_HTTPLIB_DIR "${ASCEND_SOURCE_DIR}/../RUNTIME-RK3588/3rdparty/cpp-httplib")
+add_executable(RUNTIME
+    ${ASCEND_SOURCE_DIR}/src/main.cpp
+    ${ASCEND_SOURCE_DIR}/src/Demuxer.cpp
+    ${ASCEND_SOURCE_DIR}/src/Hardware.cpp)
 target_include_directories(RUNTIME SYSTEM PRIVATE
     "${ASCEND_ACL_INCLUDE}" "${ASCEND_DVPP_INCLUDE}" "${EASYAIOT_HTTPLIB_DIR}")
 target_link_libraries(RUNTIME PRIVATE ascend_contract Threads::Threads
