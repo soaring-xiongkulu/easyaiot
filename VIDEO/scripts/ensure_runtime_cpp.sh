@@ -34,7 +34,7 @@ print_warning() { echo -e "${YELLOW}[WARNING]${NC} $1"; }
 print_error() { echo -e "${RED}[ERROR]${NC} $1"; }
 
 probe_ascend_target() {
-  local helper="${EASYAIOT_ROOT}/RUNTIME-ASCEND-COMMON/scripts/detect_target.sh"
+  local helper="${SCRIPT_PATH}/detect_ascend_target.sh"
   [[ -r "$helper" ]] || return 1
   source "$helper"
   detect_ascend_target
@@ -476,7 +476,6 @@ wire_ascend_override() {
   chip="${chip^^}"
   local module="RUNTIME-ASCEND-$chip"
   local module_dir="${EASYAIOT_ROOT}/$module"
-  local common_dir="${EASYAIOT_ROOT}/RUNTIME-ASCEND-COMMON"
   local container_dir="/opt/easyaiot/$module"
   local build_var="ASCEND_${chip}_BUILD_DIR"
   local device_var="RUNTIME_ASCEND_${chip}_DEVICE_ID"
@@ -488,7 +487,7 @@ wire_ascend_override() {
     print_error "未找到 $module 二进制，请先执行构建"
     return 1
   fi
-  source "$common_dir/scripts/cann_env.sh"
+  source "$module_dir/scripts/cann_env.sh"
   cann_env="$(find_cann_env)" || return 1
   cann_dir="$(cd "$(dirname "$cann_env")" && pwd -P)" || return 1
   cann_env="$cann_dir/${cann_env##*/}"
@@ -499,17 +498,16 @@ wire_ascend_override() {
     echo "  video-service:"
     echo "    runtime: ascend"
     echo "    volumes:"
-    echo "      - "$module_dir:$container_dir:ro""
-    echo "      - "$common_dir:/opt/easyaiot/RUNTIME-ASCEND-COMMON:ro""
-    echo "      - "$config_dir:$container_dir/config:rw""
+    printf '      - "%s:%s:ro"\n' "$module_dir" "$container_dir"
+    printf '      - "%s:%s/config:rw"\n' "$config_dir" "$container_dir"
     if [[ "$build_dir" != "$module_dir/build" ]]; then
-      echo "      - "$build_dir:$container_dir/build:ro""
+      printf '      - "%s:%s/build:ro"\n' "$build_dir" "$container_dir"
     fi
-    echo "      - "$cann_dir:$cann_dir:ro""
+    printf '      - "%s:%s:ro"\n' "$cann_dir" "$cann_dir"
     echo "    environment:"
-    echo "      - "ASCEND_CANN_ENV=$cann_env""
-    echo "      - "ASCEND_VISIBLE_DEVICES=${ASCEND_VISIBLE_DEVICES:-0}""
-    echo "      - "$device_var=${!device_var:-${RUNTIME_ASCEND_DEVICE_ID:-0}}""
+    printf '      - "ASCEND_CANN_ENV=%s"\n' "$cann_env"
+    printf '      - "ASCEND_VISIBLE_DEVICES=%s"\n' "${ASCEND_VISIBLE_DEVICES:-0}"
+    printf '      - "%s=%s"\n' "$device_var" "${!device_var:-${RUNTIME_ASCEND_DEVICE_ID:-0}}"
     echo "      - ASCEND_ALLOW_LINK=True"
     echo "      - EASYAIOT_RUNTIME_TARGET=$target"
     echo "      - RUNTIME_ASCEND_${chip}_BIN=$container_dir/build/RUNTIME"

@@ -443,7 +443,7 @@ def resolve_runtime_bin(task: Optional[AlgorithmTask] = None, *, runtime_target:
 def runtime_launch_command(runtime_bin: str, ini_path: str, target: str) -> List[str]:
     if target not in ASCEND_RUNTIME_TARGETS:
         return [runtime_bin, ini_path]
-    module = 'RUNTIME-ASCEND-COMMON'
+    module = runtime_module_name(target)
     candidates = (
         Path(runtime_bin).parent / 'cann_env.sh',
         _repo_root() / module / 'scripts' / 'cann_env.sh',
@@ -451,7 +451,7 @@ def runtime_launch_command(runtime_bin: str, ini_path: str, target: str) -> List
     )
     script = next((candidate for candidate in candidates if candidate.is_file()), None)
     if script is None:
-        raise ValueError(f'找不到 {runtime_module_name(target)} 的 cann_env.sh，请安装完整的运行时')
+        raise ValueError(f'找不到 {module} 的 cann_env.sh，请安装完整的运行时')
     return [
         'bash', '-c', 'set -e; source "$1"; load_cann_env; shift; exec "$@"',
         target, str(script), runtime_bin, ini_path,

@@ -1,0 +1,18 @@
+[Unit]
+Description=EasyAIoT Ascend 310P runtime (%i)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/easyaiot/runtime-ascend-310p/cann.env
+ExecStart=/opt/easyaiot/RUNTIME-ASCEND-310P/bin/run.sh /etc/easyaiot/runtime-ascend-310p/%i.ini
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

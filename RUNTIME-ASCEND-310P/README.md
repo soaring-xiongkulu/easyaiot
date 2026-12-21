@@ -1,8 +1,10 @@
 # RUNTIME-ASCEND-310P
 
-面向昇腾 310P 推理设备的本机实时视频运行时。使用对应的 CANN Toolkit、驱动与算子包。VDEC 通道编号为0 到 255，`vdec_channel=auto` 时自动选取空闲通道。静态 AIPP 输入宽度须为 16 的倍数。
+面向昇腾 310P 推理设备的本机实时视频运行时。使用对应的 CANN Toolkit、驱动与算子包。VDEC 通道编号为 0 到 255，`vdec_channel=auto` 时自动选取空闲通道。静态 AIPP 输入宽度须为 16 的倍数。
 
 ## 构建和独立部署
+
+在目标机准备对应芯片的 CANN Toolkit、驱动和算子包。构建需要 C++17、CMake、pkg-config、FFmpeg、libcurl 和 JsonCpp 开发包。从完整仓库构建时可使用仓库里的 cpp-httplib 头文件。只拷贝本模块时，安装提供 `cpp-httplib` pkg-config 配置的开发包，或构建时传入 `-DEASYAIOT_HTTPLIB_DIR=/包含httplib.h的目录`。非默认 CANN 安装可用 `ASCEND_CANN_ENV` 指定 `set_env.sh`。
 
 通过 `npu-smi info` 确认具体 SoC，并用对应型号编译 OM。下列 ATC 命令中的 `Ascend310P3` 是示例型号，请按设备实际型号替换。
 
@@ -16,11 +18,13 @@ cp RUNTIME-ASCEND-310P/config/config.example.ini RUNTIME-ASCEND-310P/config/gate
 编辑 `gate-a.ini` 中的 RTSP、模型和告警地址后安装任务。
 
 ```bash
-sudo bash .scripts/docker/install_linux.sh ascend310p install RUNTIME-ASCEND-310P/config/gate-a.ini gate-a
-bash .scripts/docker/install_linux.sh ascend310p verify gate-a 8200
+sudo bash RUNTIME-ASCEND-310P/install_linux.sh install RUNTIME-ASCEND-310P/config/gate-a.ini gate-a
+bash RUNTIME-ASCEND-310P/install_linux.sh verify gate-a 8200
 ```
 
-systemd 实例为 `easyaiot-runtime-ascend-310p@gate-a.service`，配置目录为 `/etc/easyaiot/runtime-ascend-310p/`。
+systemd 实例为 `easyaiot-runtime-ascend-310p@gate-a.service`，配置目录为 `/etc/easyaiot/runtime-ascend-310p/`。安装器链接源 INI，模型相对路径以源 INI 所在目录为准。可在该目录下的 `cann.env` 为服务设置 `ASCEND_CANN_ENV`。
+
+用 `config-check <任务.ini>` 检查配置文件，或用 `run <任务.ini>` 在前台启动。每路视频对应一个实例和独立的控制端口。升级旧版 systemd 服务时，先停止原来的 `easyaiot-runtime-ascend@任务名.service`，再用本模块注册匹配芯片的任务 INI。
 
 ## 算法任务
 
@@ -28,4 +32,12 @@ systemd 实例为 `easyaiot-runtime-ascend-310p@gate-a.service`，配置目录�
 
 旧任务值 `ascend` 会根据 VIDEO 配置或本机唯一可识别的芯片系列解析。升级时把自定义二进制、模型和配置路径改为 `RUNTIME_ASCEND_310P_BIN`、`RUNTIME_ASCEND_310P_MODEL_PATH` 和 `RUNTIME_ASCEND_310P_CONFIG_DIR`。
 
-[CANN、视频接口和模型约束](../RUNTIME-ASCEND-COMMON/README.md)
+## 视频和模型约束
+
+- 输入支持 H.264/H.265 的 RTSP 或本地视频，要求 8 位 4:2:0、偶数宽高，范围为 128×128 到 4096×4096。RTSP 使用 TCP。
+- 使用未融合 NMS 的静态 YOLOv8/YOLO11 检测模型。导出 ONNX 时使用 RGB FP32 的 NCHW 输入和 batch 1，输出为 `[1,4+C,N]` 或 `[1,N,4+C]`。转换脚本插入 NV12 AIPP，并输出 FP32。类别文件顺序应与训练标签一致。
+- 可向转换脚本追加 `bt709-limited`（默认）、`bt601-limited`、`bt709-full` 或 `bt601-full`，使 AIPP 匹配视频色域。
+- 一路任务最多挂载 16 个 OM。通过 `model_path_1`、`classes_path_1` 和 `model_id_1` 等配置附加模型。
+- 本机控制端点包含 `/health`、`/metrics` 和 `/detections`。首帧推理成功且解码持续推进时，`/health` 返回 HTTP 200。
+
+[CANN 安装指南](https://www.hiascend.com/en-sg/document/detail/en/CANNCommunityEdition/850/softwareinst/instg/instg_0008.html) · [ATC 芯片型号参数](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/910beta3/devaids/atctool/atlasatcparam_16_0036.html)

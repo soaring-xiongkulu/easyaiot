@@ -2695,7 +2695,7 @@ main() {
             bash "${PROJECT_ROOT}/RUNTIME-ASCEND-310P/install_linux.sh" "${@:2}"
             ;;
         ascend|runtime-ascend|ascend-runtime)
-            source "${PROJECT_ROOT}/RUNTIME-ASCEND-COMMON/scripts/detect_target.sh"
+            source "${PROJECT_ROOT}/VIDEO/scripts/detect_ascend_target.sh"
             local target chip
             target="$(detect_ascend_target)" || {
                 print_error "请明确指定 ascend310b 或 ascend310p"

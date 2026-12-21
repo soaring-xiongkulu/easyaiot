@@ -1,12 +1,12 @@
 [Unit]
-Description=EasyAIoT Ascend @CHIP@ runtime (%i)
+Description=EasyAIoT Ascend 310B runtime (%i)
 Wants=network-online.target
 After=network-online.target
 
 [Service]
 Type=simple
-EnvironmentFile=-@CONFIGS@/cann.env
-ExecStart=@INSTALLED@/bin/run.sh @CONFIGS@/%i.ini
+EnvironmentFile=-/etc/easyaiot/runtime-ascend-310b/cann.env
+ExecStart=/opt/easyaiot/RUNTIME-ASCEND-310B/bin/run.sh /etc/easyaiot/runtime-ascend-310b/%i.ini
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=20

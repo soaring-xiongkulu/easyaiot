@@ -491,16 +491,24 @@ class AscendRuntimeTaskTest(unittest.TestCase):
                 self.assertEqual(rcs._resolve_ascend_model(7, directory), (str(model), str(names)))
             lookup.assert_not_called()
 
-    def test_launch_sources_cann_and_preserves_argument(self):
+    def test_launch_sources_cann_from_the_selected_module(self):
         with tempfile.TemporaryDirectory() as tmp:
-            folder = Path(tmp)
-            binary = _write_executable(folder / 'RUNTIME')
-            binary.write_text('#!/bin/sh\nprintf "%s\\n%s\\n" "$ASCEND_TEST_VALUE" "$1"\n', encoding='utf-8')
-            (folder / 'cann_env.sh').write_text('load_cann_env() { export ASCEND_TEST_VALUE=loaded; }\n', encoding='utf-8')
-            ini = folder / 'local task.ini'
-            cmd = rcs.runtime_launch_command(str(binary), str(ini), 'ascend310b')
-            result = subprocess.run(cmd, capture_output=True, check=True, text=True)
-            self.assertEqual(result.stdout.splitlines(), ['loaded', str(ini)])
+            root = Path(tmp)
+            for chip in ('310B', '310P'):
+                module = root / f'RUNTIME-ASCEND-{chip}'
+                script = module / 'scripts' / 'cann_env.sh'
+                script.parent.mkdir(parents=True)
+                script.write_text(f'load_cann_env() {{ export ASCEND_TEST_VALUE={chip}; }}\n', encoding='utf-8')
+                binary = _write_executable(module / 'build' / 'RUNTIME')
+                binary.write_text(
+                    '#!/bin/sh\nprintf "%s\\n%s\\n" "$ASCEND_TEST_VALUE" "$1"\n',
+                    encoding='utf-8',
+                )
+                ini = module / 'local task.ini'
+                with patch.object(rcs, '_repo_root', return_value=root):
+                    cmd = rcs.runtime_launch_command(str(binary), str(ini), f'ascend{chip.lower()}')
+                result = subprocess.run(cmd, capture_output=True, check=True, text=True)
+                self.assertEqual(result.stdout.splitlines(), [chip, str(ini)])
 
 
 if __name__ == '__main__':

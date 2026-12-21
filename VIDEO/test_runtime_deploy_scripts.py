@@ -26,13 +26,13 @@ class RuntimeComposeMountTest(unittest.TestCase):
             script = root / 'VIDEO' / 'scripts' / 'ensure_runtime_cpp.sh'
             script.parent.mkdir(parents=True)
             shutil.copy2(VIDEO_DIR / 'scripts' / script.name, script)
-            helper = root / 'RUNTIME-ASCEND-COMMON' / 'scripts' / 'cann_env.sh'
-            helper.parent.mkdir(parents=True)
-            shutil.copy2(REPO_ROOT / 'RUNTIME-ASCEND-COMMON' / 'scripts' / helper.name, helper)
             cann_env = _write_executable(root / 'cann' / 'set_env.sh')
             for chip, alias in (('310B', 'ascend-310b'), ('310P', 'Ascend310P3')):
                 with self.subTest(chip=chip):
                     module = root / f'RUNTIME-ASCEND-{chip}'
+                    helper = module / 'scripts' / 'cann_env.sh'
+                    helper.parent.mkdir(parents=True)
+                    shutil.copy2(REPO_ROOT / module.name / 'scripts' / helper.name, helper)
                     build_dir = root / f'custom {chip} build'
                     _write_executable(build_dir / 'RUNTIME')
                     env = {
@@ -51,7 +51,10 @@ class RuntimeComposeMountTest(unittest.TestCase):
                     self.assertIn('ASCEND_VISIBLE_DEVICES=3', override)
                     self.assertIn('ASCEND_ALLOW_LINK=True', override)
                     self.assertIn(f'{cann_env.parent}:{cann_env.parent}:ro', override)
-                    self.assertIn(f'{build_dir}:/opt/easyaiot/{module.name}/build:ro', override)
+                    self.assertIn(f'"{build_dir}:/opt/easyaiot/{module.name}/build:ro"', override)
+                    self.assertIn(f'"{module}:/opt/easyaiot/{module.name}:ro"', override)
+                    parent_mounts = [line for line in override.splitlines() if ':/opt/easyaiot/' in line]
+                    self.assertEqual(len(parent_mounts), 3)
                     self.assertIn(f'EASYAIOT_RUNTIME_TARGET=ascend{chip.lower()}', override)
                     self.assertIn(f'RUNTIME_ASCEND_{chip}_DEVICE_ID=1', override)
                     self.assertIn(f'RUNTIME_ASCEND_{chip}_BIN=/opt/easyaiot/{module.name}/build/RUNTIME', override)
