@@ -25,6 +25,9 @@ class RuntimeTargetParsingTest(unittest.TestCase):
         self.assertEqual(rcs.parse_runtime_target('rk3588'), 'rk3588')
         self.assertEqual(rcs.parse_runtime_target('RKnN-RK3588'), 'rk3588')
         self.assertEqual(rcs.parse_runtime_target('runtime-rk3588'), 'rk3588')
+        self.assertEqual(rcs.parse_runtime_target('SOPHON-BM1684'), 'bm1684')
+        with self.assertRaises(ValueError):
+            rcs.parse_runtime_target('bm1684x')
         self.assertEqual(rcs.parse_runtime_target('bm1688'), 'bm1688')
         self.assertEqual(rcs.parse_runtime_target('SOPHON-BM1688'), 'bm1688')
         self.assertEqual(rcs.parse_runtime_target('runtime-nvidia'), 'nvidia')
@@ -42,6 +45,8 @@ class RuntimeTargetParsingTest(unittest.TestCase):
 
     def test_module_and_env_keys_are_target_specific(self):
         self.assertEqual(rcs.runtime_module_name('rk3588'), 'RUNTIME-RK3588')
+        self.assertEqual(rcs.runtime_module_name('bm1684'), 'RUNTIME-BM1684')
+        self.assertEqual(rcs.runtime_bin_env_key('bm1684'), 'RUNTIME_BM1684_BIN')
         self.assertEqual(rcs.runtime_module_name('bm1688'), 'RUNTIME-BM1688')
         self.assertEqual(rcs.runtime_module_name('nvidia'), 'RUNTIME-NVIDIA')
         self.assertEqual(rcs.runtime_module_name('generic'), 'RUNTIME')
@@ -93,6 +98,25 @@ class RuntimeTargetResolutionTest(unittest.TestCase):
                 self.assertEqual(rcs.resolve_runtime_target(None, 'auto'), 'bm1688')
         finally:
             os.unlink(probe_path)
+
+    def test_device_tree_detects_bm1684_but_not_bm1684x(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            probe = Path(tmp) / 'compatible'
+            with patch.object(rcs, '_HOST_CHIP_PROBE_PATHS', (str(probe),)), patch.dict(
+                os.environ, {}, clear=True
+            ):
+                probe.write_bytes(b'bitmain,bm1684x\0')
+                self.assertFalse(rcs._host_is_bm1684())
+                probe.write_bytes(b'bitmain,bm1684\0')
+                self.assertEqual(rcs.resolve_runtime_target(requested='auto'), 'bm1684')
+
+    def test_bm1684_requires_local_realtime(self):
+        with self.assertRaises(ValueError):
+            rcs.resolve_remote_runtime_target(SimpleNamespace(runtime_target='bm1684'))
+        with self.assertRaises(ValueError):
+            rcs.validate_runtime_task_policy('bm1684', 'snap', 'local')
+        with self.assertRaises(ValueError):
+            rcs.validate_runtime_task_policy('bm1684', 'realtime', 'node')
 
     def test_remote_placement_rejects_rk3588(self):
         with self.assertRaises(ValueError):
@@ -265,6 +289,33 @@ class RknnRuntimeIniTest(unittest.TestCase):
 
 
 class BModelRuntimeIniTest(unittest.TestCase):
+    def test_bm1684_uses_own_builtin_and_generates_single_lane_ini(self):
+        task = RknnRuntimeIniTest()._task()
+        task.runtime_target = 'bm1684'
+        task.task_type = 'realtime'
+        task.model_ids = '[-2]'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            models = root / 'RUNTIME-BM1684' / 'models'
+            models.mkdir(parents=True)
+            model = models / 'yolov8n-bm1684.bmodel'
+            model.write_bytes(b'bmodel')
+            (models / 'coco.names').write_text('person\n', encoding='utf-8')
+            env = {
+                'RUNTIME_BM1684_CONFIG_DIR': str(root / 'config'),
+                'RUNTIME_BM1684_DEVICE_ID': '2',
+                'RUNTIME_BM1688_MODEL_PATH': str(root / 'wrong.bmodel'),
+            }
+            with patch.object(rcs, '_repo_root', return_value=root), patch.dict(os.environ, env, clear=True):
+                paths = rcs.generate_runtime_inis(task, log_path=str(root / 'log'), write_local=True)
+                ini = configparser.ConfigParser()
+                ini.read(paths[0], encoding='utf-8')
+            self.assertEqual(ini['task']['target'], 'bm1684')
+            self.assertEqual(ini['ai']['model_path'], str(model))
+            self.assertEqual(ini['bm1684']['device_id'], '2')
+            self.assertEqual(ini['bm1684']['core_ids'], '0')
+            self.assertNotIn('bm1688', ini)
+
     def test_bm1688_ini_uses_bmodel_vpp_and_two_tpu_cores(self):
         task = RknnRuntimeIniTest()._task()
         task.runtime_target = 'bm1688'

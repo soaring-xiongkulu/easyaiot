@@ -52,7 +52,7 @@ class AlgorithmTaskDaemon:
             llm_enabled: 是否启用LLM
             extra_env: 启动时注入子进程的额外环境变量（如 SAM 配置，避免守护进程查库）
             executor: python | cpp
-            runtime_target: auto | rk3588 | bm1688 | generic（确定 RUNTIME 模块与库路径）
+            runtime_target: auto | rk3588 | bm1684 | bm1688 | generic（确定 RUNTIME 模块与库路径）
             runtime_bin: RUNTIME 二进制路径（executor=cpp）
             runtime_ini: RUNTIME 配置 ini 路径（executor=cpp，单路兼容）
             runtime_inis: RUNTIME 多路 ini 列表（cpp realtime 一路一进程）
@@ -755,7 +755,7 @@ class AlgorithmTaskDaemon:
             env.update(self._extra_env)
         disable_post_for_http_alerts(env)
         # 非 CUDA 硬件运行时使用自己的 NPU/TPU。
-        if runtime_target in ('rk3588', 'bm1688', 'ascend'):
+        if runtime_target in ('rk3588', 'bm1684', 'bm1688', 'ascend'):
             env['USE_GPU'] = 'false'
             env['RUNTIME_PREFER_GPU'] = 'false'
         else:

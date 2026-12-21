@@ -48,3 +48,5 @@ scrfd_10g.onnx
 .recording-storage.env
 .docker-compose.runc.override.yaml
 .runtime-nvidia-libs/
+
+.runtime-bm1684-libs/

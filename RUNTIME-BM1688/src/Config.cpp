@@ -1,4 +1,5 @@
 #include "Config.h"
+#include "RuntimeTarget.h"
 
 #include <algorithm>
 #include <cctype>
@@ -87,6 +88,10 @@ Ini parseIni(const std::string& path) {
 RuntimeConfig ConfigParser::load(const std::string& path) {
     const Ini ini = parseIni(path);
     RuntimeConfig config;
+    const std::string taskTarget = get(ini, "task", "target");
+    if (!taskTarget.empty() && taskTarget != kRuntimeTarget) {
+        throw std::runtime_error("config targets " + taskTarget + "; expected " + kRuntimeTarget);
+    }
     config.source = get(ini, "video", "rtsp_url");
     config.rtmpUrl = get(ini, "video", "rtmp_url");
     config.width = integer(ini, "video", "width", config.width);
@@ -106,15 +111,15 @@ RuntimeConfig ConfigParser::load(const std::string& path) {
         config.models.push_back(std::move(model));
     }
 
-    config.deviceId = integer(ini, "bm1688", "device_id", 0);
-    config.coreIds = parseInts(get(ini, "bm1688", "core_ids", "0,1"));
-    config.decodeQueueDepth = std::clamp(integer(ini, "bm1688", "decode_queue_depth", 8), 2, 64);
-    config.inferQueueDepth = std::clamp(integer(ini, "bm1688", "infer_queue_depth", 4), 1, 32);
-    config.resultQueueDepth = std::clamp(integer(ini, "bm1688", "result_queue_depth", 64), 4, 512);
-    config.preallocate = boolean(ini, "bm1688", "preallocate", true);
-    config.zeroCopy = boolean(ini, "bm1688", "zero_copy", true);
-    config.useVpp = boolean(ini, "bm1688", "use_vpp", true);
-    config.decoder = get(ini, "bm1688", "decoder", config.decoder);
+    config.deviceId = integer(ini, kRuntimeTarget, "device_id", 0);
+    config.coreIds = parseInts(get(ini, kRuntimeTarget, "core_ids", kCoreIds));
+    config.decodeQueueDepth = std::clamp(integer(ini, kRuntimeTarget, "decode_queue_depth", 8), 2, 64);
+    config.inferQueueDepth = std::clamp(integer(ini, kRuntimeTarget, "infer_queue_depth", 4), 1, 32);
+    config.resultQueueDepth = std::clamp(integer(ini, kRuntimeTarget, "result_queue_depth", 64), 4, 512);
+    config.preallocate = boolean(ini, kRuntimeTarget, "preallocate", true);
+    config.zeroCopy = boolean(ini, kRuntimeTarget, "zero_copy", true);
+    config.useVpp = boolean(ini, kRuntimeTarget, "use_vpp", true);
+    config.decoder = get(ini, kRuntimeTarget, "decoder", config.decoder);
 
     config.enableRtmp = boolean(ini, "features", "enable_rtmp", false);
     config.enableAlarm = boolean(ini, "features", "enable_alarm",
@@ -139,15 +144,19 @@ RuntimeConfig ConfigParser::load(const std::string& path) {
                              get(ini, "video_task", "mqtt_broker_urls"));
     config.mqttUsername = get(ini, "mqtt", "username");
     config.mqttPassword = get(ini, "mqtt", "password");
-    config.mqttClientId = get(ini, "mqtt", "client_id", "runtime-bm1688");
+    config.mqttClientId = get(ini, "mqtt", "client_id", std::string("runtime-") + kRuntimeTarget);
     config.mqttTenant = get(ini, "mqtt", "tenant", "default");
     config.computeNodeId = get(ini, "video_task", "compute_node_id");
 
     if (config.source.empty()) throw std::runtime_error("[video] rtsp_url is required");
     if (config.models.empty()) throw std::runtime_error("[ai] at least one .bmodel is required");
     for (const auto& model : config.models) {
-        if (model.path.size() < 7 || model.path.substr(model.path.size() - 7) != ".bmodel") {
-            throw std::runtime_error("BM1688 accepts .bmodel only: " + model.path);
+        auto extension = std::filesystem::path(model.path).extension().string();
+        std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
+        if (extension != ".bmodel") {
+            throw std::runtime_error(std::string(kRuntimeName) + " accepts .bmodel only: " + model.path);
         }
         if (!std::filesystem::is_regular_file(model.path)) {
             throw std::runtime_error("BModel does not exist: " + model.path);
@@ -158,17 +167,15 @@ RuntimeConfig ConfigParser::load(const std::string& path) {
     }
     std::sort(config.coreIds.begin(), config.coreIds.end());
     config.coreIds.erase(std::unique(config.coreIds.begin(), config.coreIds.end()), config.coreIds.end());
-    if (config.coreIds != std::vector<int>({0, 1})) {
-        throw std::runtime_error("RUNTIME-BM1688 strict mode requires core_ids=0,1");
+    if (config.coreIds != parseInts(kCoreIds)) {
+        throw std::runtime_error(std::string(kRuntimeName) + " requires core_ids=" + kCoreIds);
     }
-    for (int core : config.coreIds) {
-        if (core < 0 || core > 1) throw std::runtime_error("BM1688 core id must be 0 or 1");
-    }
+    if (config.deviceId < 0) throw std::runtime_error("device_id must be non-negative");
     if (config.taskType != "realtime") {
-        throw std::runtime_error("RUNTIME-BM1688 currently accepts realtime tasks only");
+        throw std::runtime_error(std::string(kRuntimeName) + " currently accepts realtime tasks only");
     }
     if (!config.zeroCopy || !config.useVpp || !config.preallocate) {
-        throw std::runtime_error("RUNTIME-BM1688 strict mode requires zero_copy/use_vpp/preallocate=true");
+        throw std::runtime_error(std::string(kRuntimeName) + " requires zero_copy/use_vpp/preallocate=true");
     }
     return config;
 }

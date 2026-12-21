@@ -1,4 +1,5 @@
 #include "Pipeline.h"
+#include "RuntimeTarget.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -111,7 +112,7 @@ void Pipeline::decodeLoop() {
         capture.open(config_.source, cv::CAP_FFMPEG, config_.deviceId);
         if (!capture.isOpened()) throw std::runtime_error("Sophon VideoCapture open failed");
         capture.set(cv::CAP_PROP_OUTPUT_SRC, 1.0);
-        capture.set(cv::CAP_PROP_OUTPUT_YUV, cv::PROP_TRUE);
+        capture.set(cv::CAP_PROP_OUTPUT_YUV, 1.0);
         std::uint64_t sequence = 0;
         int consecutiveFailures = 0;
         while (running_.load()) {
@@ -136,7 +137,7 @@ void Pipeline::decodeLoop() {
         capture.release();
     } catch (const std::exception& error) {
         metrics_.errors.fetch_add(1);
-        std::cerr << "[BM1688 decode] " << error.what() << '\n';
+        std::cerr << "[" << kRuntimeName << " decode] " << error.what() << '\n';
         running_.store(false);
         decodeRing_.close();
     }
@@ -193,7 +194,7 @@ void Pipeline::inferLoop(Lane& lane) {
             }
         } catch (const std::exception& error) {
             metrics_.errors.fetch_add(1);
-            std::cerr << "[BM1688 infer core " << lane.coreId << "] " << error.what() << '\n';
+            std::cerr << "[" << kRuntimeName << " infer core " << lane.coreId << "] " << error.what() << '\n';
             running_.store(false);
             break;
         }
@@ -216,11 +217,11 @@ std::string Pipeline::saveAlertImage(const FrameResult& result) const {
     if (config_.alertImageDir.empty()) return {};
     try {
         std::filesystem::create_directories(config_.alertImageDir);
-        const std::string path = config_.alertImageDir + "/bm1688_" +
+        const std::string path = config_.alertImageDir + "/" + kRuntimeTarget + "_" +
             std::to_string(config_.taskId) + "_" + std::to_string(result.frame.sequence) + ".jpg";
         if (cv::imwrite(path, result.frame.image)) return path;
     } catch (const std::exception& error) {
-        std::cerr << "[BM1688 alert image] " << error.what() << '\n';
+        std::cerr << "[" << kRuntimeName << " alert image] " << error.what() << '\n';
     }
     return {};
 }
@@ -244,7 +245,7 @@ std::string Pipeline::makeAlertJson(const FrameResult& result, const std::string
     Json::Value information;
     information["task_id"] = config_.taskId;
     information["detection_count"] = static_cast<Json::UInt64>(result.detections.size());
-    information["runtime"] = "bmrt-bm1688-2core-ring";
+    information["runtime"] = kAlertRuntime;
     information["core_id"] = result.coreId;
     information["inference_ms"] = result.inferenceMs;
     information["detections"] = detections;
@@ -269,10 +270,10 @@ void Pipeline::emitLoop() {
     if (config_.enableRtmp && !config_.rtmpUrl.empty()) {
         writer.open(config_.rtmpUrl, cv::CAP_FFMPEG,
                     cv::VideoWriter::fourcc('H', '2', '6', '4'),
-                    config_.fps, cv::Size(config_.width, config_.height), true);
+                    config_.fps, cv::Size(config_.width, config_.height), true, config_.deviceId);
         if (!writer.isOpened()) {
             metrics_.errors.fetch_add(1);
-            std::cerr << "[BM1688 encode] h264_bm VideoWriter open failed\n";
+            std::cerr << "[" << kRuntimeName << " encode] h264_bm VideoWriter open failed\n";
             running_.store(false);
             return;
         }
@@ -299,7 +300,7 @@ void Pipeline::heartbeatLoop() {
         Json::Value stream;
         stream["device_id"] = config_.deviceIdText;
         stream["status"] = "running";
-        stream["source_mode"] = "bm1688-vpu-bmrt";
+        stream["source_mode"] = std::string(kRuntimeTarget) + "-vpu-bmrt";
         stream["stream_key"] = "task_" + std::to_string(config_.taskId) + "_" + config_.deviceIdText;
         stream["last_frame_time"] = static_cast<Json::Int64>(std::time(nullptr));
         Json::Value streams(Json::arrayValue);
@@ -309,7 +310,7 @@ void Pipeline::heartbeatLoop() {
         heartbeat["port"] = config_.controlPort;
         heartbeat["process_id"] = static_cast<int>(::getpid());
         heartbeat["log_path"] = config_.logPath;
-        heartbeat["runtime_target"] = "bm1688";
+        heartbeat["runtime_target"] = kRuntimeTarget;
         heartbeat["stream_runtime"] = streams;
         heartbeat["total_frames"] = static_cast<Json::UInt64>(metrics_.inferred.load());
         heartbeat["total_detections"] = static_cast<Json::UInt64>(metrics_.detections.load());
@@ -323,11 +324,11 @@ void Pipeline::heartbeatLoop() {
 std::string Pipeline::healthJson() const {
     Json::Value root;
     root["status"] = running_.load() ? "ok" : "stopping";
-    root["runtime"] = "RUNTIME-BM1688";
-    root["target"] = "bm1688";
+    root["runtime"] = kRuntimeName;
+    root["target"] = kRuntimeTarget;
     root["decode_ep"] = "sophon-vpu";
     root["preprocess_ep"] = "bmcv-vpp";
-    root["infer_ep"] = "bmrt-2core";
+    root["infer_ep"] = kInferEndpoint;
     root["uptime_sec"] = static_cast<Json::Int64>(std::chrono::duration_cast<std::chrono::seconds>(
         std::chrono::steady_clock::now() - startedAt_).count());
     root["decoded"] = static_cast<Json::UInt64>(metrics_.decoded.load());

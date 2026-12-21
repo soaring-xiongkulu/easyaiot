@@ -49,6 +49,11 @@ private:
                                         int batchIndex,
                                         int sourceWidth,
                                         int sourceHeight) const;
+#if defined(EASYAIOT_BM1684)
+    bool isYoloV5Head(const bm_shape_t& shape) const;
+    std::vector<Detection> decodeYoloV5Head(const float* output, const bm_shape_t& shape,
+                                            int sourceWidth, int sourceHeight) const;
+#endif
     static void nms(std::vector<Detection>& detections, float threshold);
     static std::vector<std::string> loadClasses(const std::string& path);
 

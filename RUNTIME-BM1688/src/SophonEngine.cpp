@@ -1,10 +1,13 @@
 #include "SophonEngine.h"
+#include "RuntimeTarget.h"
 
+#include <opencv2/core/bmcv.hpp>
 #include <opencv2/imgproc.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <memory>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -52,12 +55,12 @@ void SophonEngine::release() noexcept {
     if (resizedAllocated_ && !resized_.empty()) {
         bm_image_free_contiguous_mem(static_cast<int>(resized_.size()), resized_.data());
     }
-    for (auto image : converted_) bm_image_destroy(image);
-    for (auto image : resized_) bm_image_destroy(image);
+    for (auto image : converted_) if (image.image_private) bm_image_destroy(image);
+    for (auto image : resized_) if (image.image_private) bm_image_destroy(image);
     converted_.clear();
     resized_.clear();
     if (handle_) {
-        for (auto memory : outputMemory_) bm_free_device(handle_, memory);
+        for (auto memory : outputMemory_) if (bm_mem_get_device_size(memory)) bm_free_device(handle_, memory);
     }
     outputMemory_.clear();
     outputTensors_.clear();
@@ -81,6 +84,11 @@ std::vector<std::string> SophonEngine::loadClasses(const std::string& path) {
 void SophonEngine::initialize() {
     if (handle_) return;
     requireBm(bm_dev_request(&handle_, deviceId_), "bm_dev_request");
+#if defined(EASYAIOT_BM1684)
+    unsigned int chipId = 0;
+    requireBm(bm_get_chipid(handle_, &chipId), "bm_get_chipid");
+    if (chipId != 0x1684) throw std::runtime_error("selected Sophon device is not BM1684");
+#endif
     runtime_ = bmrt_create(handle_);
     if (!runtime_) throw std::runtime_error("bmrt_create failed");
     if (!bmrt_load_bmodel(runtime_, model_.path.c_str())) {
@@ -90,16 +98,22 @@ void SophonEngine::initialize() {
     if (networks != 1) {
         throw std::runtime_error("BModel must contain exactly one YOLO network");
     }
-    const char* name = bmrt_get_network_name(runtime_, 0);
-    if (!name) throw std::runtime_error("bmrt_get_network_name failed");
-    networkName_ = name;
+    const char** names = nullptr;
+    bmrt_get_network_names(runtime_, &names);
+    std::unique_ptr<const char*, decltype(&std::free)> networkNames(names, &std::free);
+    if (!names || !names[0]) throw std::runtime_error("bmrt_get_network_names failed");
+    networkName_ = names[0];
     network_ = bmrt_get_network_info(runtime_, networkName_.c_str());
     if (!network_ || network_->input_num != 1 || network_->stage_num < 1) {
         throw std::runtime_error("BModel requires one input and at least one static stage");
     }
+#if defined(EASYAIOT_BM1684)
+    if (network_->is_dynamic) throw std::runtime_error("BM1684 requires a static BModel");
+#else
     if (network_->core_num < 2) {
         throw std::runtime_error("BModel is not compiled for BM1688 two-core runtime");
     }
+#endif
 
     // Prefer the largest static batch stage; workers fill a partial batch by
     // repeating the newest device frame, keeping all device allocations stable.
@@ -117,21 +131,43 @@ void SophonEngine::initialize() {
     const bm_shape_t& inputShape = network_->stages[stageIndex_].input_shapes[0];
     batch_ = inputShape.dims[0];
     nchw_ = inputShape.dims[1] == 3;
+#if defined(EASYAIOT_BM1684)
+    if (!nchw_) throw std::runtime_error("BM1684 requires planar RGB NCHW input");
+#endif
     inputHeight_ = nchw_ ? inputShape.dims[2] : inputShape.dims[1];
     inputWidth_ = nchw_ ? inputShape.dims[3] : inputShape.dims[2];
     if (batch_ < 1 || batch_ > 16 || inputWidth_ <= 0 || inputHeight_ <= 0) {
         throw std::runtime_error("unsupported BModel input shape");
     }
 
+#if defined(EASYAIOT_BM1684)
+    const auto* outputShapes = network_->stages[stageIndex_].output_shapes;
+    const bool threeYoloV5Heads = network_->output_num == 3 &&
+        std::all_of(outputShapes, outputShapes + 3, [this](const bm_shape_t& shape) {
+            return isYoloV5Head(shape);
+        });
+    const auto& outputShape = outputShapes[0];
+    const int classes = static_cast<int>(classes_.size());
+    const bool decodedOutput = network_->output_num == 1 && outputShape.num_dims == 3 &&
+        outputShape.dims[0] == batch_ && outputShape.dims[1] > 0 && outputShape.dims[2] > 0 &&
+        (outputShape.dims[1] == classes + 4 || outputShape.dims[2] == classes + 4 ||
+         outputShape.dims[2] == classes + 5);
+    if (classes == 0 || (!threeYoloV5Heads && !decodedOutput)) {
+        throw std::runtime_error("BM1684 requires a supported YOLO output layout and matching class labels");
+    }
+#endif
+
     allocateImages();
     allocateOutputs();
+#if !defined(EASYAIOT_BM1684)
     const int core[] = {coreId_};
     if (!bmrt_pre_alloc_neuron_multi_cores(
             runtime_, networkName_.c_str(), stageIndex_, core, 1)) {
         throw std::runtime_error("bmrt_pre_alloc_neuron_multi_cores failed on core " +
                                  std::to_string(coreId_));
     }
-    std::cerr << "[BM1688] core=" << coreId_ << " network=" << networkName_
+#endif
+    std::cerr << "[" << kRuntimeName << "] core=" << coreId_ << " network=" << networkName_
               << " batch=" << batch_ << " input=" << inputWidth_ << "x" << inputHeight_
               << " outputs=" << network_->output_num << '\n';
 }
@@ -189,16 +225,20 @@ std::vector<std::vector<Detection>> SophonEngine::infer(const std::vector<cv::Ma
         throw std::runtime_error("infer batch exceeds BModel batch");
     }
 
-    std::vector<bm_image> borrowed;
-    borrowed.reserve(batch_);
+
     for (int index = 0; index < batch_; ++index) {
         cv::Mat& frame = const_cast<cv::Mat&>(frames[std::min<std::size_t>(index, frames.size() - 1)]);
         bm_image source{};
+#if defined(EASYAIOT_BM1684)
+        if (!frame.avOK() || !frame.avAddr(0)) {
+            throw std::runtime_error("BM1684 requires a device-backed decoded frame");
+        }
+#endif
         if (cv::bmcv::toBMI(frame, &source, true) != 0) {
-            for (auto image : borrowed) bm_image_destroy(image);
             throw std::runtime_error("cv::bmcv::toBMI failed; Sophon device frame is required");
         }
-        borrowed.push_back(source);
+        auto destroyImage = [](bm_image* image) { bm_image_destroy(*image); };
+        const std::unique_ptr<bm_image, decltype(destroyImage)> borrowed(&source, destroyImage);
 
         const float ratio = std::min(
             static_cast<float>(inputWidth_) / source.width,
@@ -226,13 +266,17 @@ std::vector<std::vector<Detection>> SophonEngine::infer(const std::vector<cv::Ma
     conversion.alpha_2 = alpha;
     // Match SOPHGO's BM1688 BMCV samples: model input_scale performs the
     // quantisation and beta remains zero for RGB planar input.
-    conversion.beta_0 = 0.0F;
-    conversion.beta_1 = 0.0F;
-    conversion.beta_2 = 0.0F;
+#if defined(EASYAIOT_BM1684)
+    const float zeroPoint = network_->input_zero_point ? network_->input_zero_point[0] : 0;
+#else
+    const float zeroPoint = 0.0F;
+#endif
+    conversion.beta_0 = zeroPoint;
+    conversion.beta_1 = zeroPoint;
+    conversion.beta_2 = zeroPoint;
     requireBm(bmcv_image_convert_to(handle_, batch_, conversion,
                                     resized_.data(), converted_.data()),
               "bmcv_image_convert_to");
-    for (auto image : borrowed) bm_image_destroy(image);
 
     bm_device_mem_t inputMemory{};
     requireBm(bm_image_get_contiguous_device_mem(batch_, converted_.data(), &inputMemory),
@@ -240,6 +284,13 @@ std::vector<std::vector<Detection>> SophonEngine::infer(const std::vector<cv::Ma
     bm_tensor_t input{};
     bmrt_tensor_with_device(&input, inputMemory, network_->input_dtypes[0],
                             network_->stages[stageIndex_].input_shapes[0]);
+#if defined(EASYAIOT_BM1684)
+    if (!bmrt_launch_tensor_ex(runtime_, networkName_.c_str(), &input, 1,
+                              outputTensors_.data(), network_->output_num, true, false)) {
+        throw std::runtime_error("bmrt_launch_tensor_ex failed");
+    }
+    requireBm(bm_thread_sync(handle_), "bm_thread_sync");
+#else
     const int core[] = {coreId_};
     if (!bmrt_launch_tensor_multi_cores(
             runtime_, networkName_.c_str(), &input, 1, outputTensors_.data(),
@@ -247,11 +298,12 @@ std::vector<std::vector<Detection>> SophonEngine::infer(const std::vector<cv::Ma
         throw std::runtime_error("bmrt_launch_tensor_multi_cores failed");
     }
     requireBm(bm_thread_sync_from_core(handle_, coreId_), "bm_thread_sync_from_core");
+#endif
 
     std::vector<std::vector<Detection>> results(frames.size());
     for (int outputIndex = 0; outputIndex < network_->output_num; ++outputIndex) {
         const auto host = readOutput(outputIndex);
-        const auto& shape = network_->stages[stageIndex_].output_shapes[outputIndex];
+        const auto& shape = outputTensors_[outputIndex].shape;
         for (std::size_t batchIndex = 0; batchIndex < frames.size(); ++batchIndex) {
             auto decoded = decodeOutput(host, shape, static_cast<int>(batchIndex),
                                         frames[batchIndex].cols, frames[batchIndex].rows);
@@ -267,22 +319,25 @@ std::vector<float> SophonEngine::readOutput(int outputIndex) {
     const std::size_t count = shapeCount(tensor.shape);
     std::vector<float> output(count);
     if (tensor.dtype == BM_FLOAT32) {
-        requireBm(bm_memcpy_d2s(handle_, output.data(), tensor.device_mem), "bm_memcpy_d2s FP32");
+        requireBm(bm_memcpy_d2s_partial(handle_, output.data(), tensor.device_mem,
+                                       bmrt_tensor_bytesize(&tensor)), "bm_memcpy_d2s_partial FP32");
         return output;
     }
     if (tensor.dtype == BM_INT8) {
         std::vector<std::int8_t> raw(count);
-        requireBm(bm_memcpy_d2s(handle_, raw.data(), tensor.device_mem), "bm_memcpy_d2s INT8");
+        requireBm(bm_memcpy_d2s_partial(handle_, raw.data(), tensor.device_mem,
+                                       bmrt_tensor_bytesize(&tensor)), "bm_memcpy_d2s_partial INT8");
         const float scale = network_->output_scales[outputIndex];
-        const int zero = network_->output_zero_point[outputIndex];
+        const int zero = network_->output_zero_point ? network_->output_zero_point[outputIndex] : 0;
         for (std::size_t i = 0; i < count; ++i) output[i] = (raw[i] - zero) * scale;
         return output;
     }
     if (tensor.dtype == BM_UINT8) {
         std::vector<std::uint8_t> raw(count);
-        requireBm(bm_memcpy_d2s(handle_, raw.data(), tensor.device_mem), "bm_memcpy_d2s UINT8");
+        requireBm(bm_memcpy_d2s_partial(handle_, raw.data(), tensor.device_mem,
+                                       bmrt_tensor_bytesize(&tensor)), "bm_memcpy_d2s_partial UINT8");
         const float scale = network_->output_scales[outputIndex];
-        const int zero = network_->output_zero_point[outputIndex];
+        const int zero = network_->output_zero_point ? network_->output_zero_point[outputIndex] : 0;
         for (std::size_t i = 0; i < count; ++i) output[i] = (raw[i] - zero) * scale;
         return output;
     }
@@ -293,13 +348,30 @@ std::vector<Detection> SophonEngine::decodeOutput(
     const std::vector<float>& output, const bm_shape_t& shape, int batchIndex,
     int sourceWidth, int sourceHeight) const {
     std::vector<Detection> detections;
-    if (shape.num_dims != 3 || shape.dims[0] < 1) return detections;
+    if (batchIndex < 0 || batchIndex >= shape.dims[0]) return detections;
+#if defined(EASYAIOT_BM1684)
+    if (isYoloV5Head(shape)) {
+        const std::size_t perBatch = shapeCount(shape) / shape.dims[0];
+        if (output.size() < perBatch * (batchIndex + 1)) return detections;
+        return decodeYoloV5Head(output.data() + perBatch * batchIndex, shape, sourceWidth, sourceHeight);
+    }
+#endif
+    if (shape.num_dims != 3) return detections;
     const int dim1 = shape.dims[1];
     const int dim2 = shape.dims[2];
+#if defined(EASYAIOT_BM1684)
+    const int classes = static_cast<int>(classes_.size());
+    const bool channelsFirst = dim1 == classes + 4;
+    const bool yoloV5 = !channelsFirst && dim2 == classes + 5;
+    const bool fused = false;
+#else
     const bool channelsFirst = dim1 >= 6 && dim1 <= 512 && dim2 > dim1;
+    const bool yoloV5 = false;
+    const bool fused = (channelsFirst ? dim1 : dim2) == 6;
+#endif
     const int candidates = channelsFirst ? dim2 : dim1;
     const int attributes = channelsFirst ? dim1 : dim2;
-    if (attributes < 6 || candidates <= 0) return detections;
+    if (attributes < 5 || candidates <= 0) return detections;
     const std::size_t perBatch = static_cast<std::size_t>(dim1) * dim2;
     const std::size_t offset = perBatch * batchIndex;
     if (offset + perBatch > output.size()) return detections;
@@ -317,7 +389,7 @@ std::vector<Detection> SophonEngine::decodeOutput(
 
     for (int candidate = 0; candidate < candidates; ++candidate) {
         Detection detection;
-        if (attributes == 6) {
+        if (fused) {
             detection.score = at(candidate, 4);
             detection.classId = static_cast<int>(std::round(at(candidate, 5)));
             if (detection.score < confidence_) continue;
@@ -328,9 +400,11 @@ std::vector<Detection> SophonEngine::decodeOutput(
         } else {
             int bestClass = -1;
             float bestScore = 0.0F;
-            for (int cls = 4; cls < attributes; ++cls) {
-                const float score = at(candidate, cls);
-                if (score > bestScore) { bestScore = score; bestClass = cls - 4; }
+            const int firstClass = yoloV5 ? 5 : 4;
+            const float objectness = yoloV5 ? at(candidate, 4) : 1.0F;
+            for (int cls = firstClass; cls < attributes; ++cls) {
+                const float score = at(candidate, cls) * objectness;
+                if (score > bestScore) { bestScore = score; bestClass = cls - firstClass; }
             }
             if (bestScore < confidence_) continue;
             const float cx = at(candidate, 0);
@@ -356,6 +430,69 @@ std::vector<Detection> SophonEngine::decodeOutput(
     }
     return detections;
 }
+
+#if defined(EASYAIOT_BM1684)
+bool SophonEngine::isYoloV5Head(const bm_shape_t& shape) const {
+    if (shape.num_dims != 5 || shape.dims[0] != batch_ || shape.dims[1] != 3 ||
+        shape.dims[2] <= 0 || shape.dims[3] <= 0 ||
+        shape.dims[4] != static_cast<int>(classes_.size()) + 5) return false;
+    for (const int stride : {8, 16, 32}) {
+        if (shape.dims[2] == inputHeight_ / stride && shape.dims[3] == inputWidth_ / stride &&
+            inputHeight_ % stride == 0 && inputWidth_ % stride == 0) return true;
+    }
+    return false;
+}
+
+std::vector<Detection> SophonEngine::decodeYoloV5Head(
+    const float* output, const bm_shape_t& shape, int sourceWidth, int sourceHeight) const {
+    // Standard YOLOv5 P5 anchors for heads at strides 8, 16 and 32.
+    constexpr int anchors[3][3][2] = {
+        {{10, 13}, {16, 30}, {33, 23}},
+        {{30, 61}, {62, 45}, {59, 119}},
+        {{116, 90}, {156, 198}, {373, 326}},
+    };
+    const int rows = shape.dims[2];
+    const int columns = shape.dims[3];
+    const int attributes = shape.dims[4];
+    const int stride = inputWidth_ / columns;
+    const auto& headAnchors = anchors[stride == 8 ? 0 : stride == 16 ? 1 : 2];
+    const auto sigmoid = [](float value) { return 1.0F / (1.0F + std::exp(-value)); };
+    const float ratio = std::min(static_cast<float>(inputWidth_) / sourceWidth,
+                                 static_cast<float>(inputHeight_) / sourceHeight);
+    const int padX = (inputWidth_ - static_cast<int>(std::round(sourceWidth * ratio))) / 2;
+    const int padY = (inputHeight_ - static_cast<int>(std::round(sourceHeight * ratio))) / 2;
+    const auto clampX = [&](float x) {
+        return std::clamp((x - padX) / ratio, 0.0F, static_cast<float>(sourceWidth - 1));
+    };
+    const auto clampY = [&](float y) {
+        return std::clamp((y - padY) / ratio, 0.0F, static_cast<float>(sourceHeight - 1));
+    };
+
+    std::vector<Detection> detections;
+    for (int anchor = 0; anchor < 3; ++anchor) {
+        for (int cell = 0; cell < rows * columns; ++cell, output += attributes) {
+            const float objectness = sigmoid(output[4]);
+            if (objectness < confidence_) continue;
+            const float* best = std::max_element(output + 5, output + attributes);
+            const float score = sigmoid(*best) * objectness;
+            if (score < confidence_) continue;
+            const float x = (sigmoid(output[0]) * 2 - 0.5F + cell % columns) * stride;
+            const float y = (sigmoid(output[1]) * 2 - 0.5F + cell / columns) * stride;
+            const float w = sigmoid(output[2]) * 2;
+            const float h = sigmoid(output[3]) * 2;
+            const float halfWidth = w * w * headAnchors[anchor][0] * 0.5F;
+            const float halfHeight = h * h * headAnchors[anchor][1] * 0.5F;
+            const int classId = static_cast<int>(best - (output + 5));
+            detections.push_back({
+                clampX(x - halfWidth), clampY(y - halfHeight),
+                clampX(x + halfWidth), clampY(y + halfHeight),
+                score, classId, model_.id, classes_[classId],
+            });
+        }
+    }
+    return detections;
+}
+#endif
 
 void SophonEngine::nms(std::vector<Detection>& detections, float threshold) {
     std::sort(detections.begin(), detections.end(), [](const Detection& a, const Detection& b) {

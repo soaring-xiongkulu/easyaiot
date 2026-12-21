@@ -36,7 +36,7 @@ export interface AlgorithmTask {
   /** 执行后端：python（默认）| cpp（本机 RUNTIME） */
   executor?: 'python' | 'cpp' | string;
   /** 芯片运行时适配器 */
-  runtime_target?: 'auto' | 'generic' | 'rk3588' | 'bm1688' | 'nvidia' | 'ascend' | string;
+  runtime_target?: 'auto' | 'generic' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'ascend' | string;
   runtime_bin_path?: string;
   runtime_control_port?: number;
   device_ids?: string[];
@@ -175,8 +175,8 @@ export const getAlgorithmTask = (task_id: number) => {
 /** 本机 VIDEO 侧 RUNTIME 版本与就绪状态 */
 export interface RuntimeInfo {
   ready?: boolean;
-  target?: 'generic' | 'rk3588' | 'bm1688' | string;
-  module?: 'RUNTIME' | 'RUNTIME-RK3588' | 'RUNTIME-BM1688' | string;
+  target?: 'generic' | 'rk3588' | 'bm1684' | 'bm1688' | string;
+  module?: 'RUNTIME' | 'RUNTIME-RK3588' | 'RUNTIME-BM1684' | 'RUNTIME-BM1688' | string;
   hardwareOnly?: boolean;
   binPath?: string | null;
   version?: string | null;
@@ -189,7 +189,7 @@ export interface RuntimeInfo {
   versionFile?: string | null;
 }
 
-export const getRuntimeInfo = (runtime_target?: 'auto' | 'generic' | 'rk3588' | 'bm1688' | 'nvidia' | 'ascend' | string) => {
+export const getRuntimeInfo = (runtime_target?: 'auto' | 'generic' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'ascend' | string) => {
   return commonApi<RuntimeInfo>('get', `${ALGORITHM_PREFIX}/runtime/info`, {
     params: runtime_target ? { runtime_target } : undefined,
     errorMessageMode: 'none',
@@ -257,7 +257,7 @@ export const createAlgorithmTask = (data: {
   /** 执行器：python（全功能）/ cpp（低时延 RUNTIME） */
   executor?: 'python' | 'cpp';
   /** 芯片算法运行时 */
-  runtime_target?: 'auto' | 'generic' | 'rk3588' | 'bm1688' | 'nvidia' | 'ascend';
+  runtime_target?: 'auto' | 'generic' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'ascend';
   runtime_bin_path?: string;
   runtime_control_port?: number;
   /** 调度策略：local / auto / node */

@@ -40,13 +40,15 @@ _AUTO_BUILD_DONE = set()
 RUNTIME_TARGET_AUTO = 'auto'
 RUNTIME_TARGET_GENERIC = 'generic'
 RUNTIME_TARGET_RK3588 = 'rk3588'
+RUNTIME_TARGET_BM1684 = 'bm1684'
 RUNTIME_TARGET_BM1688 = 'bm1688'
+SOPHON_RUNTIME_TARGETS = (RUNTIME_TARGET_BM1684, RUNTIME_TARGET_BM1688)
 RUNTIME_TARGET_NVIDIA = 'nvidia'
 RUNTIME_TARGET_ASCEND = 'ascend'
 HARDWARE_RUNTIME_TARGETS = (
-    RUNTIME_TARGET_RK3588, RUNTIME_TARGET_BM1688, RUNTIME_TARGET_NVIDIA, RUNTIME_TARGET_ASCEND,
+    RUNTIME_TARGET_RK3588, *SOPHON_RUNTIME_TARGETS, RUNTIME_TARGET_NVIDIA, RUNTIME_TARGET_ASCEND,
 )
-REALTIME_ONLY_RUNTIME_TARGETS = (RUNTIME_TARGET_BM1688, RUNTIME_TARGET_NVIDIA, RUNTIME_TARGET_ASCEND)
+REALTIME_ONLY_RUNTIME_TARGETS = (*SOPHON_RUNTIME_TARGETS, RUNTIME_TARGET_NVIDIA, RUNTIME_TARGET_ASCEND)
 _ASCEND_SOC = re.compile(r'\b(?:ascend[\s_-]*)?310[bp]\d*\b', re.IGNORECASE)
 
 # RK3588 的 /proc/device-tree 是 sysfs 的符号链接；容器里通常只能看到 sysfs，
@@ -63,6 +65,10 @@ _RUNTIME_TARGET_ALIASES = {
     'rknn-rk3588': RUNTIME_TARGET_RK3588,
     'runtime-rk3588': RUNTIME_TARGET_RK3588,
     'rockchip-rk3588': RUNTIME_TARGET_RK3588,
+    'bm1684': RUNTIME_TARGET_BM1684,
+    'sophon-bm1684': RUNTIME_TARGET_BM1684,
+    'runtime-bm1684': RUNTIME_TARGET_BM1684,
+    'sophgo-bm1684': RUNTIME_TARGET_BM1684,
     'bm1688': RUNTIME_TARGET_BM1688,
     'sophon-bm1688': RUNTIME_TARGET_BM1688,
     'runtime-bm1688': RUNTIME_TARGET_BM1688,
@@ -109,6 +115,19 @@ def _host_is_rk3588() -> bool:
         except OSError:
             continue
     return 'rk3588' in '\n'.join(probes).lower()
+
+
+def _host_is_bm1684() -> bool:
+    # PCIe cards cannot be identified by the host device tree. Use an explicit
+    # target for those hosts, then let BMLib verify the selected device ID.
+    for path in _HOST_CHIP_PROBE_PATHS:
+        try:
+            signature = Path(path).read_bytes().decode('utf-8', errors='ignore')
+        except OSError:
+            continue
+        if re.search(r'\bbm1684\b', signature, re.IGNORECASE):
+            return True
+    return False
 
 
 def _host_is_bm1688() -> bool:
@@ -165,7 +184,7 @@ def parse_runtime_target(value) -> str:
     target = _runtime_target_alias(raw)
     if target is None:
         raise ValueError(
-            f'不支持的芯片算法运行时: {value}。可选: auto / rk3588 / bm1688 / nvidia / ascend / generic'
+            f'不支持的芯片算法运行时: {value}。可选: auto / rk3588 / bm1684 / bm1688 / nvidia / ascend / generic'
         )
     return target
 
@@ -191,6 +210,8 @@ def resolve_runtime_target(task: Optional[AlgorithmTask] = None, requested: Opti
     if target == RUNTIME_TARGET_AUTO:
         if _host_is_rk3588():
             target = RUNTIME_TARGET_RK3588
+        elif _host_is_bm1684():
+            target = RUNTIME_TARGET_BM1684
         elif _host_is_bm1688():
             target = RUNTIME_TARGET_BM1688
         elif _host_is_nvidia():
@@ -256,8 +277,8 @@ def runtime_module_name(target: Optional[str] = None) -> str:
     resolved = resolve_runtime_target(None, target)
     if resolved == RUNTIME_TARGET_RK3588:
         return 'RUNTIME-RK3588'
-    if resolved == RUNTIME_TARGET_BM1688:
-        return 'RUNTIME-BM1688'
+    if resolved in SOPHON_RUNTIME_TARGETS:
+        return f'RUNTIME-{resolved.upper()}'
     if resolved == RUNTIME_TARGET_NVIDIA:
         return 'RUNTIME-NVIDIA'
     if resolved == RUNTIME_TARGET_ASCEND:
@@ -283,8 +304,8 @@ def runtime_bin_env_key(target: Optional[str] = None) -> str:
     resolved = resolve_runtime_target(None, target)
     if resolved == RUNTIME_TARGET_RK3588:
         return 'RUNTIME_RK3588_BIN'
-    if resolved == RUNTIME_TARGET_BM1688:
-        return 'RUNTIME_BM1688_BIN'
+    if resolved in SOPHON_RUNTIME_TARGETS:
+        return f'RUNTIME_{resolved.upper()}_BIN'
     if resolved == RUNTIME_TARGET_NVIDIA:
         return 'RUNTIME_NVIDIA_BIN'
     if resolved == RUNTIME_TARGET_ASCEND:
@@ -330,7 +351,7 @@ def remote_runtime_config_dir(target: Optional[str] = None) -> str:
 
 def remote_runtime_library_path(target: Optional[str] = None) -> str:
     resolved = resolve_runtime_target(None, target)
-    if resolved in (RUNTIME_TARGET_RK3588, RUNTIME_TARGET_BM1688):
+    if resolved in (RUNTIME_TARGET_RK3588, *SOPHON_RUNTIME_TARGETS):
         # 芯片运行时不加载 ORT/CUDA；只使用自身 SDK 与系统 aarch64 库。
         return f'/opt/easyaiot/{runtime_module_name(resolved)}/lib:/usr/lib/aarch64-linux-gnu'
     if resolved == RUNTIME_TARGET_NVIDIA:
@@ -378,7 +399,7 @@ def apply_runtime_deploy_env(target: Optional[str] = None) -> None:
 def resolve_runtime_bin(task: Optional[AlgorithmTask] = None, *, runtime_target: Optional[str] = None) -> str:
     target = resolve_runtime_target(task, runtime_target)
     apply_runtime_deploy_env(target)
-    if task is not None and target != RUNTIME_TARGET_ASCEND:
+    if task is not None and target not in (RUNTIME_TARGET_ASCEND, RUNTIME_TARGET_BM1684):
         custom = (getattr(task, 'runtime_bin_path', None) or '').strip()
         if custom and os.path.isfile(custom) and os.access(custom, os.X_OK):
             return custom
@@ -1439,7 +1460,7 @@ def _bmodel_names_path(model_path: Path, default_names: Path) -> str:
 def _download_bmodel(
     model_id: int, model_dir: Path, default_names: Path
 ) -> Optional[Tuple[str, str]]:
-    """从统一模型注册表物化 BM1688 BModel；不接受 ONNX/PT 现场转换。"""
+    """从统一模型注册表下载已编译的 BModel。"""
     record = _fetch_model_record(model_id)
     if not record:
         return None
@@ -1482,15 +1503,20 @@ def _download_bmodel(
 
 
 def _resolve_bmodel_models_with_ids(
-    task: AlgorithmTask, prefer_cluster: bool = False
+    task: AlgorithmTask, prefer_cluster: bool = False, *, target: str = RUNTIME_TARGET_BM1688
 ) -> List[Tuple[Optional[int], str, str]]:
-    """解析 BM1688 专用 BModel；绝不接受 ONNX/PT/RKNN 或 CPU 回退。"""
-    root = _repo_root()
-    module_root = root / 'RUNTIME-BM1688'
+    """解析与 Sophon 运行时对应的 BModel，最终由目标芯片的 BMRuntime 校验权重。"""
+    chip = target.upper()
+    module = runtime_module_name(target)
+    module_root = _repo_root() / module
+    builtin_name = {
+        RUNTIME_TARGET_BM1684: 'yolov8n-bm1684.bmodel',
+        RUNTIME_TARGET_BM1688: 'yolov8n-bm1688-int8-4b.bmodel',
+    }[target]
     default_names = module_root / 'models' / 'coco.names'
     env_names = (
-        os.getenv('RUNTIME_BM1688_CLASSES_PATH')
-        or os.getenv('RUNTIME_CLASSES_PATH')
+        os.getenv(f'RUNTIME_{chip}_CLASSES_PATH')
+        or (os.getenv('RUNTIME_CLASSES_PATH') if target == RUNTIME_TARGET_BM1688 else None)
         or ''
     ).strip()
     if env_names:
@@ -1513,11 +1539,11 @@ def _resolve_bmodel_models_with_ids(
             if model_id != -2:
                 unresolved.append(model_id)
                 continue
-            env_model = (os.getenv('RUNTIME_BM1688_MODEL_PATH') or '').strip()
+            env_model = (os.getenv(f'RUNTIME_{chip}_MODEL_PATH') or '').strip()
             candidates = [
                 Path(env_model) if env_model and (prefer_cluster or Path(env_model).is_file()) else None,
-                Path('/opt/easyaiot/RUNTIME-BM1688/models/yolov8n-bm1688-int8-4b.bmodel'),
-                module_root / 'models' / 'yolov8n-bm1688-int8-4b.bmodel',
+                Path('/opt/easyaiot') / module / 'models' / builtin_name,
+                module_root / 'models' / builtin_name,
             ]
             model_path = next(
                 (path for path in candidates if path and (prefer_cluster or path.is_file())),
@@ -1555,18 +1581,18 @@ def _resolve_bmodel_models_with_ids(
 
     if unresolved:
         raise ValueError(
-            f'BM1688 任务模型不可用: {unresolved}。只接受 BM1688/CV186X 优化的 INT8 .bmodel；'
+            f'{chip} 任务模型不可用: {unresolved}。请上传由目标芯片编译的 .bmodel；'
             '内置模型请选择 yolov8n，业务模型请上传 .bmodel 权重'
         )
     if resolved:
         return resolved
 
-    env_model = (os.getenv('RUNTIME_BM1688_MODEL_PATH') or '').strip()
+    env_model = (os.getenv(f'RUNTIME_{chip}_MODEL_PATH') or '').strip()
     if env_model.lower().endswith('.bmodel'):
         model_path = Path(env_model)
         if prefer_cluster or model_path.is_file():
             return [(None, str(model_path), _bmodel_names_path(model_path, default_names))]
-    raise ValueError('BM1688 算法任务必须选择至少一个可用的 .bmodel 模型，不提供 ONNX/CPU 回退')
+    raise ValueError(f'{chip} 算法任务必须选择至少一个可用的 .bmodel 模型，不提供 ONNX/CPU 回退')
 
 
 def _tensorrt_names_path(model_path: Path, default_names: Path) -> str:
@@ -1800,9 +1826,9 @@ def runtime_config_dir(target: Optional[str] = None) -> Path:
             shared = (os.getenv('RUNTIME_CONFIG_DIR') or '').strip()
             if shared and 'RUNTIME-RK3588' in shared:
                 env_dir = shared
-    elif resolved == RUNTIME_TARGET_BM1688:
-        env_dir = (os.getenv('RUNTIME_BM1688_CONFIG_DIR') or '').strip()
-        if not env_dir:
+    elif resolved in SOPHON_RUNTIME_TARGETS:
+        env_dir = (os.getenv(f'RUNTIME_{resolved.upper()}_CONFIG_DIR') or '').strip()
+        if not env_dir and resolved == RUNTIME_TARGET_BM1688:
             shared = (os.getenv('RUNTIME_CONFIG_DIR') or '').strip()
             if shared and 'RUNTIME-BM1688' in shared:
                 env_dir = shared
@@ -2043,14 +2069,23 @@ mpp_buffer_count=8
 use_sram=true
 enable_perf_query=false
 """
-    elif runtime_target == RUNTIME_TARGET_BM1688:
-        ai_runtime_block = f"""threads=2
+    elif runtime_target in SOPHON_RUNTIME_TARGETS:
+        bm1684 = runtime_target == RUNTIME_TARGET_BM1684
+        workers = 1 if bm1684 else 2
+        core_ids = '0' if bm1684 else '0,1'
+        device_id = 0
+        if bm1684:
+            raw_device = (os.getenv('RUNTIME_BM1684_DEVICE_ID') or '0').strip()
+            if not re.fullmatch(r'[0-9]+', raw_device):
+                raise ValueError('RUNTIME_BM1684_DEVICE_ID 必须为非负整数')
+            device_id = int(raw_device)
+        ai_runtime_block = f"""threads={workers}
 frame_skip={frame_skip}"""
-        hardware_block = """
-[bm1688]
-device_id=0
-tpu_workers=2
-core_ids=0,1
+        hardware_block = f"""
+[{runtime_target}]
+device_id={device_id}
+tpu_workers={workers}
+core_ids={core_ids}
 decode_queue_depth=8
 infer_queue_depth=4
 result_queue_depth=64
@@ -2112,6 +2147,7 @@ alert_class_names={alert_class_names_ini}
 
 [task]
 id={task.id}
+target={runtime_target}
 control_port={control_port}
 
 [video_task]
@@ -2272,8 +2308,10 @@ def generate_runtime_inis(
     if runtime_target == RUNTIME_TARGET_RK3588:
         models = _resolve_rknn_models_with_ids(task, prefer_cluster=prefer_cluster_model)
         required_suffixes = ('.rknn',)
-    elif runtime_target == RUNTIME_TARGET_BM1688:
-        models = _resolve_bmodel_models_with_ids(task, prefer_cluster=prefer_cluster_model)
+    elif runtime_target in SOPHON_RUNTIME_TARGETS:
+        if runtime_target == RUNTIME_TARGET_BM1684 and (prefer_cluster_model or not write_local):
+            raise ValueError('RUNTIME-BM1684 仅支持本机执行')
+        models = _resolve_bmodel_models_with_ids(task, prefer_cluster=prefer_cluster_model, target=runtime_target)
         required_suffixes = ('.bmodel',)
     elif runtime_target == RUNTIME_TARGET_NVIDIA:
         models = _resolve_tensorrt_models_with_ids(task, prefer_cluster=prefer_cluster_model)
@@ -2825,7 +2863,7 @@ def runtime_library_path_env(target: Optional[str] = None) -> str:
     resolved = resolve_runtime_target(None, target)
     apply_runtime_deploy_env(resolved)
     parts: List[str] = []
-    if resolved in (RUNTIME_TARGET_RK3588, RUNTIME_TARGET_BM1688, RUNTIME_TARGET_ASCEND):
+    if resolved in (RUNTIME_TARGET_RK3588, *SOPHON_RUNTIME_TARGETS, RUNTIME_TARGET_ASCEND):
         parts.extend(_deploy_env_library_paths(resolved))
         module = _runtime_module_name(resolved)
         for lib_dir in (

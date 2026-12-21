@@ -201,6 +201,10 @@ bash .scripts/docker/install_linux.sh rk3588 start      # 启动；stop | restar
 }
 ```
 
+**BM1684 · 独立运行时**
+
+BM1684 使用 `RUNTIME-BM1684`、对应的 SOPHONSDK 和 BM1684 专用 `.bmodel`。可以独立安装，也可以让同机的 VIDEO / WEB 编排本机实时任务。[BM1684 构建与部署说明](RUNTIME-BM1684/README.md)
+
 **⑤ BM1688 / CV186X · 单体模式（只装专用运行时）**
 
 ```bash

@@ -50,6 +50,38 @@ class RuntimeComposeMountTest(unittest.TestCase):
             self.assertIn(f'{cann_env.parent}:{cann_env.parent}:ro', override)
             self.assertIn(f'{build_dir}:/opt/easyaiot/RUNTIME-ASCEND/build:ro', override)
 
+    def test_bm1684_and_bm1688_wire_separate_builds_and_models(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / 'VIDEO' / 'scripts' / 'ensure_runtime_cpp.sh'
+            script.parent.mkdir(parents=True)
+            shutil.copy2(VIDEO_DIR / 'scripts' / script.name, script)
+            helper = root / 'RUNTIME-BM1684' / 'scripts' / 'bm1684_preflight.sh'
+            helper.parent.mkdir(parents=True)
+            shutil.copy2(REPO_ROOT / 'RUNTIME-BM1684' / 'scripts' / helper.name, helper)
+            classes = root / 'RUNTIME-BM1688' / 'models' / 'coco.names'
+            classes.parent.mkdir(parents=True)
+            classes.write_text('person\n', encoding='utf-8')
+            for chip, model_file in (
+                ('BM1684', 'yolov8n-bm1684.bmodel'),
+                ('BM1688', 'yolov8n-bm1688-int8-4b.bmodel'),
+            ):
+                with self.subTest(chip=chip):
+                    module = root / f'RUNTIME-{chip}'
+                    _write_executable(module / 'build' / 'RUNTIME')
+                    (module / 'models').mkdir(exist_ok=True)
+                    (module / 'models' / model_file).write_bytes(b'bmodel')
+                    env = {**os.environ, 'EASYAIOT_ROOT': str(root), 'EASYAIOT_RUNTIME_TARGET': chip.lower()}
+                    subprocess.run(['bash', str(script), 'wire'], check=True, env=env, capture_output=True)
+                    override = root / 'VIDEO' / '.docker-compose.runtime.override.yaml'
+                    rendered = override.read_text(encoding='utf-8')
+                    container = f'/opt/easyaiot/RUNTIME-{chip}'
+                    self.assertIn(f'RUNTIME_{chip}_BIN={container}/build/RUNTIME', rendered)
+                    self.assertIn(f'RUNTIME_{chip}_MODEL_PATH={container}/models/{model_file}', rendered)
+                    self.assertIn(f'{module}/config:{container}/config:rw', rendered)
+                    self.assertNotIn('[WARNING]', rendered)
+                    self.assertEqual((module / 'models' / 'coco.names').read_text(), 'person\n')
+
     def test_nvidia_nested_mountpoints_exist_before_readonly_parent_mount(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "easyaiot"

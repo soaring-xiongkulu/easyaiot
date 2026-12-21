@@ -1,5 +1,5 @@
 [Unit]
-Description=EasyAIoT BM1688 hardware runtime (%i)
+Description=EasyAIoT @CHIP@ hardware runtime (%i)
 After=network-online.target
 Wants=network-online.target
 
@@ -11,8 +11,8 @@ Restart=always
 RestartSec=3
 TimeoutStopSec=15
 LimitNOFILE=1048576
-Environment=EASYAIOT_RUNTIME_TARGET=bm1688
-Environment=LD_LIBRARY_PATH=/opt/sophon/libsophon-current/lib:/opt/sophon/sophon-opencv-latest/lib:/usr/lib/aarch64-linux-gnu
+Environment=EASYAIOT_RUNTIME_TARGET=@TARGET@
+Environment=LD_LIBRARY_PATH=@SDK_LIBRARY_PATH@
 NoNewPrivileges=true
 PrivateTmp=true
 

@@ -191,9 +191,10 @@ const runtimeInfoTaskMode = ref<string>('realtime_cpp');
  * VIDEO 宿主机芯片运行时，只由不带 target 参数的 runtime/info 查询刷新。
  * 编辑已有任务时查询的是任务自身 target，不能覆盖宿主机检测结果。
  */
-type RuntimeProfile = 'rk3588' | 'bm1688' | 'nvidia' | 'ascend' | 'generic' | '';
+type RuntimeProfile = 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'ascend' | 'generic' | '';
 const hostRuntimeTarget = ref<RuntimeProfile>('');
 const isRk3588Host = computed(() => hostRuntimeTarget.value === 'rk3588');
+const isBm1684Host = computed(() => hostRuntimeTarget.value === 'bm1684');
 const isBm1688Host = computed(() => hostRuntimeTarget.value === 'bm1688');
 const isNvidiaHost = computed(() => hostRuntimeTarget.value === 'nvidia');
 const isGenericHost = computed(() => hostRuntimeTarget.value === 'generic');
@@ -204,12 +205,16 @@ function isHardwareRuntimeTarget(target: string): boolean {
 }
 
 function isRealtimeOnlyRuntime(target: string): boolean {
-  return ['bm1688', 'nvidia', 'ascend'].includes(target);
+  return ['bm1684', 'bm1688', 'nvidia', 'ascend'].includes(target);
+}
+
+function isSophonRuntime(target: string): boolean {
+  return target === 'bm1684' || target === 'bm1688';
 }
 
 function hardwareRuntimeLabel(target: string): string {
   if (target === 'ascend') return '昇腾 310B / 310P';
-  if (target === 'bm1688') return 'BM1688';
+  if (isSophonRuntime(target)) return target.toUpperCase();
   if (target === 'nvidia') return 'NVIDIA';
   return 'RK3588';
 }
@@ -226,6 +231,9 @@ const showHardwareProfileNotice = computed(() => shouldRestrictScheduleToLocal()
 const hardwareProfileNotice = computed(() => {
   const requested = String(formValues.value?.runtime_target || 'auto');
   const target = requested === 'auto' ? hostRuntimeTarget.value : requested;
+  if (target === 'bm1684') {
+    return 'BM1684 硬件运行时在本机执行实时任务，请选择为 BM1684 编译的 BModel。';
+  }
   if (target === 'bm1688') {
     return '当前任务使用 BM1688 硬件运行时：固定本机执行，仅接受 BModel，VPU/VPSS/BMCV 与双核 TPU 全程硬件化。';
   }
@@ -251,7 +259,7 @@ const runtimeVersionBanner = computed(() => {
   const requested = String(formValues.value?.runtime_target || 'auto');
   const moduleLabel = info?.module
     || (requested === 'rk3588' ? 'RUNTIME-RK3588'
-      : requested === 'bm1688' ? 'RUNTIME-BM1688'
+      : isSophonRuntime(requested) ? `RUNTIME-${requested.toUpperCase()}`
         : requested === 'nvidia' ? 'RUNTIME-NVIDIA'
           : requested === 'ascend' ? 'RUNTIME-ASCEND'
             : requested === 'generic' ? 'RUNTIME' : '本机运行时');
@@ -260,9 +268,10 @@ const runtimeVersionBanner = computed(() => {
   }
   const chipLabel = info.target === 'rk3588'
     ? 'RK3588 NPU'
-    : info.target === 'bm1688' ? 'BM1688 双核 TPU'
-      : info.target === 'nvidia' ? 'NVIDIA NVDEC + CUDA + TensorRT'
-        : info.target === 'ascend' ? '昇腾 310B / 310P' : '通用运行时';
+    : info.target === 'bm1684' ? 'BM1684 TPU'
+      : info.target === 'bm1688' ? 'BM1688 双核 TPU'
+        : info.target === 'nvidia' ? 'NVIDIA NVDEC + CUDA + TensorRT'
+          : info.target === 'ascend' ? '昇腾 310B / 310P' : '通用运行时';
   if (info.ready && info.version) {
     return `${info.module || moduleLabel}（${chipLabel}）已就绪：${info.version}${info.binPath ? `（${info.binPath}）` : ''}`;
   }
@@ -316,7 +325,7 @@ async function loadRuntimeInfo(runtimeTarget?: string) {
     runtimeInfo.value = info || { ready: false };
     if (!queryTarget) {
       const target = String((info as any)?.target || '').toLowerCase();
-      hostRuntimeTarget.value = ['rk3588', 'bm1688', 'nvidia', 'ascend', 'generic'].includes(target)
+      hostRuntimeTarget.value = ['rk3588', 'bm1684', 'bm1688', 'nvidia', 'ascend', 'generic'].includes(target)
         ? target as RuntimeProfile
         : '';
     }
@@ -391,9 +400,11 @@ const taskModeOptions = [
 const rk3588TaskModeOptions = taskModeOptions.filter((option) => String(option.value).endsWith('_cpp'));
 const realtimeCppTaskModeOptions = taskModeOptions.filter((option) => option.value === 'realtime_cpp');
 const ascendRuntimeOption = { label: '昇腾 310B / 310P · DVPP + AscendCL', value: 'ascend' };
+const bm1684RuntimeOption = { label: 'BM1684 · VPU + BMCV + TPU', value: 'bm1684' };
 const runtimeTargetOptions = [
   { label: '自动识别本机芯片（推荐）', value: 'auto' },
   { label: 'RK3588 · MPP + RGA + 三核 RKNN NPU', value: 'rk3588' },
+  bm1684RuntimeOption,
   { label: 'BM1688 · VPU + VPSS/BMCV + 双核 TPU', value: 'bm1688' },
   { label: 'NVIDIA · NVDEC + CUDA Graph + TensorRT', value: 'nvidia' },
   ascendRuntimeOption,
@@ -413,6 +424,7 @@ const genericRuntimeTargetOptions = [
 ];
 const runtimeTargetsByHost = {
   rk3588: rk3588RuntimeTargetOptions,
+  bm1684: [bm1684RuntimeOption],
   bm1688: bm1688RuntimeTargetOptions,
   nvidia: nvidiaRuntimeTargetOptions,
   ascend: [ascendRuntimeOption],
@@ -498,7 +510,7 @@ function isModelCompatibleWithProfile(model: any, profile: string): boolean {
   // 模型元数据缺失时不做猜测，交给后端契约校验
   if (!hasRknn && !hasBmodel && !hasTensorRt && !hasGeneric && !hasOm) return true;
   if (profile === 'rk3588') return hasRknn;
-  if (profile === 'bm1688') return hasBmodel;
+  if (isSophonRuntime(profile)) return hasBmodel;
   if (profile === 'nvidia') return hasTensorRt;
   return (!hasRknn && !hasBmodel && !hasOm) || hasGeneric;
 }
@@ -511,10 +523,10 @@ function modelOptionLabel(model: any, profile: string): string {
   if (profile === 'rk3588' && modelHasRknnWeights(model)) {
     return `${base}（RKNN）`;
   }
-  if (profile === 'bm1688' && Number(model?.id) === -2) {
-    return `${base}（BM1688 BModel 内置）`;
+  if (isSophonRuntime(profile) && Number(model?.id) === -2) {
+    return `${base}（${profile.toUpperCase()} BModel 内置）`;
   }
-  if (profile === 'bm1688' && modelHasBmodelWeights(model)) {
+  if (isSophonRuntime(profile) && modelHasBmodelWeights(model)) {
     return `${base}（BModel）`;
   }
   if (profile === 'nvidia' && Number(model?.id) === -2) {
@@ -544,6 +556,9 @@ function modelHelpForProfile(profile: RuntimeProfile): string {
   if (profile === 'rk3588') {
     return 'RK3588 仅接受内置 yolov8n（-2）或已登记的 .rknn 业务模型；模型需满足 1 输入 / 9 输出 INT8 契约。';
   }
+  if (profile === 'bm1684') {
+    return '请上传为 BM1684 编译的 .bmodel。使用内置 YOLOv8n 前需先部署对应的 BM1684 模型文件。';
+  }
   if (profile === 'bm1688') {
     return 'BM1688 仅接受内置 yolov8n（-2）或已登记的 BM1688/CV186X .bmodel；不会回退 ONNX 或 CPU。';
   }
@@ -564,7 +579,7 @@ function activeModelProfile(target?: string): RuntimeProfile {
   const effective = !requested || requested === 'auto'
     ? hostRuntimeTarget.value
     : requested;
-  return ['rk3588', 'bm1688', 'nvidia', 'ascend', 'generic'].includes(effective)
+  return ['rk3588', 'bm1684', 'bm1688', 'nvidia', 'ascend', 'generic'].includes(effective)
     ? effective as RuntimeProfile
     : '';
 }
@@ -1302,7 +1317,7 @@ const [registerForm, { setFieldsValue, validate, resetFields, updateSchema, getF
       componentProps: {
         options: runtimeTargetOptions,
       },
-      helpMessage: 'VIDEO 统一编排任务，下层按芯片运行时执行。RK3588 接受 RKNN，BM1688 接受 BModel，NVIDIA 接受静态 TensorRT engine；专用运行时都不会回退 ONNX 或 CPU。',
+      helpMessage: 'VIDEO 统一编排任务，下层按芯片运行时执行。RK3588 接受 RKNN，BM1684 / BM1688 接受各自芯片的 BModel，NVIDIA 接受静态 TensorRT engine；专用运行时都不会回退 ONNX 或 CPU。',
       ifShow: ({ values }) => String(values.task_mode || '').endsWith('_cpp'),
     },
     {
@@ -2127,6 +2142,9 @@ const modalTitle = computed(() => {
 const isViewMode = computed(() => modalData.value.type === 'view');
 
 const hostRuntimeHelp = computed(() => {
+  if (isBm1684Host.value) {
+    return '本机实时低时延任务使用 RUNTIME-BM1684，请选择为 BM1684 编译的 .bmodel。';
+  }
   if (isRk3588Host.value) {
     return '当前宿主机已识别为 RK3588：新建低时延任务固定使用 RUNTIME-RK3588，且只能本机执行；模型仅支持内置 yolov8n 或 .rknn。历史任务保留原运行时以便迁移。';
   }
@@ -2146,6 +2164,9 @@ const hostRuntimeHelp = computed(() => {
 });
 
 const hostTaskModeHelp = computed(() => {
+  if (isBm1684Host.value) {
+    return 'BM1684 提供实时低时延视频分析。';
+  }
   if (isRk3588Host.value) {
     return '当前宿主机为 RK3588：新建任务只提供低时延模式（RUNTIME-RK3588）；历史全功能任务仅保留用于迁移。';
   }
@@ -2270,7 +2291,7 @@ async function applyHostRuntimeProfile(preserveExisting = false) {
   }
 
   if (isHardwareRuntimeTarget(host)) {
-    const moduleTarget = host as 'rk3588' | 'bm1688' | 'nvidia' | 'ascend';
+    const moduleTarget = host as 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'ascend';
     const label = hardwareRuntimeLabel(moduleTarget);
     const nextMode = modes.some((option) => option.value === currentMode) ? currentMode : 'realtime_cpp';
     updateSchema({
@@ -2917,7 +2938,7 @@ const handleSubmit = async () => {
       : requestedRuntimeTarget;
     if (values.executor === 'cpp' && isHardwareRuntimeTarget(effectiveRuntimeTarget)) {
       const hardwareLabel = hardwareRuntimeLabel(effectiveRuntimeTarget);
-      const modelSuffix = effectiveRuntimeTarget === 'bm1688'
+      const modelSuffix = isSophonRuntime(effectiveRuntimeTarget)
         ? '.bmodel'
         : effectiveRuntimeTarget === 'nvidia' ? '.engine/.plan'
           : effectiveRuntimeTarget === 'ascend' ? '.om' : '.rknn';

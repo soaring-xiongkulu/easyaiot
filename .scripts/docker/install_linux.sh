@@ -28,7 +28,7 @@
 #   profile    - 显示当前部署形态与服务范围
 #   site [子命令] - 官方网站 SITE 独立部署
 #   rk3588 [子命令] - RUNTIME-RK3588 盒子独立部署（不启动其他模块）
-#   bm1688 [子命令] - RUNTIME-BM1688 盒子独立部署（不启动其他模块）
+#   bm1684 / bm1688 [子命令] - Sophon 硬件运行时独立部署（不启动其他模块）
 #   nvidia [子命令] - RUNTIME-NVIDIA 盒子独立部署（不启动其他模块）
 #   ascend [子命令] - RUNTIME-ASCEND 昇腾 310B / 310P 独立部署
 #   mobile [子命令] - 移动端 APP 三端打包（Android/iOS/HarmonyOS）：status|build|bump|artifacts|clean（委托 .scripts/docker/mobile.sh）
@@ -2299,6 +2299,7 @@ show_help() {
     echo "  profile         - 显示当前部署形态与服务范围"
     echo "  site [子命令]   - 官方网站 SITE 独立部署（默认 install）"
     echo "  rk3588 [子命令] [任务清单或任务ID] - RK3588 盒子独立部署（不依赖其他模块）"
+    echo "  bm1684 [子命令] [参数] - BM1684 独立部署"
     echo "  bm1688 [子命令] [参数] - BM1688 盒子独立部署（不依赖其他模块）"
     echo "  nvidia [子命令] [参数] - NVIDIA 盒子独立部署（不依赖其他模块）"
     echo "  ascend [子命令] [参数] - 昇腾 310B / 310P 独立部署（不依赖其他模块）"
@@ -2326,11 +2327,11 @@ show_help() {
     echo "  清单约定: 多路 RTSP + 模型库；每路任务可绑定一个或多个 RKNN 模型"
     echo "  部署/启动前自动探测 RTSP 连通性与视频编码，失败会给出修改位置与修复命令"
     echo ""
-    echo "BM1688 子命令（./install_linux.sh bm1688 <子命令>）:"
+    echo "Sophon 子命令（./install_linux.sh bm1684|bm1688 <子命令>）:"
     echo "  preflight | build | install <配置.ini> [任务名] | add <任务名> <配置.ini>"
     echo "  start | stop | restart | status | remove（这些命令后跟任务名）| clean"
     echo "  每路 RTSP 一个受监管任务；每份配置可绑定一个或多个 BModel"
-    echo "  只部署 RUNTIME-BM1688；不启动 WEB / AI / VIDEO / MQTT / Docker 等其他模块"
+    echo "  部署与芯片对应的 RUNTIME-BM1684 或 RUNTIME-BM1688"
     echo ""
     echo "NVIDIA 子命令（./install_linux.sh nvidia <子命令>）:"
     echo "  preflight | build | install <配置.ini> [任务名] | add <任务名> <配置.ini>"
@@ -2441,24 +2442,26 @@ run_rk3588_module() {
     esac
 }
 
-# BM1688 盒子专用：委托专用运行时，不进入 Docker/平台模块流程。
-run_bm1688_module() {
+# Sophon 独立运行时的部署入口。
+run_sophon_module() {
+    local chip="${1^^}"
+    shift
     local bm_cmd="${1:-help}"
     shift || true
-    local bm_dir="${PROJECT_ROOT}/RUNTIME-BM1688"
+    local bm_dir="${PROJECT_ROOT}/RUNTIME-${chip}"
     local bm_script="${bm_dir}/install_linux.sh"
     if [ ! -f "$bm_script" ]; then
-        print_error "未找到 BM1688 独立部署脚本: ${bm_script}"
+        print_error "未找到 ${chip} 独立部署脚本: ${bm_script}"
         return 1
     fi
     case "$bm_cmd" in
         install|add|remove|preflight|build|start|stop|restart|status|clean|help|-h|--help)
-            print_section "RUNTIME-BM1688 盒子独立部署（${bm_cmd}）"
-            print_info "仅处理 BM1688 硬件运行时，不启动其他 EasyAIoT 模块，也不会回退 ONNX/CPU"
+            print_section "RUNTIME-${chip} 盒子独立部署（${bm_cmd}）"
+            print_info "仅处理 ${chip} 硬件运行时，不启动其他 EasyAIoT 模块，也不会回退 ONNX/CPU"
             (cd "$PROJECT_ROOT" && bash "$bm_script" "$bm_cmd" "$@")
             ;;
         *)
-            print_error "未知 BM1688 子命令: ${bm_cmd}"
+            print_error "未知 ${chip} 子命令: ${bm_cmd}"
             echo "可用: preflight | build | install | add | remove | start | stop | restart | status | clean"
             return 1
             ;;
@@ -2675,8 +2678,11 @@ main() {
             finish_script_log
             return "$rk_status"
             ;;
+        bm1684|runtime-bm1684|bm1684-runtime)
+            run_sophon_module bm1684 "${@:2}"
+            ;;
         bm1688|runtime-bm1688|bm1688-runtime|cv186x)
-            run_bm1688_module "${@:2}"
+            run_sophon_module bm1688 "${@:2}"
             ;;
         nvidia|runtime-nvidia|nvidia-runtime|tensorrt)
             run_nvidia_module "${@:2}"

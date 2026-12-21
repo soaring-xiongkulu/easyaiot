@@ -1,5 +1,6 @@
 #include "Config.h"
 #include "Pipeline.h"
+#include "RuntimeTarget.h"
 
 #include <atomic>
 #include <csignal>
@@ -17,9 +18,10 @@ std::atomic<bool> gStop{false};
 void signalHandler(int) { gStop.store(true); }
 }
 int main(int argc, char** argv) {
+    using namespace easyaiot::bm1688;
     if (argc == 2 && (std::strcmp(argv[1], "--version") == 0 ||
                       std::strcmp(argv[1], "-V") == 0)) {
-        std::cout << "RUNTIME-BM1688 " << RUNTIME_VERSION_STR << '\n';
+        std::cout << kRuntimeName << " " << RUNTIME_VERSION_STR << '\n';
         return 0;
     }
     if (argc != 2) {
@@ -32,8 +34,8 @@ int main(int argc, char** argv) {
     try {
         auto config = easyaiot::bm1688::ConfigParser::load(argv[1]);
         std::cerr << "============================================================\n"
-                  << " EasyAIoT RUNTIME-BM1688 " << RUNTIME_VERSION_STR << "\n"
-                  << " Sophon VPU -> BMCV VPSS -> BMRuntime core0/core1\n"
+                  << " EasyAIoT " << kRuntimeName << " " << RUNTIME_VERSION_STR << "\n"
+                  << " Sophon VPU -> BMCV -> BMRuntime (core_ids=" << kCoreIds << ")\n"
                   << " Strict hardware mode: no ONNX/CPU/software codec fallback\n"
                   << "============================================================\n";
         easyaiot::bm1688::Pipeline pipeline(std::move(config));
@@ -44,7 +46,7 @@ int main(int argc, char** argv) {
         pipeline.stop();
         return 0;
     } catch (const std::exception& error) {
-        std::cerr << "[RUNTIME-BM1688 FATAL] " << error.what() << '\n';
+        std::cerr << "[" << kRuntimeName << " FATAL] " << error.what() << '\n';
         return 1;
     }
 }

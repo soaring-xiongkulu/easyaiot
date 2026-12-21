@@ -349,8 +349,8 @@ function formatTaskTypeLabel(item: { task_type?: string; executor?: string; runt
     if (target === 'rk3588') {
       return `${base}（低时延 · RK3588）`;
     }
-    if (target === 'bm1688') {
-      return `${base}（低时延 · BM1688）`;
+    if (target === 'bm1684' || target === 'bm1688') {
+      return `${base}（低时延 · ${target.toUpperCase()}）`;
     }
     if (target === 'ascend') return `${base}（低时延 · 昇腾）`;
     return `${base}（低时延）`;

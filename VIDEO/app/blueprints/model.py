@@ -376,8 +376,8 @@ def upload_custom_model():
             size = os.path.getsize(temp_path)
             if size < 64:
                 return jsonify({'code': 400, 'msg': 'BModel 文件过小或为空'}), 400
-            detection_method = 'bmrt_load_bmodel_on_bm1688'
-            logger.info('BModel 已接收，等待 BM1688 BMRuntime 加载校验: size=%s', size)
+            detection_method = 'bmrt_load_bmodel_on_target'
+            logger.info('BModel 已接收，等待目标芯片的 BMRuntime 加载校验: size=%s', size)
         else:
             # 验证YOLO模型版本（必须是 yolov8、yolov11 或 yolov26）
             try:

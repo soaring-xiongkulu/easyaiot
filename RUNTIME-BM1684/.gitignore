@@ -1,0 +1,5 @@
+/build/
+/deploy.env
+/lib/
+/models/*.bmodel
+/models/coco.names
