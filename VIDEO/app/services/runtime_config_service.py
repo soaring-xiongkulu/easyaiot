@@ -223,18 +223,21 @@ def resolve_runtime_target(task: Optional[AlgorithmTask] = None, requested: Opti
     return target
 
 
-def resolve_remote_runtime_target(task: Optional[AlgorithmTask] = None) -> str:
-    """远程 iot-node 目前只分发通用 RUNTIME。"""
-    requested = normalize_runtime_target(getattr(task, 'runtime_target', None) if task is not None else None)
-    if requested in (*HARDWARE_RUNTIME_TARGETS, _LEGACY_ASCEND_TARGET):
-        module = '昇腾' if requested == _LEGACY_ASCEND_TARGET else runtime_module_name(requested)
-        raise ValueError(
-            f'{module} 硬件运行时当前只支持 edge 本机调度。'
-            f'远程 iot-node 尚未提供 {module} 分发，请将调度策略改为本机，'
-            '或为该任务选择通用 RUNTIME'
-        )
-    # auto 在远程节点上没有芯片探测通道，按通用 RUNTIME 的下发契约处理。
-    return RUNTIME_TARGET_GENERIC
+def resolve_placement_runtime_target(requested: Optional[str], schedule_policy: Optional[str]) -> str:
+    target = normalize_runtime_target(requested)
+    if (schedule_policy or 'local') == 'local':
+        return resolve_runtime_target(requested=target)
+    if target == _LEGACY_ASCEND_TARGET:
+        raise ValueError('请为远程节点明确选择昇腾运行时 ascend310b 或 ascend310p')
+    # 自动调度的节点池采用通用 RUNTIME。芯片任务需要明确选择目标节点。
+    return RUNTIME_TARGET_GENERIC if target == RUNTIME_TARGET_AUTO else target
+
+
+def resolve_remote_runtime_target(task: AlgorithmTask) -> str:
+    policy = getattr(task, 'schedule_policy', None) or 'auto'
+    target = resolve_placement_runtime_target(getattr(task, 'runtime_target', None), policy)
+    validate_runtime_task_policy(target, getattr(task, 'task_type', None) or 'realtime', policy)
+    return target
 
 
 def validate_runtime_model_contract(runtime_target, model_ids: Any) -> str:
@@ -250,19 +253,19 @@ def validate_runtime_model_contract(runtime_target, model_ids: Any) -> str:
             raw_ids = []
     else:
         raw_ids = list(model_ids or [])
-    if target in ASCEND_RUNTIME_TARGETS and not isinstance(raw_ids, list):
-        raise ValueError('昇腾任务的模型 ID 必须为列表')
+    if not isinstance(raw_ids, list):
+        raise ValueError('芯片任务的模型 ID 必须为列表')
     parsed: List[int] = []
     for value in raw_ids:
         try:
             parsed.append(int(value))
         except (TypeError, ValueError):
             continue
-    if not parsed:
+    if not parsed or len(parsed) != len(raw_ids) or 0 in parsed:
         raise ValueError(
             f'{runtime_module_name(target)} 算法任务必须选择至少一个芯片模型'
         )
-    if target in ASCEND_RUNTIME_TARGETS and (len(parsed) != len(raw_ids) or 0 in parsed or len(parsed) > 16):
+    if target in ASCEND_RUNTIME_TARGETS and len(parsed) > 16:
         raise ValueError('昇腾任务最多支持 16 个模型，模型 ID 必须为已登记的 OM 模型或内置 yolov8n(-2)')
     unsupported = sorted({model_id for model_id in parsed if model_id < 0 and model_id != -2})
     if unsupported:
@@ -287,14 +290,15 @@ def runtime_module_name(target: Optional[str] = None) -> str:
 
 
 def validate_runtime_task_policy(target: str, task_type: str, schedule_policy: Optional[str]) -> None:
+    if (schedule_policy or 'local') not in ('local', 'auto', 'node'):
+        raise ValueError('无效的调度策略')
     if target == _LEGACY_ASCEND_TARGET:
         target = resolve_runtime_target(requested=target)
     if target in REALTIME_ONLY_RUNTIME_TARGETS and task_type != 'realtime':
         raise ValueError(f'{runtime_module_name(target)} 当前只开放实时 C++ 任务')
-    if target in HARDWARE_RUNTIME_TARGETS and (schedule_policy or 'local') != 'local':
+    if target in HARDWARE_RUNTIME_TARGETS and (schedule_policy or 'local') not in ('local', 'node'):
         raise ValueError(
-            f'{runtime_module_name(target)} 硬件运行时只支持本机调度。'
-            '远程节点调度请显式选择通用 RUNTIME，或将调度策略改为本机'
+            f'{runtime_module_name(target)} 硬件运行时需要本机部署或指定节点'
         )
 
 
@@ -357,11 +361,19 @@ def remote_runtime_config_dir(target: Optional[str] = None) -> str:
 
 def remote_runtime_library_path(target: Optional[str] = None) -> str:
     resolved = resolve_runtime_target(None, target)
-    if resolved in (RUNTIME_TARGET_RK3588, *SOPHON_RUNTIME_TARGETS):
-        # 芯片运行时不加载 ORT/CUDA；只使用自身 SDK 与系统 aarch64 库。
-        return f'/opt/easyaiot/{runtime_module_name(resolved)}/lib:/usr/lib/aarch64-linux-gnu'
+    if resolved in SOPHON_RUNTIME_TARGETS:
+        return (
+            f'/opt/easyaiot/{runtime_module_name(resolved)}/lib:'
+            '/opt/sophon/libsophon-current/lib:/opt/sophon/libsophon-current/lib64:'
+            '/opt/sophon/sophon-opencv-latest/lib:/opt/sophon/sophon-ffmpeg-latest/lib:'
+            '/usr/lib/x86_64-linux-gnu:/usr/lib/aarch64-linux-gnu'
+        )
+    if resolved == RUNTIME_TARGET_RK3588:
+        return '/opt/easyaiot/RUNTIME-RK3588/lib:/usr/lib/aarch64-linux-gnu'
     if resolved == RUNTIME_TARGET_NVIDIA:
-        return '/usr/local/cuda/lib64:/usr/lib/x86_64-linux-gnu:/usr/lib/aarch64-linux-gnu'
+        return '/opt/easyaiot/RUNTIME-NVIDIA/lib:/usr/local/cuda/lib64:/usr/lib/x86_64-linux-gnu:/usr/lib/aarch64-linux-gnu'
+    if resolved in ASCEND_RUNTIME_TARGETS:
+        return f'/opt/easyaiot/{runtime_module_name(resolved)}/lib:/usr/lib/aarch64-linux-gnu'
     return REMOTE_RUNTIME_LD_LIBRARY_PATH
 
 
@@ -1049,6 +1061,7 @@ def _fetch_model_record(model_id: int) -> Optional[dict]:
                 'onnx_model_path': row.onnx_model_path,
                 'rknn_model_path': getattr(row, 'rknn_model_path', None),
                 'bmodel_path': getattr(row, 'bmodel_path', None),
+                'tensorrt_model_path': row.tensorrt_model_path,
                 'class_names': row.class_names,
                 'selected_class_names': row.selected_class_names,
             }
@@ -1329,53 +1342,22 @@ def _rknn_names_path(model_path: Path, default_names: Path) -> str:
         candidate = model_path.with_suffix(suffix)
         if candidate.is_file():
             return str(candidate)
-    return str(default_names)
+    sibling = model_path.parent / 'model.names'
+    return str(sibling if sibling.is_file() else default_names)
 
 
 def _download_rknn_model(model_id: int, model_dir: Path, default_names: Path) -> Optional[Tuple[str, str]]:
-    record = _fetch_model_record(model_id)
-    if not record:
-        return None
-    model_dir.mkdir(parents=True, exist_ok=True)
-    written_names = _write_names_file(model_dir, record)
-    refs = [
-        record.get('rknn_model_path'),
-        record.get('model_path'),
-        record.get('onnx_model_path'),
-    ]
-    destination = model_dir / 'model.rknn'
-    try:
-        from app.services.minio_service import ModelService
-    except Exception as exc:
-        logger.warning('RKNN 模型对象存储服务不可用: %s', exc)
-        return None
+    from app.services.runtime_placement_service import materialize_registered_model
 
-    for raw_ref in refs:
-        ref = str(raw_ref or '').strip()
-        if not ref or not ref.lower().endswith('.rknn'):
-            continue
-        if ref.startswith('/') and Path(ref).is_file():
-            source = Path(ref)
-            return str(source), str(written_names or _rknn_names_path(source, default_names))
-        for bucket, key in _resolve_object_ref_candidates(ref):
-            try:
-                ok, error = ModelService.download_from_minio(bucket, key, str(destination))
-            except Exception as exc:
-                ok, error = False, str(exc)
-            if ok and destination.is_file() and destination.stat().st_size > 0:
-                return str(destination), str(written_names or _rknn_names_path(destination, default_names))
-            logger.info('RKNN 权重候选 %s/%s 拉取失败: %s', bucket, key, error)
-            try:
-                destination.unlink(missing_ok=True)
-            except OSError:
-                pass
-    return None
+    return materialize_registered_model(model_id, RUNTIME_TARGET_RK3588, model_dir, default_names)
 
 
 def _resolve_rknn_models_with_ids(
     task: AlgorithmTask, prefer_cluster: bool = False
 ) -> List[Tuple[Optional[int], str, str]]:
     """解析 RK3588 专用模型；绝不接受 ONNX/PT，也不做 CPU 回退。"""
+    from app.services.runtime_placement_service import local_cached_models
+
     root = _repo_root()
     module_root = root / 'RUNTIME-RK3588'
     default_names = module_root / 'models' / 'coco.names'
@@ -1421,13 +1403,10 @@ def _resolve_rknn_models_with_ids(
         if model_dir is None:
             unresolved.append(model_id)
             continue
-        if model_dir.is_dir():
-            matches = sorted(model_dir.glob('*.rknn')) + sorted(model_dir.glob('*.RKNN'))
-            preferred = [path for path in matches if path.name.lower() == 'model.rknn']
-            model_path = preferred[0] if preferred else (matches[0] if matches else None)
-            if model_path is not None:
-                resolved.append((model_id, str(model_path), _rknn_names_path(model_path, default_names)))
-                continue
+        model_path = next(local_cached_models(model_dir, RUNTIME_TARGET_RK3588), None)
+        if model_path is not None:
+            resolved.append((model_id, str(model_path), _rknn_names_path(model_path, default_names)))
+            continue
         if not prefer_cluster:
             materialized = _download_rknn_model(model_id, model_dir, default_names)
             if materialized:
@@ -1466,52 +1445,17 @@ def _bmodel_names_path(model_path: Path, default_names: Path) -> str:
 def _download_bmodel(
     model_id: int, model_dir: Path, default_names: Path
 ) -> Optional[Tuple[str, str]]:
-    """从统一模型注册表下载已编译的 BModel。"""
-    record = _fetch_model_record(model_id)
-    if not record:
-        return None
-    model_dir.mkdir(parents=True, exist_ok=True)
-    written_names = _write_names_file(model_dir, record)
-    refs = [
-        record.get('bmodel_path'),
-        record.get('model_path'),
-        record.get('onnx_model_path'),
-    ]
-    destination = model_dir / 'model.bmodel'
-    try:
-        from app.services.minio_service import ModelService
-    except Exception as exc:
-        logger.warning('BModel 对象存储服务不可用: %s', exc)
-        return None
+    from app.services.runtime_placement_service import materialize_registered_model
 
-    for raw_ref in refs:
-        ref = str(raw_ref or '').strip()
-        if not ref or not ref.lower().endswith('.bmodel'):
-            continue
-        if ref.startswith('/') and Path(ref).is_file():
-            source = Path(ref)
-            return str(source), str(written_names or _bmodel_names_path(source, default_names))
-        for bucket, key in _resolve_object_ref_candidates(ref):
-            try:
-                ok, error = ModelService.download_from_minio(bucket, key, str(destination))
-            except Exception as exc:
-                ok, error = False, str(exc)
-            if ok and destination.is_file() and destination.stat().st_size > 0:
-                return str(destination), str(
-                    written_names or _bmodel_names_path(destination, default_names)
-                )
-            logger.info('BModel 权重候选 %s/%s 拉取失败: %s', bucket, key, error)
-            try:
-                destination.unlink(missing_ok=True)
-            except OSError:
-                pass
-    return None
+    return materialize_registered_model(model_id, target, model_dir, default_names)
 
 
 def _resolve_bmodel_models_with_ids(
     task: AlgorithmTask, prefer_cluster: bool = False, *, target: str = RUNTIME_TARGET_BM1688
 ) -> List[Tuple[Optional[int], str, str]]:
     """解析与 Sophon 运行时对应的 BModel，最终由目标芯片的 BMRuntime 校验权重。"""
+    from app.services.runtime_placement_service import local_cached_models
+
     chip = target.upper()
     module = runtime_module_name(target)
     module_root = _repo_root() / module
@@ -1568,15 +1512,12 @@ def _resolve_bmodel_models_with_ids(
         if model_dir is None:
             unresolved.append(model_id)
             continue
-        if model_dir.is_dir():
-            matches = sorted(model_dir.glob('*.bmodel')) + sorted(model_dir.glob('*.BMODEL'))
-            preferred = [path for path in matches if path.name.lower() == 'model.bmodel']
-            model_path = preferred[0] if preferred else (matches[0] if matches else None)
-            if model_path is not None:
-                resolved.append((model_id, str(model_path), _bmodel_names_path(model_path, default_names)))
-                continue
+        model_path = next(local_cached_models(model_dir, target), None)
+        if model_path is not None:
+            resolved.append((model_id, str(model_path), _bmodel_names_path(model_path, default_names)))
+            continue
         if not prefer_cluster:
-            materialized = _download_bmodel(model_id, model_dir, default_names)
+            materialized = _download_bmodel(model_id, model_dir, default_names, target)
             if materialized:
                 resolved.append((model_id, materialized[0], materialized[1]))
                 continue
@@ -1613,50 +1554,17 @@ def _tensorrt_names_path(model_path: Path, default_names: Path) -> str:
 def _download_tensorrt_model(
     model_id: int, model_dir: Path, default_names: Path
 ) -> Optional[Tuple[str, str]]:
-    """只物化目标盒子已经构建好的 TensorRT engine，不在任务启动时转换 ONNX。"""
-    record = _fetch_model_record(model_id)
-    if not record:
-        return None
-    model_dir.mkdir(parents=True, exist_ok=True)
-    written_names = _write_names_file(model_dir, record)
-    refs = [record.get('tensorrt_model_path'), record.get('model_path')]
-    try:
-        from app.services.minio_service import ModelService
-    except Exception as exc:
-        logger.warning('TensorRT engine 对象存储服务不可用: %s', exc)
-        return None
-    for raw_ref in refs:
-        ref = str(raw_ref or '').strip()
-        extension = Path(ref).suffix.lower()
-        if not ref or extension not in ('.engine', '.plan'):
-            continue
-        destination = model_dir / f'model{extension}'
-        if ref.startswith('/') and Path(ref).is_file():
-            source = Path(ref)
-            return str(source), str(
-                written_names or _tensorrt_names_path(source, default_names)
-            )
-        for bucket, key in _resolve_object_ref_candidates(ref):
-            try:
-                ok, error = ModelService.download_from_minio(bucket, key, str(destination))
-            except Exception as exc:
-                ok, error = False, str(exc)
-            if ok and destination.is_file() and destination.stat().st_size > 0:
-                return str(destination), str(
-                    written_names or _tensorrt_names_path(destination, default_names)
-                )
-            logger.info('TensorRT engine 候选 %s/%s 拉取失败: %s', bucket, key, error)
-            try:
-                destination.unlink(missing_ok=True)
-            except OSError:
-                pass
-    return None
+    from app.services.runtime_placement_service import materialize_registered_model
+
+    return materialize_registered_model(model_id, RUNTIME_TARGET_NVIDIA, model_dir, default_names)
 
 
 def _resolve_tensorrt_models_with_ids(
     task: AlgorithmTask, prefer_cluster: bool = False
 ) -> List[Tuple[Optional[int], str, str]]:
     """解析 NVIDIA 专用静态 engine；不接受 ONNX/PT，也不进行现场构建。"""
+    from app.services.runtime_placement_service import local_cached_models
+
     module_root = _repo_root() / 'RUNTIME-NVIDIA'
     default_names = module_root / 'models' / 'coco.names'
     env_names = (
@@ -1706,14 +1614,11 @@ def _resolve_tensorrt_models_with_ids(
         if model_dir is None:
             unresolved.append(model_id)
             continue
-        if model_dir.is_dir():
-            matches = sorted(model_dir.glob('*.engine')) + sorted(model_dir.glob('*.plan'))
-            preferred = [path for path in matches if path.name.lower() in ('model.engine', 'model.plan')]
-            model_path = preferred[0] if preferred else (matches[0] if matches else None)
-            if model_path is not None:
-                resolved.append((model_id, str(model_path),
-                                 _tensorrt_names_path(model_path, default_names)))
-                continue
+        model_path = next(local_cached_models(model_dir, RUNTIME_TARGET_NVIDIA), None)
+        if model_path is not None:
+            resolved.append((model_id, str(model_path),
+                             _tensorrt_names_path(model_path, default_names)))
+            continue
         if not prefer_cluster:
             materialized = _download_tensorrt_model(model_id, model_dir, default_names)
             if materialized:
@@ -1737,39 +1642,21 @@ def _resolve_tensorrt_models_with_ids(
     )
 
 
-def _resolve_ascend_model(model_id: int, model_dir: Path) -> Tuple[str, str]:
-    model = model_dir / 'model.om'
-    names = model_dir / 'model.names'
-    if model.is_file() and model.stat().st_size and names.is_file() and names.stat().st_size:
-        return str(model), str(names)
+def _resolve_ascend_model(
+    model_id: int, model_dir: Path, target: str = RUNTIME_TARGET_ASCEND_310B,
+) -> Tuple[str, str]:
+    from app.services.runtime_placement_service import (
+        _local_labels, local_cached_models, materialize_registered_model,
+    )
 
-    record = _fetch_model_record(model_id) or {}
-    ref = str(record.get('model_path') or '').strip()
-    local_model = Path(ref)
-    if local_model.is_absolute() and local_model.suffix == '.om' and local_model.is_file():
-        for labels in (local_model.with_suffix('.names'), local_model.with_suffix('.txt')):
-            if labels.is_file() and labels.stat().st_size and local_model.stat().st_size:
-                return str(local_model), str(labels)
-    model_dir.mkdir(parents=True, exist_ok=True)
-    names = _write_names_file(model_dir, record)
-    if not names:
-        raise ValueError(f'昇腾模型 {model_id} 缺少类别标签，请按训练索引顺序登记')
-    if local_model.is_absolute() and local_model.suffix == '.om' and local_model.is_file():
-        if local_model.stat().st_size:
-            return str(local_model), str(names)
-    from app.services.minio_service import ModelService
-
-    for bucket, key in _resolve_object_ref_candidates(ref):
-        if Path(key).suffix.lower() != '.om':
-            continue
-        with tempfile.TemporaryDirectory(dir=model_dir) as staging:
-            staged = Path(staging) / model.name
-            ok, error = ModelService.download_from_minio(bucket, key, str(staged))
-            if ok and staged.is_file() and staged.stat().st_size:
-                staged.replace(model)
-                return str(model), str(names)
-            logger.warning('昇腾 OM 权重下载失败 model_id=%s: %s', model_id, error)
-    raise ValueError(f'昇腾模型 {model_id} 不可用，请登记与设备型号匹配的 ATC .om 模型')
+    for path in local_cached_models(model_dir, target):
+        labels = _local_labels(path)
+        if labels:
+            return str(path), str(labels)
+    resolved = materialize_registered_model(model_id, target, model_dir)
+    if resolved:
+        return resolved
+    raise ValueError(f'昇腾模型 {model_id} 不可用，请登记与设备型号匹配的 ATC .om 模型和类别标签')
 
 
 def _resolve_ascend_models_with_ids(task: AlgorithmTask, target: str) -> List[Tuple[int, str, str]]:
@@ -1796,7 +1683,7 @@ def _resolve_ascend_models_with_ids(task: AlgorithmTask, target: str) -> List[Tu
             model_dir = _resolve_custom_model_dir(model_id, prefer_cluster=False)
             if model_dir is None:
                 raise ValueError(f'无法定位昇腾模型 {model_id} 的本地模型目录')
-            model_path, names_path = _resolve_ascend_model(model_id, model_dir)
+            model_path, names_path = _resolve_ascend_model(model_id, model_dir, target)
             resolved.append((model_id, str(Path(model_path).resolve()), str(Path(names_path).resolve())))
     return resolved
 
@@ -2275,6 +2162,8 @@ def generate_runtime_inis(
     compute_node_id: Optional[str] = None,
     mqtt_broker_urls: Optional[str] = None,
     runtime_target: Optional[str] = None,
+    resolved_models: Optional[List[Tuple[int, str, str]]] = None,
+    output_contents: Optional[List[str]] = None,
 ) -> List[str]:
     """生成 RUNTIME ini 路径列表。
 
@@ -2315,22 +2204,22 @@ def generate_runtime_inis(
     runtime_target = resolve_runtime_target(task, runtime_target)
     if runtime_target in REALTIME_ONLY_RUNTIME_TARGETS and task_type != 'realtime':
         raise ValueError(f'{runtime_module_name(runtime_target)} 当前只开放 realtime 任务')
-    if runtime_target == RUNTIME_TARGET_RK3588:
-        models = _resolve_rknn_models_with_ids(task, prefer_cluster=prefer_cluster_model)
-        required_suffixes = ('.rknn',)
-    elif runtime_target in SOPHON_RUNTIME_TARGETS:
-        if runtime_target == RUNTIME_TARGET_BM1684 and (prefer_cluster_model or not write_local):
-            raise ValueError('RUNTIME-BM1684 仅支持本机执行')
-        models = _resolve_bmodel_models_with_ids(task, prefer_cluster=prefer_cluster_model, target=runtime_target)
-        required_suffixes = ('.bmodel',)
-    elif runtime_target == RUNTIME_TARGET_NVIDIA:
-        models = _resolve_tensorrt_models_with_ids(task, prefer_cluster=prefer_cluster_model)
-        required_suffixes = ('.engine', '.plan')
-    elif runtime_target in ASCEND_RUNTIME_TARGETS:
-        if prefer_cluster_model or not write_local:
-            raise ValueError(f'{runtime_module_name(runtime_target)} 仅支持本机执行')
-        models = _resolve_ascend_models_with_ids(task, runtime_target)
-        required_suffixes = ('.om',)
+    if runtime_target in HARDWARE_RUNTIME_TARGETS:
+        from app.services.runtime_placement_service import HARDWARE_MODELS
+
+        required_suffixes = HARDWARE_MODELS[runtime_target].suffixes
+        if resolved_models is not None:
+            models = resolved_models
+        elif not write_local:
+            raise ValueError('生成远程芯片配置前需要解析目标节点的模型')
+        elif runtime_target == RUNTIME_TARGET_RK3588:
+            models = _resolve_rknn_models_with_ids(task)
+        elif runtime_target in SOPHON_RUNTIME_TARGETS:
+            models = _resolve_bmodel_models_with_ids(task, target=runtime_target)
+        elif runtime_target == RUNTIME_TARGET_NVIDIA:
+            models = _resolve_tensorrt_models_with_ids(task)
+        else:
+            models = _resolve_ascend_models_with_ids(task, runtime_target)
     else:
         models = _resolve_models_with_ids(task, prefer_cluster=prefer_cluster_model)
         required_suffixes = ('.onnx',)
@@ -2414,6 +2303,14 @@ def generate_runtime_inis(
         task_type,
         resolve_video_service_base_url().rstrip('/'),
     )
+
+    if runtime_target in ASCEND_RUNTIME_TARGETS:
+        # Ascend 的告警通过 HTTP 上报。远程任务沿用心跳的中心入口与网关前缀。
+        if heartbeat_url and '/algorithm/heartbeat/' in resolved_heartbeat_url:
+            alert_hook_url = resolved_heartbeat_url.rsplit('/algorithm/heartbeat/', 1)[0] + '/alert/hook'
+        elif not alert_hook_url:
+            from app.utils.service_urls import resolve_alert_hook_url
+            alert_hook_url = resolve_alert_hook_url()
 
     use_gpu_env = (os.getenv('USE_GPU') or '').strip().lower()
     force_cpu_env = (os.getenv('RUNTIME_FORCE_CPU') or '').strip().lower()
@@ -2568,6 +2465,8 @@ def generate_runtime_inis(
             )
         paths.append(str(ini_path))
 
+    if output_contents is not None:
+        output_contents.extend(contents)
     generate_runtime_inis.last_contents = contents  # type: ignore[attr-defined]
     generate_runtime_ini.last_ini_paths = paths  # type: ignore[attr-defined]
     if contents:
@@ -2630,6 +2529,7 @@ def generate_runtime_ini_content(
     compute_node_id: Optional[str] = None,
     mqtt_broker_urls: Optional[str] = None,
     runtime_target: Optional[str] = None,
+    resolved_models: Optional[List[Tuple[int, str, str]]] = None,
 ) -> Tuple[str, str]:
     """Return (remote_ini_path, ini_content) without requiring local model file.
 
@@ -2638,6 +2538,7 @@ def generate_runtime_ini_content(
     remote_dir = None
     if remote_ini_path:
         remote_dir = os.path.dirname(remote_ini_path) or None
+    contents: List[str] = []
     paths = generate_runtime_inis(
         task,
         log_path,
@@ -2650,8 +2551,9 @@ def generate_runtime_ini_content(
         compute_node_id=compute_node_id,
         mqtt_broker_urls=mqtt_broker_urls,
         runtime_target=runtime_target,
+        resolved_models=resolved_models,
+        output_contents=contents,
     )
-    contents = getattr(generate_runtime_inis, 'last_contents', None) or []
     if not contents:
         raise ValueError('生成 RUNTIME ini 内容失败')
     path = remote_ini_path or paths[0]
@@ -2671,8 +2573,10 @@ def generate_runtime_inis_content(
     compute_node_id: Optional[str] = None,
     mqtt_broker_urls: Optional[str] = None,
     runtime_target: Optional[str] = None,
+    resolved_models: Optional[List[Tuple[int, str, str]]] = None,
 ) -> List[Tuple[str, str]]:
     """返回 [(ini_path, content), ...]，供远程分片多路部署。"""
+    contents: List[str] = []
     paths = generate_runtime_inis(
         task,
         log_path,
@@ -2685,8 +2589,9 @@ def generate_runtime_inis_content(
         compute_node_id=compute_node_id,
         mqtt_broker_urls=mqtt_broker_urls,
         runtime_target=runtime_target,
+        resolved_models=resolved_models,
+        output_contents=contents,
     )
-    contents = getattr(generate_runtime_inis, 'last_contents', None) or []
     if len(contents) != len(paths):
         raise ValueError('生成 RUNTIME ini 内容数量与路径不一致')
     return list(zip(paths, contents))

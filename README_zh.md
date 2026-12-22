@@ -130,7 +130,7 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 | **通用主机**（x86_64 / 通用 ARM，不含专用芯片运行时） | WEB + VIDEO + 通用 `RUNTIME` 装在同一台机器，本地闭环 | 本机只装通用 `RUNTIME` 算力节点，接入中心平台（standard / full），任务由中心下发 |
 | **RK3588** | 只装 `RUNTIME-RK3588`，任务写在盒子本地清单，不依赖中心 | 同一运行时 + MQTT Agent，盒子出现在中心 WEB「边缘计算」菜单 |
 | **BM1684** | 独立运行 `RUNTIME-BM1684`，或由本机 VIDEO 编排实时任务，使用 BM1684 专用 `.bmodel`。 | VIDEO 选择 `bm1684` 并在 BM1684 主机上启动任务。 |
-| **BM1688 / CV186X** | 只装 `RUNTIME-BM1688`，或与本机 WEB + VIDEO 组成一体机；任务严格本机执行 | 当前不经远程 iot-node 分发；在 BM1688 盒子本机由 VIDEO 选择专用实时任务，避免误下发到不匹配芯片 |
+| **BM1688 / CV186X** | 只装 `RUNTIME-BM1688`，或与本机 WEB + VIDEO 组成一体机；任务严格本机执行 | 在中心「算法任务」选择 `bm1688`，并指定已安装 SENTINEL 与对应运行时的节点。 |
 | **昇腾 310B** | `RUNTIME-ASCEND-310B` 支持独立运行或由本机 VIDEO 执行实时低时延任务，使用 DVPP 硬解，每路可绑定多个 OM 模型。 | VIDEO 在昇腾节点启停任务，告警和心跳通过 HTTP 回传。 |
 | **昇腾 310P** | `RUNTIME-ASCEND-310P` 支持独立运行或由本机 VIDEO 执行实时低时延任务，使用 DVPP 硬解，每路可绑定多个 OM 模型。 | VIDEO 在昇腾节点启停任务，告警和心跳通过 HTTP 回传。 |
 | **NVIDIA** | 只装 `RUNTIME-NVIDIA`，或使用 WEB + VIDEO + `RUNTIME-NVIDIA` 组成一体机 | VIDEO 选择本机 NVDEC + CUDA + TensorRT 实时目标；静态 engine 与目标 GPU、TensorRT 版本严格绑定 |

@@ -9,7 +9,11 @@ import java.util.List;
 
 public interface NodeRuntimeCppDeployService {
 
-    NodeRuntimeCppCheckRespVO checkBySsh(Long nodeId);
+    default NodeRuntimeCppCheckRespVO checkBySsh(Long nodeId) {
+        return checkBySsh(nodeId, "generic", List.of());
+    }
+
+    NodeRuntimeCppCheckRespVO checkBySsh(Long nodeId, String runtimeTarget, List<Integer> modelIds);
 
     NodeWorkloadBundleBatchRespVO batchCheckBySsh(NodeRuntimeCppBatchReqVO reqVO);
 

@@ -5,6 +5,8 @@ import lombok.Data;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 @Schema(description = "单节点 RUNTIME(C++) 检测响应")
 @Data
@@ -15,6 +17,14 @@ public class NodeRuntimeCppCheckRespVO {
 
     @Schema(description = "远程 RUNTIME 二进制路径")
     private String runtimePath;
+
+    private String runtimeTarget;
+
+    private Boolean modelCacheChecked;
+
+    public record ModelFiles(String weight, String labels) {}
+
+    private Map<Integer, ModelFiles> models = new LinkedHashMap<>();
 
     @Schema(description = "节点 RUNTIME version 字段")
     private String version;

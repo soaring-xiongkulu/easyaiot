@@ -172,12 +172,16 @@ export const getAlgorithmTask = (task_id: number) => {
   );
 };
 
-/** 本机 VIDEO 侧 RUNTIME 版本与就绪状态 */
+/** 任务执行位置的 RUNTIME 版本与就绪状态 */
 export interface RuntimeInfo {
   ready?: boolean;
   target?: 'generic' | 'rk3588' | 'bm1684' | 'bm1688' | string;
   module?: 'RUNTIME' | 'RUNTIME-RK3588' | 'RUNTIME-BM1684' | 'RUNTIME-BM1688' | 'RUNTIME-ASCEND-310B' | 'RUNTIME-ASCEND-310P' | string;
   hardwareOnly?: boolean;
+  scope?: 'local' | 'node' | 'auto';
+  nodeId?: number | null;
+  message?: string;
+  models?: Record<number, 'cached' | 'registered' | 'builtin' | 'missing' | 'unverified'>;
   binPath?: string | null;
   version?: string | null;
   git?: string | null;
@@ -189,9 +193,14 @@ export interface RuntimeInfo {
   versionFile?: string | null;
 }
 
-export const getRuntimeInfo = (runtime_target?: 'auto' | 'generic' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'ascend310b' | 'ascend310p' | string) => {
+export const getRuntimeInfo = (
+  runtime_target?: string,
+  schedule_policy?: string,
+  target_node_id?: number,
+  model_ids?: number[],
+) => {
   return commonApi<RuntimeInfo>('get', `${ALGORITHM_PREFIX}/runtime/info`, {
-    params: runtime_target ? { runtime_target } : undefined,
+    params: { runtime_target, schedule_policy, target_node_id, model_ids: model_ids?.join(',') },
     errorMessageMode: 'none',
   });
 };

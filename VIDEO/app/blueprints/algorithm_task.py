@@ -38,15 +38,22 @@ logger = logging.getLogger(__name__)
 
 @algorithm_task_bp.route('/runtime/info', methods=['GET'])
 def runtime_info():
-    """本机 RUNTIME 版本与就绪状态（供 WEB / 运维对照）。"""
+    """读取算法任务实际执行位置的 RUNTIME 就绪状态。"""
     try:
-        from app.services.runtime_config_service import (
-            parse_runtime_target,
-            read_runtime_version_info,
-        )
-        requested = (request.args.get('runtime_target') or '').strip() or None
-        target = parse_runtime_target(requested) if requested else None
-        info = read_runtime_version_info(runtime_target=target)
+        from app.services.runtime_config_service import parse_runtime_target, resolve_placement_runtime_target
+        from app.services.runtime_placement_service import runtime_status
+
+        policy = request.args.get('schedule_policy', 'local')
+        if policy not in ('local', 'auto', 'node'):
+            raise ValueError('无效的调度策略')
+        target = resolve_placement_runtime_target(parse_runtime_target(request.args.get('runtime_target')), policy)
+        node_id = request.args.get('target_node_id')
+        node_id = int(node_id) if node_id else None
+        raw_model_ids = (request.args.get('model_ids') or '').strip()
+        model_ids = list(dict.fromkeys(map(int, raw_model_ids.split(',')))) if raw_model_ids else []
+        if len(model_ids) > 100 or (node_id is not None and node_id < 1):
+            raise ValueError('节点或模型参数无效')
+        info = runtime_status(target, policy, node_id, model_ids)
         return jsonify({'code': 0, 'msg': 'success', 'data': info})
     except ValueError as e:
         return jsonify({'code': 400, 'msg': str(e), 'data': None}), 400

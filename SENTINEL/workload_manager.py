@@ -1,14 +1,17 @@
 """
 工作负载管理：在节点上启动/停止 run_deploy 等子进程。
 """
+import json
 import logging
 import os
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import urllib.parse
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import psutil
@@ -94,7 +97,7 @@ class WorkloadManager:
         env.update({k: str(v) for k, v in env_extra.items() if v is not None})
         env['PYTHONUNBUFFERED'] = '1'
         runtime_lib = '/opt/easyaiot/RUNTIME/lib'
-        if os.path.isdir(runtime_lib):
+        if env.get('EASYAIOT_RUNTIME_TARGET', 'generic') in ('auto', 'generic') and os.path.isdir(runtime_lib):
             current_ld = env.get('LD_LIBRARY_PATH', '')
             parts = [p for p in current_ld.split(':') if p]
             if runtime_lib not in parts:
@@ -105,6 +108,10 @@ class WorkloadManager:
         if log_dir:
             env['LOG_PATH'] = log_dir
             os.makedirs(log_dir, exist_ok=True)
+
+        artifacts = env.pop('RUNTIME_MODEL_ARTIFACTS', '')
+        if artifacts:
+            _prepare_runtime_models(json.loads(artifacts), env)
 
         # Optional: materialize config files before process start (e.g. RUNTIME ini)
         files = spec.get('files') or []
@@ -362,6 +369,57 @@ def _materialize_files(files) -> None:
             except Exception:
                 pass
         logger.info('已写入部署文件: %s (%s bytes)', path, len(str(content)))
+
+
+def _prepare_runtime_models(artifacts, env):
+    """拉取编排端选定的芯片权重，并在启动运行时前确认可用。"""
+    from minio import Minio
+    from minio.error import S3Error
+
+    root = (Path(env.get('VIDEO_ROOT', '/opt/easyaiot/VIDEO')) / 'data' / 'models').resolve()
+    target = env['EASYAIOT_RUNTIME_TARGET']
+    endpoint = env.get('S3_ENDPOINT') or env.get('MINIO_ENDPOINT', 'localhost:9000')
+    url = urllib.parse.urlsplit(endpoint if '://' in endpoint else '//' + endpoint)
+    secure_flag = env.get('S3_SECURE') or env.get('MINIO_SECURE', '')
+    secure = url.scheme == 'https' or secure_flag.lower() == 'true'
+    client = Minio(
+        url.netloc,
+        access_key=env.get('S3_ACCESS_KEY') or env.get('MINIO_ACCESS_KEY'),
+        secret_key=env.get('S3_SECRET_KEY') or env.get('MINIO_SECRET_KEY'),
+        secure=secure,
+    )
+    for artifact in artifacts:
+        model_id = int(artifact['modelId'])
+        dest = Path(artifact['path']).resolve()
+        model_root = root / str(model_id) / target
+        if not dest.is_relative_to(model_root) or not dest.is_relative_to(root):
+            raise ValueError(f'模型 {model_id} 的缓存路径不合法')
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=dest.parent) as staging_dir:
+            staging = Path(staging_dir)
+            if not dest.is_file() or not dest.stat().st_size:
+                weight = staging / dest.name
+                for bucket, key in artifact['objects']:
+                    try:
+                        client.fget_object(bucket, key, str(weight))
+                    except S3Error as error:
+                        if error.code not in ('NoSuchBucket', 'NoSuchKey', 'NoSuchObject'):
+                            raise RuntimeError(f'下载模型 {model_id} 失败（{error.code}）') from None
+                        continue
+                    if weight.is_file() and weight.stat().st_size:
+                        weight.chmod(0o644)
+                        weight.replace(dest)
+                        break
+                else:
+                    raise RuntimeError(f'对象存储中找不到模型 {model_id} 的芯片权重')
+            if artifact.get('labels'):
+                labels = Path(artifact['labelsPath']).resolve()
+                if labels != dest.parent / 'model.names':
+                    raise ValueError(f'模型 {model_id} 的标签路径不合法')
+                label_file = staging / 'model.names'
+                label_file.write_text(''.join(f'{label}\n' for label in artifact['labels']), encoding='utf-8')
+                label_file.chmod(0o644)
+                label_file.replace(labels)
 
 
 def _ensure_model_local(model_path: str, model_id: str) -> Optional[str]:

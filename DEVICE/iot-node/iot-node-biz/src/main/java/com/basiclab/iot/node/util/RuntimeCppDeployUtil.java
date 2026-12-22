@@ -247,6 +247,94 @@ public final class RuntimeCppDeployUtil {
                 + "'";
     }
 
+    public record HardwareRuntime(String module, String suffixes, String builtin, String preflight) {
+        public String root() {
+            return "/opt/easyaiot/" + module;
+        }
+    }
+
+    public static HardwareRuntime hardwareRuntime(String target) {
+        return switch (target) {
+            case "rk3588" -> new HardwareRuntime("RUNTIME-RK3588", "rknn",
+                    "yolov8n-rk3588-int8.rknn", "rk3588_preflight.sh");
+            case "bm1684" -> new HardwareRuntime("RUNTIME-BM1684", "bmodel",
+                    "yolov8n-bm1684.bmodel", "bm1684_preflight.sh");
+            case "bm1688" -> new HardwareRuntime("RUNTIME-BM1688", "bmodel",
+                    "yolov8n-bm1688-int8-4b.bmodel", "bm1688_preflight.sh");
+            case "nvidia" -> new HardwareRuntime("RUNTIME-NVIDIA", "engine plan",
+                    "yolov8n-nvidia-fp16.engine", "nvidia_preflight.sh");
+            case "ascend310b" -> new HardwareRuntime("RUNTIME-ASCEND-310B", "om", "yolov8n.om", "");
+            case "ascend310p" -> new HardwareRuntime("RUNTIME-ASCEND-310P", "om", "yolov8n.om", "");
+            default -> throw new IllegalArgumentException("不支持的芯片运行时");
+        };
+    }
+
+    public static String verifyHardwareCommand(HardwareRuntime runtime, java.util.List<Integer> modelIds) {
+        StringBuilder script = new StringBuilder("root=").append(runtime.root()).append("; ");
+        script.append("""
+                bin="$root/bin/RUNTIME"
+                if [ ! -x "$bin" ]; then bin="$root/build/RUNTIME"; fi
+                module=${root##*/}
+                probe() (
+                    cd "$root" || exit 1
+                    unset LD_PRELOAD
+                    export LD_LIBRARY_PATH="$root/lib:/usr/local/cuda/lib64:/usr/lib/aarch64-linux-gnu:/usr/lib/x86_64-linux-gnu"
+                    if [ -r "$root/env.sh" ]; then source "$root/env.sh" || exit 1; fi
+                    case "$module" in
+                        RUNTIME-BM*)
+                            export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:/opt/sophon/libsophon-current/lib:/opt/sophon/libsophon-current/lib64:/opt/sophon/sophon-opencv-latest/lib:/opt/sophon/sophon-ffmpeg-latest/lib"
+                            ;;
+                        RUNTIME-ASCEND-*)
+                            cann="${bin%/*}/cann_env.sh"
+                            if [ ! -r "$cann" ]; then cann="$root/scripts/cann_env.sh"; fi
+                            source "$cann" && load_cann_env && "$bin" --check-device 0 >&2 || exit 1
+                            ;;
+                    esac
+                """);
+        if (!runtime.preflight().isEmpty()) {
+            String preflight = "$root/scripts/" + runtime.preflight();
+            script.append("    if [ -r \"").append(preflight).append("\" ]; then bash \"")
+                    .append(preflight).append("\" >&2 || exit 1; fi\n");
+        }
+        script.append("""
+                    version=$("$bin" --version) || exit 1
+                    case "$version" in
+                        "$module "*) printf "CHIP_RUNTIME\\t%s\\t%s\\n" "$bin" "${version#* }";;
+                        *) exit 1;;
+                    esac
+                )
+                if [ -x "$bin" ]; then probe || echo RUNTIME_EXEC_FAIL; else echo RUNTIME_MISSING; fi
+                report_model() {
+                    local id="$1" weight="$2" labels="" candidate
+                    [ -r "$weight" ] && [ -s "$weight" ] || return 1
+                    for candidate in "${weight%.*}.names" "${weight%.*}.txt" "${weight%/*}/model.names"; do
+                        if [ -r "$candidate" ] && [ -s "$candidate" ]; then labels="$candidate"; break; fi
+                    done
+                    if [ -z "$labels" ] && [ "$id" = -2 ] && [ -s "$root/models/coco.names" ]; then
+                        labels="$root/models/coco.names"
+                    fi
+                    printf "CHIP_MODEL\\t%s\\t%s\\t%s\\n" "$id" "$weight" "$labels"
+                }
+                shopt -s nullglob nocaseglob
+                """);
+        for (Integer modelId : modelIds) {
+            if (Integer.valueOf(-2).equals(modelId)) {
+                script.append("report_model -2 \"$root/models/").append(runtime.builtin()).append("\";\n");
+            } else if (modelId != null && modelId > 0) {
+                script.append("for dir in /opt/easyaiot/VIDEO/data/models/").append(modelId)
+                        .append(" /app/data/models/").append(modelId).append("; do\n");
+                for (String suffix : runtime.suffixes().split(" ")) {
+                    script.append("  for file in \"$dir/model.").append(suffix).append("\" \"$dir\"/*.")
+                            .append(suffix).append("; do report_model ").append(modelId)
+                            .append(" \"$file\" && break 2; done\n");
+                }
+                script.append("done\n");
+            }
+        }
+        script.append("echo CHIP_MODEL_CHECK_DONE");
+        return "bash -c '" + script + "'";
+    }
+
     public static boolean outputMeansReady(String combinedOutput) {
         if (combinedOutput == null) {
             return false;

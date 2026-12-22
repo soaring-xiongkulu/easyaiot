@@ -114,6 +114,25 @@ class RknnModelUploadTest(unittest.TestCase):
             self.assertEqual(model.model_path, payload['url'])
             self.assertIsNone(model.onnx_model_path)
 
+    def test_tensorrt_upload_preserves_format_and_label_order(self):
+        with patch.object(ModelService, 'upload_to_minio', return_value=(True, '')), \
+                patch('app.blueprints.model.download_default_model_image', return_value=False):
+            for extension in ('engine', 'plan'):
+                with self.subTest(extension=extension):
+                    name = f'tensorrt-{extension}'
+                    response = self._upload(
+                        b'serialized-tensorrt-model', f'yolov8n.{extension}', name=name,
+                        classNames='["smoking","person"]',
+                    )
+                    self.assertEqual(response.status_code, 200, response.get_json())
+                    payload = response.get_json()['data']
+                    self.assertEqual(payload['model_format'], extension)
+                    self.assertEqual(payload['class_names'], ['smoking', 'person'])
+                    with self.app.app_context():
+                        model = Model.query.filter_by(name=name).one()
+                        self.assertEqual(model.tensorrt_model_path, payload['url'])
+                        self.assertIsNone(model.model_path)
+
     def test_upload_rejects_fake_rknn_file(self):
         with patch.object(ModelService, 'upload_to_minio', return_value=(True, '')):
             response = self._upload(b'ONNX' + b'\x00' * 64, 'fake.rknn')

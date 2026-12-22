@@ -65,8 +65,12 @@ public class NodeWorkloadBundleController {
 
     @PostMapping("/runtime-cpp/check-ssh")
     @Operation(summary = "SSH 检测单节点 RUNTIME(C++)")
-    public CommonResult<NodeRuntimeCppCheckRespVO> checkRuntimeCppBySsh(@RequestParam("nodeId") Long nodeId) {
-        return success(nodeRuntimeCppDeployService.checkBySsh(nodeId));
+    public CommonResult<NodeRuntimeCppCheckRespVO> checkRuntimeCppBySsh(
+            @RequestParam("nodeId") Long nodeId,
+            @RequestParam(value = "runtimeTarget", defaultValue = "generic") String runtimeTarget,
+            @RequestParam(value = "modelIds", required = false) java.util.List<Integer> modelIds) {
+        return success(nodeRuntimeCppDeployService.checkBySsh(
+                nodeId, runtimeTarget, modelIds == null ? java.util.List.of() : modelIds));
     }
 
     @PostMapping("/runtime-cpp/batch-check-ssh")

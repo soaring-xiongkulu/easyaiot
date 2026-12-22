@@ -55,7 +55,7 @@
               :action="state.modelUploadUrl"
               :headers="headers"
               :show-upload-list="false"
-              accept=".pt,.pth,.h5,.onnx,.rknn,.bmodel,.om"
+              accept=".pt,.onnx,.rknn,.bmodel,.om,.engine,.plan"
               :disabled="state.isView"
               @change="handleFileUpload"
             >
@@ -66,7 +66,7 @@
             <div v-if="modelRef.filePath" class="form-extra" :title="fileName">
               已上传：{{ fileName }}
             </div>
-            <div class="form-hint">支持 .pt / .onnx / .rknn / .bmodel / .om；昇腾使用与芯片匹配的 .om，继续训练使用 .pt</div>
+            <div class="form-hint">支持 .pt、.onnx、.rknn、.bmodel、.om、.engine 和 .plan。请按执行节点的芯片选择编译权重。</div>
           </FormItem>
 
           <FormItem label="检测类别">
@@ -142,7 +142,7 @@ const fileName = computed(() => {
   if (!path) return '';
   return path.split('/').pop()?.split('?')[0] || path;
 });
-const isCompiledChipModel = computed(() => ['rknn', 'bmodel', 'om'].includes(state.modelFormat));
+const isCompiledChipModel = computed(() => ['rknn', 'bmodel', 'om', 'engine', 'plan'].includes(state.modelFormat));
 
 const emits = defineEmits(['success', 'register']);
 
@@ -231,11 +231,13 @@ function syncRknnClassNames() {
 
 function detectModelFormat(record: any): string {
   const path = String(
-    record?.filePath ?? record?.model_path ?? record?.onnx_model_path ?? record?.rknn_model_path ?? '',
+    record?.filePath ?? record?.model_path ?? record?.onnx_model_path ?? record?.rknn_model_path ?? record?.tensorrt_model_path ?? '',
   ).toLowerCase();
   if (path.includes('.bmodel')) return 'bmodel';
   if (path.includes('.rknn')) return 'rknn';
   if (path.includes('.om')) return 'om';
+  if (path.includes('.engine')) return 'engine';
+  if (path.includes('.plan')) return 'plan';
   if (path.includes('.onnx')) return 'onnx';
   if (path) return 'pt';
   return '';
@@ -261,7 +263,7 @@ async function modelEdit(record: any) {
   try {
     state.editLoading = true;
     modelRef.id = record.id ?? null;
-    modelRef.filePath = record.filePath ?? record.model_path ?? record.rknn_model_path ?? '';
+    modelRef.filePath = record.filePath ?? record.model_path ?? record.rknn_model_path ?? record.tensorrt_model_path ?? '';
     modelRef.imageUrl = record.imageUrl ?? record.image_url ?? '';
     state.modelFormat = detectModelFormat(record);
     const s = record.status;

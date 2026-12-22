@@ -915,22 +915,21 @@ def create_algorithm_task(task_name: str,
             ensure_runtime_bin_ready,
             normalize_executor,
             parse_runtime_target,
-            resolve_runtime_target,
-            validate_runtime_model_contract,
-            validate_runtime_task_policy,
+            resolve_placement_runtime_target,
         )
+        from app.services.runtime_placement_service import validate_task_runtime
+
         executor = normalize_executor(executor)
         runtime_target = parse_runtime_target(runtime_target)
         if executor == 'cpp':
             if task_type not in ('realtime', 'snap', 'patrol'):
                 raise ValueError(f'executor=cpp 不支持任务类型: {task_type}')
             effective_policy = schedule_policy or 'local'
-            resolved_target = resolve_runtime_target(None, runtime_target)
-            validate_runtime_task_policy(resolved_target, task_type, effective_policy)
-            validate_runtime_model_contract(resolved_target, model_ids)
+            resolved_target = resolve_placement_runtime_target(runtime_target, effective_policy)
+            validate_task_runtime(resolved_target, task_type, effective_policy, target_node_id, model_ids)
             # 本机需已编译目标芯片运行时；远程依赖 iot-node 分发到节点
             if effective_policy == 'local':
-                ensure_runtime_bin_ready(None, runtime_target=runtime_target)
+                ensure_runtime_bin_ready(None, runtime_target=resolved_target)
         else:
             runtime_target = 'auto'
         if runtime_control_port is not None:
@@ -1252,16 +1251,16 @@ def update_algorithm_task(task_id: int, **kwargs) -> AlgorithmTask:
                 or 'task_type' in kwargs
                 or 'schedule_policy' in kwargs
                 or 'model_ids' in kwargs
-                or 'runtime_target' in kwargs
+                or 'target_node_id' in kwargs
         ):
             from app.services.runtime_config_service import (
                 ensure_runtime_bin_ready,
                 normalize_executor,
                 parse_runtime_target,
-                resolve_runtime_target,
-                validate_runtime_model_contract,
-                validate_runtime_task_policy,
+                resolve_placement_runtime_target,
             )
+            from app.services.runtime_placement_service import validate_task_runtime
+
             if 'executor' in kwargs:
                 kwargs['executor'] = normalize_executor(kwargs.get('executor'))
             if 'runtime_target' in kwargs:
@@ -1279,15 +1278,17 @@ def update_algorithm_task(task_id: int, **kwargs) -> AlgorithmTask:
             if effective_executor == 'cpp':
                 if effective_type not in ('realtime', 'snap', 'patrol'):
                     raise ValueError(f'executor=cpp 不支持任务类型: {effective_type}')
-                resolved_target = resolve_runtime_target(None, effective_target_raw)
-                validate_runtime_task_policy(resolved_target, effective_type, effective_policy)
+                resolved_target = resolve_placement_runtime_target(effective_target_raw, effective_policy)
                 effective_model_ids = _normalize_task_model_ids(
                     kwargs.get('model_ids', getattr(task, 'model_ids', None))
                 )
-                validate_runtime_model_contract(resolved_target, effective_model_ids)
+                validate_task_runtime(
+                    resolved_target, effective_type, effective_policy,
+                    kwargs.get('target_node_id', getattr(task, 'target_node_id', None)), effective_model_ids,
+                )
                 # 本机需已编译目标芯片运行时；远程依赖 iot-node 分发到节点
                 if (effective_policy or 'local') == 'local':
-                    ensure_runtime_bin_ready(task, runtime_target=effective_target_raw)
+                    ensure_runtime_bin_ready(task, runtime_target=resolved_target)
             else:
                 kwargs['runtime_target'] = 'auto'
         if 'runtime_control_port' in kwargs and kwargs['runtime_control_port'] is not None:

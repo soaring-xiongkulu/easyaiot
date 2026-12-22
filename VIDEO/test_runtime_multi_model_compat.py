@@ -90,7 +90,7 @@ class TestRuntimeMultiModelCompatibility(unittest.TestCase):
                 'app.services.runtime_config_service._resolve_single_model_path',
                 side_effect=lambda model_id, **_kwargs: model_paths.get(int(model_id)),
             ):
-                paths = generate_runtime_inis(task, log_path='', write_local=True)
+                paths = generate_runtime_inis(task, log_path='', write_local=True, runtime_target='generic')
                 self.assertEqual(len(paths), 1)
                 content = Path(paths[0]).read_text()
         # 主模型走 model_path / classes_path，其余模型走 model_path_<i> / classes_path_<i>
@@ -135,7 +135,7 @@ class TestRuntimeMultiModelCompatibility(unittest.TestCase):
                 'app.services.runtime_config_service._resolve_single_model_path',
                 return_value=(str(model_path), str(names_path)),
             ):
-                paths = generate_runtime_inis(task, log_path='', write_local=True)
+                paths = generate_runtime_inis(task, log_path='', write_local=True, runtime_target='generic')
                 self.assertEqual(len(paths), 1)
                 content = Path(paths[0]).read_text()
         self.assertIn('model_path=', content)

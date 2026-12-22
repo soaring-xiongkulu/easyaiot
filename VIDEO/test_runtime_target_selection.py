@@ -110,33 +110,108 @@ class RuntimeTargetResolutionTest(unittest.TestCase):
                 probe.write_bytes(b'bitmain,bm1684\0')
                 self.assertEqual(rcs.resolve_runtime_target(requested='auto'), 'bm1684')
 
-    def test_bm1684_requires_local_realtime(self):
-        with self.assertRaises(ValueError):
-            rcs.resolve_remote_runtime_target(SimpleNamespace(runtime_target='bm1684'))
-        with self.assertRaises(ValueError):
-            rcs.validate_runtime_task_policy('bm1684', 'snap', 'local')
-        with self.assertRaises(ValueError):
-            rcs.validate_runtime_task_policy('bm1684', 'realtime', 'node')
+    def test_pinned_placement_supports_every_chip(self):
+        for target in rcs.HARDWARE_RUNTIME_TARGETS:
+            with self.subTest(target=target):
+                task = SimpleNamespace(runtime_target=target, task_type='realtime', schedule_policy='node')
+                self.assertEqual(rcs.resolve_remote_runtime_target(task), target)
+                task.schedule_policy = 'auto'
+                with self.assertRaisesRegex(ValueError, '指定节点'):
+                    rcs.resolve_remote_runtime_target(task)
 
-    def test_remote_placement_rejects_rk3588(self):
-        with self.assertRaises(ValueError):
-            rcs.resolve_remote_runtime_target(SimpleNamespace(runtime_target='rk3588'))
-        self.assertEqual(
-            rcs.resolve_remote_runtime_target(SimpleNamespace(runtime_target='auto')),
-            'generic',
-        )
-        self.assertEqual(
-            rcs.resolve_remote_runtime_target(SimpleNamespace(runtime_target='generic')),
-            'generic',
-        )
+    def test_auto_runtime_uses_chip_only_for_local_placement(self):
+        with patch.dict(os.environ, {'EASYAIOT_RUNTIME_TARGET': 'rk3588'}):
+            self.assertEqual(rcs.resolve_placement_runtime_target('auto', 'local'), 'rk3588')
+            self.assertEqual(rcs.resolve_placement_runtime_target('auto', 'node'), 'generic')
+            self.assertEqual(rcs.resolve_placement_runtime_target('auto', 'auto'), 'generic')
 
-    def test_remote_placement_rejects_bm1688(self):
-        with self.assertRaises(ValueError):
-            rcs.resolve_remote_runtime_target(SimpleNamespace(runtime_target='bm1688'))
+    def test_bm1684_placement_still_requires_realtime(self):
+        for policy in ('local', 'node'):
+            with self.assertRaisesRegex(ValueError, '只开放实时'):
+                rcs.validate_runtime_task_policy('bm1684', 'snap', policy)
 
-    def test_remote_placement_rejects_nvidia(self):
-        with self.assertRaises(ValueError):
-            rcs.resolve_remote_runtime_target(SimpleNamespace(runtime_target='nvidia'))
+
+class RuntimePlacementTest(unittest.TestCase):
+    def test_remote_cache_supports_a_model_registered_only_as_pt(self):
+        from app.services import runtime_placement_service as placement
+
+        probe = {
+            'runtimeTarget': 'rk3588', 'runtimeReady': True,
+            'runtimePath': '/opt/easyaiot/RUNTIME-RK3588/build/RUNTIME',
+            'models': {'8': {'weight': '/opt/easyaiot/VIDEO/data/models/8/model.rknn',
+                             'labels': '/opt/easyaiot/VIDEO/data/models/8/model.names'}},
+        }
+        with patch.object(placement.node_client, 'check_runtime_cpp_ready', return_value=probe) as check, \
+                patch.object(rcs, '_fetch_model_record', return_value={'model_path': 'models/smoking.pt'}), \
+                patch.object(rcs, 'read_runtime_version_info') as local_status:
+            status = placement.runtime_status('rk3588', 'node', 8, [8])
+            placement.validate_task_runtime('rk3588', 'realtime', 'node', 8, [8])
+            runtime_bin, models, artifacts = placement.prepare_remote_runtime(
+                SimpleNamespace(model_ids='[8]'), 'rk3588', 8, 'rk-box',
+            )
+
+        self.assertEqual(status['models'], {8: 'cached'})
+        self.assertEqual(status['scope'], 'node')
+        self.assertTrue(status['ready'])
+        self.assertEqual(runtime_bin, probe['runtimePath'])
+        self.assertEqual(models, [(8, probe['models']['8']['weight'], probe['models']['8']['labels'])])
+        self.assertEqual(artifacts, [])
+        check.assert_called_with(8, 'rk3588', [8])
+        local_status.assert_not_called()
+
+    def test_remote_artifacts_keep_chip_and_weight_formats_separate(self):
+        from app.services import runtime_placement_service as placement
+
+        for target, profile in placement.HARDWARE_MODELS.items():
+            with self.subTest(target=target):
+                suffix = profile.suffixes[-1]
+                model = {profile.fields[0]: '/api/v1/buckets/models/objects/download?prefix=a' + suffix,
+                         'class_names': ['smoking']}
+                with patch.object(rcs, '_fetch_model_record', return_value=model):
+                    available = placement.model_availability(target, [12], node_id=8, check={'runtimeTarget': target})
+                    models, artifacts = placement._remote_models(target, [12], {})
+                self.assertEqual(available, {12: 'registered'})
+                self.assertEqual(artifacts[0]['objects'], [('models', 'a' + suffix)])
+                self.assertIn(f'/12/{target}/', models[0][1])
+                self.assertTrue(models[0][1].endswith(suffix))
+
+    def test_remote_ignores_generic_success_for_chip_readiness(self):
+        from app.services import runtime_placement_service as placement
+
+        task = SimpleNamespace(model_ids='[-2]')
+        for response in ({'success': True, 'runtimeReady': True},
+                         {'runtimeTarget': 'rk3588', 'runtimeReady': False, 'success': True}):
+            with patch.object(placement.node_client, 'check_runtime_cpp_ready', return_value=response):
+                with self.assertRaisesRegex(RuntimeError, '未就绪'):
+                    placement.prepare_remote_runtime(task, 'rk3588', 8, 'rk-box')
+
+    def test_remote_ascend_ini_points_model_heartbeat_and_alarm_at_deployment(self):
+        task = RknnRuntimeIniTest()._task()
+        task.task_type = 'realtime'
+        task.runtime_target = 'ascend310b'
+        task.model_ids = [8]
+        task.alert_event_enabled = True
+        heartbeat = 'http://192.0.2.10:6000/video/algorithm/heartbeat/realtime'
+        artifacts = [(8, '/remote/model.om', '/remote/model.names')]
+        with patch.dict(os.environ, {'ALGO_BUS_TRANSPORT': 'mqtt'}):
+            _, ini = rcs.generate_runtime_ini_content(
+                task, '/remote/logs', runtime_target='ascend310b', heartbeat_url=heartbeat,
+                resolved_models=artifacts,
+            )
+        self.assertIn('model_path=/remote/model.om', ini)
+        self.assertIn('classes_path=/remote/model.names', ini)
+        self.assertIn(f'heartbeat_url={heartbeat}', ini)
+        self.assertIn('alert_hook_url=http://192.0.2.10:6000/video/alert/hook', ini)
+
+    def test_failing_pinned_shard_stays_on_selected_node(self):
+        from app.services import algorithm_task_cluster_service as cluster
+
+        task = SimpleNamespace(schedule_policy='node', target_node_id=8)
+        with patch.object(cluster, 'deploy_shard_with_workload_id', side_effect=RuntimeError('板端未就绪')), \
+                patch.object(cluster, '_deploy_shard_locally') as local:
+            with self.assertRaisesRegex(RuntimeError, '板端未就绪'):
+                cluster._deploy_shard_for_schedule(4, task, 0, ['camera-a'], 1)
+        local.assert_not_called()
 
 
 class RuntimeModelContractTest(unittest.TestCase):
@@ -430,7 +505,7 @@ class AscendRuntimeTaskTest(unittest.TestCase):
                 rcs.resolve_runtime_target(task)
             with patch.dict(os.environ, {'EASYAIOT_RUNTIME_TARGET': 'ascend310b'}):
                 self.assertEqual(rcs.resolve_runtime_target(task), 'ascend310b')
-        with self.assertRaisesRegex(ValueError, '本机调度'):
+        with self.assertRaisesRegex(ValueError, '明确选择'):
             rcs.resolve_remote_runtime_target(task)
 
     def test_task_scope_and_model_limit(self):
@@ -439,8 +514,9 @@ class AscendRuntimeTaskTest(unittest.TestCase):
                 self.assertEqual(rcs.parse_runtime_target(alias), target)
                 self.assertEqual(rcs.runtime_module_name(target), f'RUNTIME-ASCEND-{family}')
                 self.assertEqual(rcs.runtime_bin_env_key(target), f'RUNTIME_ASCEND_{family}_BIN')
-                with self.assertRaisesRegex(ValueError, '本机调度'):
-                    rcs.resolve_remote_runtime_target(SimpleNamespace(runtime_target=target))
+                self.assertEqual(rcs.resolve_remote_runtime_target(
+                    SimpleNamespace(runtime_target=target, schedule_policy='node')
+                ), target)
                 with self.assertRaisesRegex(ValueError, '只开放实时'):
                     rcs.validate_runtime_task_policy(target, 'snap', 'local')
                 with self.assertRaisesRegex(ValueError, '16'):

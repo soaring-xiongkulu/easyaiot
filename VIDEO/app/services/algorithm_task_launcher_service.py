@@ -422,6 +422,16 @@ def _ensure_task_models_on_cluster(task: AlgorithmTask) -> Tuple[bool, str]:
     """集群模式下将任务关联模型预同步至 CephFS 共享目录。"""
     if not _is_cluster_mode_enabled():
         return True, ''
+    from app.services.runtime_config_service import (
+        HARDWARE_RUNTIME_TARGETS, normalize_executor, resolve_placement_runtime_target,
+    )
+    if normalize_executor(getattr(task, 'executor', None)) == 'cpp':
+        target = resolve_placement_runtime_target(
+            getattr(task, 'runtime_target', None), getattr(task, 'schedule_policy', None),
+        )
+        if target in HARDWARE_RUNTIME_TARGETS:
+            # 芯片权重由实际执行节点解析或拉取，不走通用模型的共享缓存。
+            return True, ''
     model_ids = _parse_task_model_ids(task)
     if not model_ids:
         return True, ''
@@ -560,7 +570,7 @@ def _build_task_deploy_env(task_id: int, task_type: str, log_path: str, server_h
         'USE_GPU', 'GPU_IDS', 'GPU_POLICY', 'INFER_GPU_POLICY', 'FFMPEG_GPU_POLICY',
         'CUDA_VISIBLE_DEVICES', 'NVIDIA_VISIBLE_DEVICES', 'ORT_EXECUTION_PROVIDERS',
         'KAFKA_BOOTSTRAP_SERVERS', 'MINIO_ENDPOINT', 'MINIO_ACCESS_KEY', 'MINIO_SECRET_KEY',
-        'MINIO_SECURE', 'NACOS_SERVER', 'VIDEO_ENV', 'MQTT_BROKER_URLS',
+        'MINIO_SECURE', 'S3_ENDPOINT', 'S3_ACCESS_KEY', 'S3_SECRET_KEY', 'S3_SECURE', 'NACOS_SERVER', 'VIDEO_ENV', 'MQTT_BROKER_URLS',
         'CLUSTER_MODE', 'MEDIA_HOST_DATA_ROOT', 'MEDIA_RECORD_DIR', 'MEDIA_SNAP_DIR',
         'MEDIA_UPLOAD_MODE', 'MEDIA_SNAP_UPLOAD_MODE', 'ALERT_IMAGES_DIR',
         'IOT_SINK_API_URL', 'IOT_SINK_USE_GATEWAY', 'IOT_SINK_HOST', 'IOT_SINK_PORT',
@@ -604,7 +614,7 @@ def _build_task_deploy_env(task_id: int, task_type: str, log_path: str, server_h
         for key in (
             'DATABASE_URL', 'GATEWAY_URL', 'JAVA_BACKEND_URL', 'AI_SERVICE_URL',
             'VIDEO_SERVICE_URL', 'IOT_SINK_API_URL', 'ALERT_HOOK_URL',
-            'KAFKA_BOOTSTRAP_SERVERS', 'MINIO_ENDPOINT',
+            'KAFKA_BOOTSTRAP_SERVERS', 'MINIO_ENDPOINT', 'S3_ENDPOINT',
         ):
             raw = env.get(key) or os.getenv(key) or ''
             if raw:
@@ -631,6 +641,21 @@ def _build_task_deploy_env(task_id: int, task_type: str, log_path: str, server_h
             env.pop('GPU_IDS', None)
             env.pop('CUDA_VISIBLE_DEVICES', None)
             env.pop('NVIDIA_VISIBLE_DEVICES', None)
+    # 容器内部 S3 服务名不能用于远程 SENTINEL；外部对象存储地址保持原样。
+    s3_override = (os.getenv('NODE_REMOTE_S3_ENDPOINT') or '').strip()
+    if s3_override:
+        env['S3_ENDPOINT'] = s3_override
+    elif remote and control_plane_host:
+        from urllib.parse import urlsplit, urlunsplit
+
+        for key in ('S3_ENDPOINT', 'MINIO_ENDPOINT'):
+            endpoint = env.get(key)
+            if not endpoint:
+                continue
+            parsed = urlsplit(endpoint if '://' in endpoint else '//' + endpoint)
+            if parsed.hostname in ('rustfs', 'rustfs-server', 'minio', 'minio-server'):
+                updated = parsed._replace(netloc=f'{control_plane_host}:{parsed.port or 9000}')
+                env[key] = urlunsplit(updated) if parsed.scheme else updated.netloc
     # 第二阶段 mmap 仅限单节点，远程 Worker 无条件独立拉流，禁止误连控制节点路径。
     if task_type == 'realtime':
         env['CAMERA_SOURCE_REMOTE_WORKER'] = 'true'
@@ -656,11 +681,11 @@ def _deploy_task_on_remote_node(task_id: int, task: AlgorithmTask) -> Tuple[bool
     from app.services.runtime_config_service import (
         normalize_executor,
         generate_runtime_ini_content,
-        remote_runtime_bin,
         remote_runtime_library_path,
         remote_runtime_work_dir,
         resolve_remote_runtime_target,
     )
+    from app.services.runtime_placement_service import prepare_remote_runtime, remote_runtime_command
     from app.services.algorithm_task_cluster_service import (
         use_device_level_schedule,
         deploy_sharded_algorithm_task,
@@ -673,14 +698,12 @@ def _deploy_task_on_remote_node(task_id: int, task: AlgorithmTask) -> Tuple[bool
             remote_target = resolve_remote_runtime_target(task)
         except ValueError as e:
             return (False, str(e), False)
-    remote_bin = remote_runtime_bin(remote_target)
+    if use_device_level_schedule(task):
+        return deploy_sharded_algorithm_task(task_id, task)
 
     ok, sync_msg = _ensure_task_models_on_cluster(task)
     if not ok:
         return (False, f'集群模型预同步失败: {sync_msg}', False)
-
-    if use_device_level_schedule(task):
-        return deploy_sharded_algorithm_task(task_id, task)
 
     policy = getattr(task, 'schedule_policy', None) or 'local'
     target_node_id = getattr(task, 'target_node_id', None)
@@ -714,51 +737,12 @@ def _deploy_task_on_remote_node(task_id: int, task: AlgorithmTask) -> Tuple[bool
     if executor == 'cpp':
         if task.task_type not in ('realtime', 'snap', 'patrol'):
             return (False, f'executor=cpp 不支持任务类型: {task.task_type}', False)
-        # 远程 cpp 依赖节点已分发 RUNTIME；未安装时给出可操作提示
         try:
-            rt_check = node_client.check_runtime_cpp_ready(int(node_id))
-            ready = bool(rt_check.get('runtimeReady') or rt_check.get('success'))
-            if not ready:
-                detail = (rt_check.get('message') or '').strip() or 'RUNTIME 未安装或不可用'
-                return (
-                    False,
-                    f'节点 {host} 未就绪高性能执行器：{detail}。'
-                    f'请先在 WEB「节点管理 → 业务运行时分发」对该节点「分发 RUNTIME」，'
-                    f'或在该节点执行原子安装：VIDEO_BASE_URL=http://<中心VIDEO>:6000 '
-                    f'bash .scripts/docker/install_linux.sh runtime',
-                    False,
-                )
-            # 版本不一致仅告警，不阻断启动（便于运维窗口内手工升级）
-            try:
-                from app.services.runtime_config_service import read_runtime_version_info
-                local_info = read_runtime_version_info()
-                local_ver = (local_info.get('version') or '').strip()
-                node_ver = (
-                    (rt_check.get('version') or '').strip()
-                    or (rt_check.get('runtimeVersion') or '').strip()
-                )
-                version_match = rt_check.get('versionMatch')
-                if local_ver and node_ver and local_ver != node_ver:
-                    logger.warning(
-                        '节点 RUNTIME 版本与控制面不一致 node_id=%s host=%s local=%s node=%s；'
-                        '建议在「业务运行时分发」重新分发升级（本次仍继续启动）',
-                        node_id, host, local_ver, node_ver,
-                    )
-                elif version_match is False:
-                    logger.warning(
-                        '节点 RUNTIME 版本与控制面标记不一致 node_id=%s host=%s check=%s',
-                        node_id, host, rt_check.get('message'),
-                    )
-            except Exception as ver_e:
-                logger.debug('RUNTIME 版本对照跳过: %s', ver_e)
-        except Exception as e:
-            logger.warning('检测节点 RUNTIME 失败 node_id=%s host=%s: %s', node_id, host, e)
-            return (
-                False,
-                f'无法检测节点 {host} 的 RUNTIME 状态: {e}。'
-                f'请确认节点在线、SSH 可用，并已分发 / 原子安装 RUNTIME',
-                False,
-            )
+            remote_bin, models, artifacts = prepare_remote_runtime(task, remote_target, node_id, host)
+        except (RuntimeError, ValueError) as e:
+            return (False, str(e), False)
+        if artifacts:
+            env['RUNTIME_MODEL_ARTIFACTS'] = json.dumps(artifacts, ensure_ascii=False)
         remote_ini = os.path.join(log_dir, 'runtime.ini')
         remote_node_id = str(node_id) if node_id is not None else ''
         try:
@@ -775,19 +759,10 @@ def _deploy_task_on_remote_node(task_id: int, task: AlgorithmTask) -> Tuple[bool
                     compute_node_id=remote_node_id,
                     mqtt_broker_urls=env.get('MQTT_BROKER_URLS'),
                     runtime_target=remote_target,
+                    resolved_models=models,
                 )
                 files = [{'path': p, 'content': c, 'mode': '0644'} for p, c in pairs]
-                if len(pairs) == 1:
-                    command = [remote_bin, pairs[0][0]]
-                else:
-                    ini_args = ' '.join(f'"{p}"' for p, _ in pairs)
-                    script = (
-                        'set -e; pids=(); '
-                        f'for f in {ini_args}; do "{remote_bin}" "$f" & pids+=($!); done; '
-                        'trap \'kill "${pids[@]}" 2>/dev/null || true\' EXIT TERM INT; '
-                        'wait'
-                    )
-                    command = ['/bin/bash', '-lc', script]
+                command = remote_runtime_command(remote_bin, [path for path, _ in pairs], remote_target, models)
             else:
                 ini_path, ini_content = generate_runtime_ini_content(
                     task,
@@ -798,8 +773,9 @@ def _deploy_task_on_remote_node(task_id: int, task: AlgorithmTask) -> Tuple[bool
                     compute_node_id=remote_node_id,
                     mqtt_broker_urls=env.get('MQTT_BROKER_URLS'),
                     runtime_target=remote_target,
+                    resolved_models=models,
                 )
-                command = [remote_bin, ini_path]
+                command = remote_runtime_command(remote_bin, [ini_path], remote_target, models)
                 files = [{'path': ini_path, 'content': ini_content, 'mode': '0644'}]
         except Exception as e:
             logger.error('生成远程 RUNTIME 配置失败: %s', e, exc_info=True)
@@ -807,8 +783,9 @@ def _deploy_task_on_remote_node(task_id: int, task: AlgorithmTask) -> Tuple[bool
         work_dir = remote_runtime_work_dir(remote_target)
         env['VIDEO_ROOT'] = video_root_remote
         env['RUNTIME_BIN'] = remote_bin
+        env['EASYAIOT_RUNTIME_TARGET'] = remote_target
         env['LD_LIBRARY_PATH'] = remote_runtime_library_path(remote_target)
-        env['USE_GPU'] = 'true' if getattr(task, 'prefer_gpu', True) else 'false'
+        env['USE_GPU'] = 'true' if remote_target in ('generic', 'nvidia') and getattr(task, 'prefer_gpu', True) else 'false'
         env['RUNTIME_PREFER_GPU'] = env['USE_GPU']
         if getattr(task, 'runtime_control_port', None):
             task.service_port = int(task.runtime_control_port)
@@ -1368,6 +1345,9 @@ def start_task_services(task_id: int, task: AlgorithmTask) -> Tuple[bool, str, b
     try:
         # 实时/抓拍/巡检算法任务都需要启动服务进程
         if task.task_type in ['realtime', 'snap', 'patrol']:
+            if getattr(task, 'schedule_policy', None) == 'node' and not _use_remote_deploy(task):
+                return (False, '当前部署未启用远程节点调度', False)
+
             if _use_remote_deploy(task):
                 from app.services.algorithm_task_cluster_service import (
                     use_device_level_schedule,

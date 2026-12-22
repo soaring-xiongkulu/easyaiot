@@ -58,9 +58,13 @@ public class NodeRuntimeCppDeployServiceImpl implements NodeRuntimeCppDeployServ
     private String videoSourcePath;
 
     @Override
-    public NodeRuntimeCppCheckRespVO checkBySsh(Long nodeId) {
+    public NodeRuntimeCppCheckRespVO checkBySsh(Long nodeId, String runtimeTarget, List<Integer> modelIds) {
         ComputeNodeDO node = validateNode(nodeId);
         NodeRuntimeCppCheckRespVO resp = new NodeRuntimeCppCheckRespVO();
+        resp.setRuntimeTarget(runtimeTarget);
+        if (!"generic".equals(runtimeTarget)) {
+            return checkHardwareRuntime(node, resp, modelIds);
+        }
         resp.setRuntimePath(RuntimeCppDeployUtil.REMOTE_RUNTIME_BIN);
         String controlPlaneVersion = readControlPlaneVersion();
         resp.setControlPlaneVersion(controlPlaneVersion);
@@ -93,6 +97,42 @@ public class NodeRuntimeCppDeployServiceImpl implements NodeRuntimeCppDeployServ
             resp.setRuntimeReady(false);
             resp.setMessage(e.getMessage());
             resp.getSteps().add(step("检测中断", "failed", e.getMessage()));
+        }
+        return resp;
+    }
+
+    private NodeRuntimeCppCheckRespVO checkHardwareRuntime(
+            ComputeNodeDO node, NodeRuntimeCppCheckRespVO resp, List<Integer> modelIds) {
+        RuntimeCppDeployUtil.HardwareRuntime runtime = RuntimeCppDeployUtil.hardwareRuntime(resp.getRuntimeTarget());
+        resp.setRuntimeReady(false);
+        resp.setSuccess(false);
+        try (SshSessionHelper ssh = openSsh(node)) {
+            String command = RuntimeCppDeployUtil.verifyHardwareCommand(runtime,
+                    modelIds.stream().distinct().limit(100).toList());
+            String output = ssh.exec(command, 30_000).combinedOutput();
+            resp.setModelCacheChecked(output.lines().anyMatch("CHIP_MODEL_CHECK_DONE"::equals));
+            for (String line : output.split("\\R")) {
+                String[] parts = line.split("\\t", -1);
+                if (parts.length == 3 && "CHIP_RUNTIME".equals(parts[0])) {
+                    resp.setRuntimeReady(true);
+                    resp.setSuccess(true);
+                    resp.setRuntimePath(parts[1]);
+                    resp.setVersion(parts[2]);
+                } else if (parts.length == 4 && "CHIP_MODEL".equals(parts[0])) {
+                    resp.getModels().put(Integer.valueOf(parts[1]),
+                            new NodeRuntimeCppCheckRespVO.ModelFiles(parts[2], parts[3].isEmpty() ? null : parts[3]));
+                }
+            }
+            if (Boolean.TRUE.equals(resp.getRuntimeReady())) {
+                resp.setMessage(runtime.module() + " 已就绪");
+            } else if (output.contains("RUNTIME_MISSING")) {
+                resp.setMessage("目标节点未安装 " + runtime.module());
+            } else {
+                resp.setMessage(runtime.module() + " 无法执行，请检查芯片、驱动和运行时版本");
+            }
+        } catch (Exception e) {
+            log.warn("检测节点芯片运行时失败 nodeId={} target={}", node.getId(), resp.getRuntimeTarget(), e);
+            resp.setMessage("无法通过 SSH 检测目标节点运行时");
         }
         return resp;
     }

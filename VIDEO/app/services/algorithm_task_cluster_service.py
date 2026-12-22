@@ -408,21 +408,6 @@ def _allocate_algorithm_node(
         raise
 
 
-def _ensure_runtime_ready_on_node(node_id: int, host: str) -> None:
-    from app.utils import node_client
-    try:
-        rt_check = node_client.check_runtime_cpp_ready(int(node_id))
-    except Exception as e:
-        raise RuntimeError(f'无法检测节点 {host} 的 RUNTIME 状态: {e}') from e
-    ready = bool(rt_check.get('runtimeReady') or rt_check.get('success'))
-    if not ready:
-        detail = (rt_check.get('message') or '').strip() or 'RUNTIME 未安装或不可用'
-        raise RuntimeError(
-            f'节点 {host} 未就绪高性能执行器：{detail}。'
-            f'请先在 WEB「节点管理 → 业务运行时分发」对该节点「分发 RUNTIME」'
-        )
-
-
 def _deploy_cpp_shard_command_and_files(
     task: AlgorithmTask,
     task_id: int,
@@ -432,18 +417,14 @@ def _deploy_cpp_shard_command_and_files(
     heartbeat_url: Optional[str] = None,
     compute_node_id: Optional[str] = None,
     mqtt_broker_urls: Optional[str] = None,
-    runtime_target: Optional[str] = None,
+    runtime_target: str,
+    runtime_bin: str,
+    resolved_models=None,
 ) -> Tuple[List[str], List[Dict[str, str]], str]:
     """返回 (command, files, work_dir)。"""
-    from app.services.runtime_config_service import (
-        generate_runtime_inis_content,
-        remote_runtime_bin,
-        remote_runtime_work_dir,
-        resolve_remote_runtime_target,
-    )
+    from app.services.runtime_config_service import generate_runtime_inis_content, remote_runtime_work_dir
+    from app.services.runtime_placement_service import remote_runtime_command
 
-    remote_target = runtime_target or resolve_remote_runtime_target(task)
-    remote_bin = remote_runtime_bin(remote_target)
     task_type = _normalize_task_type(task)
     # realtime：一路一 ini；snap/patrol：分片内多设备一个 ini
     force_per_device = task_type == 'realtime'
@@ -457,22 +438,13 @@ def _deploy_cpp_shard_command_and_files(
         heartbeat_url=heartbeat_url,
         compute_node_id=compute_node_id,
         mqtt_broker_urls=mqtt_broker_urls,
-        runtime_target=remote_target,
+        runtime_target=runtime_target,
+        resolved_models=resolved_models,
     )
     files = [{'path': p, 'content': c, 'mode': '0644'} for p, c in pairs]
-    work_dir = remote_runtime_work_dir(remote_target)
-    if len(pairs) == 1:
-        return [remote_bin, pairs[0][0]], files, work_dir
-
-    # realtime 分片内多路（DEVICES_PER_SHARD>1）：bash 并行拉起
-    ini_args = ' '.join(f'"{p}"' for p, _ in pairs)
-    script = (
-        'set -e; pids=(); '
-        f'for f in {ini_args}; do "{remote_bin}" "$f" & pids+=($!); done; '
-        'trap \'kill "${pids[@]}" 2>/dev/null || true\' EXIT TERM INT; '
-        'wait'
-    )
-    return ['/bin/bash', '-lc', script], files, work_dir
+    work_dir = remote_runtime_work_dir(runtime_target)
+    command = remote_runtime_command(runtime_bin, [path for path, _ in pairs], runtime_target, resolved_models)
+    return command, files, work_dir
 
 
 def _deploy_python_shard_command(
@@ -551,7 +523,7 @@ def _deploy_shard_locally(
         ASCEND_RUNTIME_TARGETS,
         ensure_runtime_bin_ready,
         generate_runtime_inis,
-        resolve_runtime_target,
+        resolve_placement_runtime_target,
         runtime_launch_command,
         runtime_library_path_env,
     )
@@ -569,7 +541,9 @@ def _deploy_shard_locally(
     if executor != 'cpp':
         raise RuntimeError('算法本机分片兜底目前仅支持 executor=cpp')
 
-    runtime_target = resolve_runtime_target(task)
+    runtime_target = resolve_placement_runtime_target(
+        getattr(task, 'runtime_target', None), getattr(task, 'schedule_policy', None),
+    )
     runtime_bin = ensure_runtime_bin_ready(task, runtime_target=runtime_target)
     force_per_device = _normalize_task_type(task) == 'realtime'
     ini_paths = generate_runtime_inis(
@@ -695,7 +669,12 @@ def deploy_shard_with_workload_id(
     env['NODE_ID'] = str(node_id)
     env['COMPUTE_NODE_ID'] = str(node_id)
     if executor == 'cpp':
-        _ensure_runtime_ready_on_node(int(node_id), host)
+        from app.services.runtime_placement_service import prepare_remote_runtime
+
+        remote_bin, models, artifacts = prepare_remote_runtime(task, remote_target, node_id, host)
+        env['RUNTIME_BIN'] = remote_bin
+        if artifacts:
+            env['RUNTIME_MODEL_ARTIFACTS'] = json.dumps(artifacts, ensure_ascii=False)
         command, files, work_dir = _deploy_cpp_shard_command_and_files(
             task,
             task_id,
@@ -705,6 +684,8 @@ def deploy_shard_with_workload_id(
             compute_node_id=str(node_id),
             mqtt_broker_urls=env.get('MQTT_BROKER_URLS'),
             runtime_target=remote_target,
+            runtime_bin=remote_bin,
+            resolved_models=models,
         )
     else:
         command, work_dir = _deploy_python_shard_command(task, task_id)
@@ -758,7 +739,7 @@ def _deploy_shard_for_schedule(
             fresh_allocate=fresh_allocate,
         )
     except Exception as e:
-        if not _remote_fallback_local_enabled():
+        if getattr(task, 'schedule_policy', None) != 'auto' or not _remote_fallback_local_enabled():
             raise
         logger.warning(
             '算法远程分片部署失败，回退本机 task_id=%s shard=%s devices=%s: %s',
@@ -808,7 +789,7 @@ def deploy_sharded_algorithm_task(
 
     shards = _make_device_shards(device_ids, task)
     deployments: List[Dict[str, Any]] = []
-    failed: List[str] = []
+    failures: Dict[str, List[str]] = {}
     spread_assigned: Optional[List[int]] = [] if _should_spread_shards(task) else None
 
     for shard_index, shard_device_ids in enumerate(shards):
@@ -830,10 +811,14 @@ def deploy_sharded_algorithm_task(
                 '算法分片部署失败 task_id=%s devices=%s: %s',
                 task_id, shard_device_ids, e, exc_info=True,
             )
-            failed.append(','.join(str(x) for x in shard_device_ids))
+            detail = ' '.join(str(e).split())[:240] if isinstance(e, (RuntimeError, ValueError)) else ''
+            reason = detail or '部署异常，详情见 VIDEO 日志'
+            failures.setdefault(reason, []).extend(str(device_id) for device_id in shard_device_ids)
+
+    failed = '；'.join(f'{", ".join(devices)}（{reason}）' for reason, devices in failures.items())
 
     if not deployments:
-        return False, f'所有分片部署失败: {"; ".join(failed)}', False
+        return False, f'所有分片部署失败。{failed}', False
 
     apply_task_service_fields_from_deployments(task, deployments)
     if getattr(task, 'runtime_control_port', None):
@@ -845,7 +830,7 @@ def deploy_sharded_algorithm_task(
     if failed:
         return (
             True,
-            f'部分分片已下发（{len(deployments)}/{len(shards)}），失败: {"; ".join(failed)}',
+            f'部分分片已下发（{len(deployments)}/{len(shards)}）。{failed}',
             False,
         )
     hosts = sorted({dep.get('host') for dep in deployments if dep.get('host')})

@@ -29,7 +29,8 @@ model_bp = Blueprint('model', __name__)
 logger = logging.getLogger(__name__)
 
 _DEFAULT_MODEL_VERSION = '1.0.0'
-_UPLOAD_MODEL_EXTENSIONS = ('.pt', '.onnx', '.rknn', '.bmodel', '.om')
+_TENSORRT_EXTENSIONS = ('.engine', '.plan')
+_UPLOAD_MODEL_EXTENSIONS = ('.pt', '.onnx', '.rknn', '.bmodel', '.om', *_TENSORRT_EXTENSIONS)
 
 
 def _normalize_model_version(version) -> str:
@@ -64,16 +65,19 @@ def _normalize_model_storage_path(path) -> str:
     if '/buckets/' in text or '://' in text or text.startswith('/'):
         return text
     first, sep, rest = text.partition('/')
-    if first in ('yolo', 'rknn', 'bmodel', 'om') and sep and rest:
+    if first in ('yolo', 'rknn', 'bmodel', 'om', 'engine', 'plan') and sep and rest:
         return f'models/{text}'
     return text
 
 
 def _apply_model_file_path(model: Model, file_path: str) -> str:
-    """按权重格式写入对应字段：RKNN 登记到 rknn_model_path，其余保持 model_path。"""
+    """按权重格式写入对应字段：RKNN 与 TensorRT 登记到专用字段。"""
     normalized = _normalize_model_storage_path(file_path)
-    if _model_file_suffix(normalized) == '.rknn':
+    suffix = _model_file_suffix(normalized)
+    if suffix == '.rknn':
         model.rknn_model_path = normalized
+    elif suffix in _TENSORRT_EXTENSIONS:
+        model.tensorrt_model_path = normalized
     else:
         model.model_path = normalized
     return normalized
@@ -81,7 +85,7 @@ def _apply_model_file_path(model: Model, file_path: str) -> str:
 
 def _primary_model_file_path(model: Model) -> str:
     """模型编辑/下载回显的当前权重路径。"""
-    return model.model_path or model.rknn_model_path or ''
+    return model.model_path or model.rknn_model_path or model.tensorrt_model_path or ''
 
 
 def _serialize_model_class_fields(model: Model) -> dict:
@@ -293,7 +297,7 @@ def upload_custom_model():
     # 检查文件扩展名
     ext = os.path.splitext(file.filename)[1].lower()
     if ext not in _UPLOAD_MODEL_EXTENSIONS:
-        return jsonify({'code': 400, 'msg': '只支持 .pt、.onnx、.rknn、.bmodel 和 .om 格式的模型文件'}), 400
+        return jsonify({'code': 400, 'msg': '只支持 .pt、.onnx、.rknn、.bmodel、.om、.engine 和 .plan 格式的模型文件'}), 400
 
     # 获取可选参数
     name = request.form.get('name', '').strip()
@@ -365,6 +369,10 @@ def upload_custom_model():
                     'code': 400,
                     'msg': f'RKNN模型验证失败: {error_msg}'
                 }), 400
+        elif ext in _TENSORRT_EXTENSIONS:
+            if not os.path.getsize(temp_path):
+                return jsonify({'code': 400, 'msg': 'TensorRT 权重文件为空'}), 400
+            detection_method = 'deserialize_cuda_engine_on_target'
         elif ext == '.om':
             # OM 的芯片和张量契约由目标设备上的 AscendCL 校验。
             if not os.path.getsize(temp_path):
@@ -432,7 +440,7 @@ def upload_custom_model():
             object_key = f"yolo/{yolo_version}/onnx/{unique_filename}"
         elif ext == '.rknn':
             object_key = f"rknn/{unique_filename}"
-        elif ext in ('.bmodel', '.om'):
+        elif ext in ('.bmodel', '.om', *_TENSORRT_EXTENSIONS):
             object_key = f"{ext.lstrip('.')}/{unique_filename}"
         else:
             object_key = f"yolo/{yolo_version}/{unique_filename}"
@@ -447,7 +455,7 @@ def upload_custom_model():
         minio_path = f"{bucket_name}/{object_key}"
 
         # 提取模型类别标签；RKNN 为编译后模型，无法从文件中反解类别，改由调用方传入
-        if ext in ('.rknn', '.bmodel', '.om'):
+        if ext in ('.rknn', '.bmodel', '.om', *_TENSORRT_EXTENSIONS):
             class_names = parse_class_names_json(
                 request.form.get('classNames') or request.form.get('class_names')
             )
@@ -499,6 +507,7 @@ def upload_custom_model():
                     'RKNN' if ext == '.rknn'
                     else 'BMODEL' if ext == '.bmodel'
                     else 'OM' if ext == '.om'
+                    else 'TensorRT' if ext in _TENSORRT_EXTENSIONS
                     else (yolo_version or 'YOLO').upper()
                 )
                 description = f"用户上传的{format_label}自定义模型"
@@ -562,6 +571,7 @@ def upload_custom_model():
                     model_path=download_url if ext in ('.pt', '.bmodel', '.om') else None,
                     onnx_model_path=download_url if ext == '.onnx' else None,
                     rknn_model_path=download_url if ext == '.rknn' else None,
+                    tensorrt_model_path=download_url if ext in _TENSORRT_EXTENSIONS else None,
                     version=version,
                     image_url=image_url if image_url else None,
                     class_names=dump_class_names_json(class_names),
@@ -942,7 +952,7 @@ def download_model(model_id):
         model = Model.query.get_or_404(model_id)
         
         # 优先使用 model_path，其次 onnx_model_path，最后 RKNN 权重
-        model_path = model.model_path or model.onnx_model_path or model.rknn_model_path
+        model_path = model.model_path or model.onnx_model_path or model.rknn_model_path or model.tensorrt_model_path
         
         if not model_path:
             return jsonify({

@@ -41,3 +41,7 @@ VIDEO模块是一个基于Python的视频处理模块，负责视频流处理与
 推理默认 `prefer_gpu=true`（环境 `USE_GPU` / `RUNTIME_PREFER_GPU`）；ORT CUDA EP 失败则回退 CPU。强制 CPU：`RUNTIME_FORCE_CPU=1`。跳过编译：`EASYAIOT_RUNTIME_SKIP=1`。关闭本地启动自动编译：`RUNTIME_AUTO_INSTALL=0`。强制要求 RUNTIME 可用否则启动失败：`EASYAIOT_RUNTIME_REQUIRED=1`。
 
 集群高性能路径（一键，无需先手跑 install）：WEB「业务运行时分发」→ RUNTIME(C++)「分发 RUNTIME」，或算法 bundle 全量分发。
+
+中心平台可在「算法任务」中选择芯片运行时和「指定节点」。目标节点须通过 SENTINEL 接入中心，并安装对应的专用 RUNTIME。就绪检查和历史模型缓存校验均在所选节点执行。自动调度使用通用 RUNTIME。
+
+芯片业务模型可使用节点已有的同格式权重与类别文件，也可在模型库登记对应芯片编译的权重，由 SENTINEL 在启动前从对象存储拉取。RK3588 使用 `.rknn`，BM1684 / BM1688 使用为各自芯片编译的 `.bmodel`，昇腾 310B / 310P 使用各自的 `.om`，NVIDIA 使用 `.engine` 或 `.plan`。对象存储使用自定义域名时，可通过 VIDEO 的 `NODE_REMOTE_S3_ENDPOINT` 指定节点可访问的 S3 地址。

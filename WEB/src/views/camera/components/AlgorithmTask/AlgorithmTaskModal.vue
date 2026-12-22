@@ -177,15 +177,8 @@ const [registerRegionDrawer, { openDrawer: openRegionDrawer }] = useDrawer();
 const [registerLlmJudgeDrawer, { openDrawer: openLlmJudgeDrawer }] = useDrawer();
 /** 任务是否运行中（运行中不可编辑区域） */
 const taskIsEnabled = ref(false);
-/** VIDEO 本机 RUNTIME 版本（高性能模式下展示） */
-const runtimeInfo = ref<{
-  ready?: boolean;
-  target?: string;
-  module?: string;
-  hardwareOnly?: boolean;
-  version?: string | null;
-  binPath?: string | null;
-} | null>(null);
+const runtimeInfo = ref<import('@/api/device/algorithm_task').RuntimeInfo | null>(null);
+let runtimeInfoRequest = 0;
 const runtimeInfoTaskMode = ref<string>('realtime_cpp');
 /**
  * VIDEO 宿主机芯片运行时，只由不带 target 参数的 runtime/info 查询刷新。
@@ -194,13 +187,6 @@ const runtimeInfoTaskMode = ref<string>('realtime_cpp');
 type AscendRuntime = 'ascend310b' | 'ascend310p';
 type RuntimeProfile = 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | AscendRuntime | 'generic' | '';
 const hostRuntimeTarget = ref<RuntimeProfile>('');
-const isRk3588Host = computed(() => hostRuntimeTarget.value === 'rk3588');
-const isBm1684Host = computed(() => hostRuntimeTarget.value === 'bm1684');
-const isBm1688Host = computed(() => hostRuntimeTarget.value === 'bm1688');
-const isNvidiaHost = computed(() => hostRuntimeTarget.value === 'nvidia');
-const isGenericHost = computed(() => hostRuntimeTarget.value === 'generic');
-const hostRuntimeProfileKnown = computed(() => !!hostRuntimeTarget.value);
-
 function isHardwareRuntimeTarget(target: string): boolean {
   return target === 'rk3588' || isRealtimeOnlyRuntime(target);
 }
@@ -225,35 +211,32 @@ function hardwareRuntimeLabel(target: string): string {
   return 'RK3588';
 }
 
-/** RK3588 硬件运行时任务只能本机部署；auto 按宿主机芯片解析，编辑历史通用任务时保留其原调度语义 */
-function shouldRestrictScheduleToLocal(): boolean {
-  const mode = String(runtimeInfoTaskMode.value || formValues.value?.task_mode || '');
-  if (!mode.endsWith('_cpp')) return false;
-  const target = String(formValues.value?.runtime_target || '');
-  const effective = !target || target === 'auto' ? hostRuntimeTarget.value : target;
-  return isHardwareRuntimeTarget(effective);
+function placementRuntimeTarget(values: any): string {
+  const target = String(values?.runtime_target || 'auto');
+  const local = (values?.schedule_policy || 'local') === 'local';
+  if (target === 'ascend' && local && isAscendRuntime(hostRuntimeTarget.value)) {
+    return hostRuntimeTarget.value;
+  }
+  if (target !== 'auto') return target;
+  return local ? hostRuntimeTarget.value : 'generic';
 }
-const showHardwareProfileNotice = computed(() => shouldRestrictScheduleToLocal());
+
+function placementOptions(target: string) {
+  return schedulePolicyOptions.map((option) => ({
+    ...option,
+    disabled: option.value === 'auto' && isHardwareRuntimeTarget(target),
+  }));
+}
+
+const showHardwareProfileNotice = computed(() => showRuntimeVersionBanner.value &&
+  isHardwareRuntimeTarget(placementRuntimeTarget(formValues.value)));
 const hardwareProfileNotice = computed(() => {
-  const requested = String(formValues.value?.runtime_target || 'auto');
-  const target = requested === 'auto' ? hostRuntimeTarget.value : requested;
-  if (target === 'bm1684') {
-    return 'BM1684 硬件运行时在本机执行实时任务，请选择为 BM1684 编译的 BModel。';
-  }
-  if (target === 'bm1688') {
-    return '当前任务使用 BM1688 硬件运行时：固定本机执行，仅接受 BModel，VPU/VPSS/BMCV 与双核 TPU 全程硬件化。';
-  }
-  if (target === 'nvidia') {
-    return '当前任务使用 NVIDIA 硬件运行时：固定本机执行，仅接受静态 TensorRT engine，NVDEC、CUDA 融合预处理与 TensorRT 全程驻留 GPU。';
-  }
-  if (isAscendRuntime(target) || target === 'ascend') {
-    return `${hardwareRuntimeLabel(target)}支持本机实时推理。请选择与芯片匹配的 OM 模型。`;
-  }
-  return '当前任务使用 RK3588 硬件运行时：固定本机执行，仅提供低时延模式与 RKNN 模型。';
+  const target = placementRuntimeTarget(formValues.value);
+  const model = isSophonRuntime(target) ? 'BModel'
+    : target === 'nvidia' ? 'TensorRT engine' : (isAscendRuntime(target) || target === 'ascend') ? 'OM' : 'RKNN';
+  return `请选择为 ${hardwareRuntimeLabel(target)} 编译的 ${model} 权重，并在实际执行节点安装对应运行时。`;
 });
-const schedulePolicyHelp = computed(() => (shouldRestrictScheduleToLocal()
-  ? '芯片硬件运行时只支持本机部署；通过边缘节点接入的摄像头请在该节点创建任务。'
-  : '边缘接入设备固定部署到对应接入节点；主节点接入设备可选择本机、自动调度或指定节点'));
+const schedulePolicyHelp = '边缘接入的摄像头在同一接入节点执行。芯片任务支持本机部署和指定节点，自动调度使用通用运行时。';
 
 const showRuntimeVersionBanner = computed(() => {
   const mode = String(runtimeInfoTaskMode.value || formValues.value?.task_mode || '');
@@ -262,29 +245,17 @@ const showRuntimeVersionBanner = computed(() => {
 
 const runtimeVersionBanner = computed(() => {
   const info = runtimeInfo.value;
-  const requested = String(formValues.value?.runtime_target || 'auto');
-  const moduleLabel = info?.module
-    || (requested === 'rk3588' ? 'RUNTIME-RK3588'
-      : isSophonRuntime(requested) ? `RUNTIME-${requested.toUpperCase()}`
-        : requested === 'nvidia' ? 'RUNTIME-NVIDIA'
-          : isAscendRuntime(requested) ? `RUNTIME-ASCEND-${requested.slice(-4).toUpperCase()}`
-            : requested === 'generic' ? 'RUNTIME' : '本机运行时');
-  if (!info) {
-    return `${moduleLabel}：正在查询版本…`;
-  }
-  const chipLabel = info.target === 'rk3588'
-    ? 'RK3588 NPU'
-    : info.target === 'bm1684' ? 'BM1684 TPU'
-      : info.target === 'bm1688' ? 'BM1688 双核 TPU'
-        : info.target === 'nvidia' ? 'NVIDIA NVDEC + CUDA + TensorRT'
-          : isAscendRuntime(info.target) ? hardwareRuntimeLabel(info.target) : '通用运行时';
-  if (info.ready && info.version) {
-    return `${info.module || moduleLabel}（${chipLabel}）已就绪：${info.version}${info.binPath ? `（${info.binPath}）` : ''}`;
-  }
-  if (info.ready) {
-    return `${info.module || moduleLabel}（${chipLabel}）已就绪，但未找到 VERSION 文件`;
-  }
-  return `${info.module || moduleLabel}（${chipLabel}）未就绪：低时延任务将触发自动编译，或请先完成业务运行时安装`;
+  const scope = formValues.value?.schedule_policy || 'local';
+  const nodeId = formValues.value?.target_node_id;
+  const label = scope === 'node' ? (nodeId ? `节点 #${nodeId}` : '指定节点')
+    : scope === 'auto' ? '自动调度' : '本机';
+  if (scope === 'node' && !nodeId) return '请选择执行节点，以检查该节点的运行时和模型';
+  if (scope === 'node' && formValues.value?.runtime_target === 'ascend') return '请明确选择昇腾 310B 或 310P';
+  if (!info) return `${label}的运行时状态查询中…`;
+  if (info.scope === 'auto') return `${label} · ${info.message}`;
+  const module = info.module || '运行时';
+  if (info.ready) return `${label} · ${module} 已就绪${info.version ? ` · ${info.version}` : ''}`;
+  return `${label} · ${module} 未就绪。 ${info.message || '请检查实际执行位置的运行时安装'}`;
 });
 
 const postTaskContext = computed(() => {
@@ -320,38 +291,35 @@ async function refreshLlmRuleSummary() {
   }
 }
 
-async function loadRuntimeInfo(runtimeTarget?: string) {
-  const queryTarget = String(runtimeTarget || '').trim();
-  try {
-    const data = await getRuntimeInfo(queryTarget || undefined);
-    // defHttp 可能返回 data 本体，也可能保留 { code, data }
-    const info = (data as any)?.data && typeof (data as any).data === 'object'
-      ? (data as any).data
-      : data;
-    runtimeInfo.value = info || { ready: false };
-    if (!queryTarget) {
-      const target = String((info as any)?.target || '').toLowerCase();
-      hostRuntimeTarget.value = ['rk3588', 'bm1684', 'bm1688', 'nvidia', 'ascend310b', 'ascend310p', 'generic'].includes(target)
-        ? target as RuntimeProfile
-        : '';
-    }
-  } catch {
-    runtimeInfo.value = { ready: false };
-    if (!queryTarget) {
-      hostRuntimeTarget.value = '';
-    }
+async function loadRuntimeInfo(values?: any) {
+  const requestId = ++runtimeInfoRequest;
+  const policy = values?.schedule_policy || 'local';
+  const nodeId = policy === 'node' ? Number(values?.target_node_id) || undefined : undefined;
+  runtimeInfo.value = null;
+  if (values && (!String(values.task_mode || '').endsWith('_cpp') || (policy === 'node' && !nodeId))) {
+    refreshModelOptions();
+    return;
   }
+  try {
+    const data = await getRuntimeInfo(
+      values?.runtime_target, policy, nodeId,
+      Array.isArray(values?.model_ids) ? values.model_ids.map(Number) : undefined,
+    );
+    const info = (data as any)?.data || data;
+    if (requestId !== runtimeInfoRequest) return;
+    runtimeInfo.value = info || { ready: false };
+    if (!values) hostRuntimeTarget.value = info?.target as RuntimeProfile || '';
+  } catch {
+    if (requestId !== runtimeInfoRequest) return;
+    runtimeInfo.value = { ready: false, message: '查询失败，请检查节点状态和运行时配置' };
+  }
+  refreshModelOptions();
 }
 
-/** 宿主机芯片优先；查询单个任务的 target 不会篡改这个结果 */
 function savedRuntimeTarget(value?: string): string {
-  if (value === 'ascend' && isAscendRuntime(hostRuntimeTarget.value)) return hostRuntimeTarget.value;
-  return value || detectedRuntimeTarget();
+  return value || 'auto';
 }
 
-function detectedRuntimeTarget(): string {
-  return hostRuntimeTarget.value || String(runtimeInfo.value?.target || 'auto');
-}
 const isFullDayDefense = ref<boolean>(true);
 const alertNotificationEnabled = ref<boolean>(false); // 告警通知启用状态
 const defenseSchedule = ref<{ mode: string; schedule: number[][] }>({
@@ -397,9 +365,6 @@ const schedulePolicyOptions = [
   { label: '自动调度节点', value: 'auto' },
   { label: '指定节点', value: 'node' },
 ];
-const localSchedulePolicyOptions = [
-  { label: '本机部署（芯片运行时固定）', value: 'local' },
-];
 const taskModeOptions = [
   { label: '实时视频分析（低时延）', value: 'realtime_cpp' },
   { label: '事件抓拍分析（低时延）', value: 'snap_cpp' },
@@ -414,7 +379,7 @@ const ascend310bRuntimeOption = { label: '昇腾 310B · DVPP + AscendCL', value
 const ascend310pRuntimeOption = { label: '昇腾 310P · DVPP + AscendCL', value: 'ascend310p' };
 const bm1684RuntimeOption = { label: 'BM1684 · VPU + BMCV + TPU', value: 'bm1684' };
 const runtimeTargetOptions = [
-  { label: '自动识别本机芯片（推荐）', value: 'auto' },
+  { label: '自动（本机识别芯片，远程使用通用运行时）', value: 'auto' },
   { label: 'RK3588 · MPP + RGA + 三核 RKNN NPU', value: 'rk3588' },
   bm1684RuntimeOption,
   { label: 'BM1688 · VPU + VPSS/BMCV + 双核 TPU', value: 'bm1688' },
@@ -423,27 +388,6 @@ const runtimeTargetOptions = [
   ascend310pRuntimeOption,
   { label: '通用 RUNTIME · ONNX / CUDA', value: 'generic' },
 ];
-const rk3588RuntimeTargetOptions = [
-  { label: 'RK3588 · MPP + RGA + 三核 RKNN NPU', value: 'rk3588' },
-];
-const bm1688RuntimeTargetOptions = [
-  { label: 'BM1688 · VPU + VPSS/BMCV + 双核 TPU', value: 'bm1688' },
-];
-const nvidiaRuntimeTargetOptions = [
-  { label: 'NVIDIA · NVDEC + CUDA Graph + TensorRT', value: 'nvidia' },
-];
-const genericRuntimeTargetOptions = [
-  { label: '通用 RUNTIME · ONNX / CUDA', value: 'generic' },
-];
-const runtimeTargetsByHost = {
-  rk3588: rk3588RuntimeTargetOptions,
-  bm1684: [bm1684RuntimeOption],
-  bm1688: bm1688RuntimeTargetOptions,
-  nvidia: nvidiaRuntimeTargetOptions,
-  ascend310b: [ascend310bRuntimeOption],
-  ascend310p: [ascend310pRuntimeOption],
-  generic: genericRuntimeTargetOptions,
-};
 const gbChannelOptionMap = ref<Map<string, { deviceId: string; channelId: string; name: string; label: string }>>(new Map());
 // 初始化时就包含默认模型，确保始终显示
 const defaultModels = [
@@ -531,26 +475,26 @@ function isModelCompatibleWithProfile(model: any, profile: string): boolean {
 
 function modelOptionLabel(model: any, profile: string): string {
   const base = `${model?.name || model?.label || model?.id || '模型'}${model?.version ? ` (v${model.version})` : ''}`;
-  if (profile === 'rk3588' && Number(model?.id) === -2) {
-    return `${base}（RKNN 内置）`;
+  if (isHardwareRuntimeTarget(profile)) {
+    const id = Number(model?.id ?? model?.value);
+    const state = runtimeInfo.value?.models?.[id];
+    if (id === -2 && state !== 'missing' && state !== 'unverified') {
+      return `yolov8n（${hardwareRuntimeLabel(profile)} 内置）`;
+    }
+    if (state === 'cached') return `${base}（执行位置已缓存）`;
+    if (state === 'unverified') return `${base}（尚未验证执行位置的权重）`;
+    if (state === 'registered') return `${base}（已登记原生权重）`;
+    if (state === 'missing') return `${base}（执行位置缺少对应权重）`;
+    if (id > 0 && !isModelCompatibleWithProfile(model, profile)) return `${base}（待校验权重）`;
   }
   if (profile === 'rk3588' && modelHasRknnWeights(model)) {
     return `${base}（RKNN）`;
   }
-  if (isSophonRuntime(profile) && Number(model?.id) === -2) {
-    return `${base}（${profile.toUpperCase()} BModel 内置）`;
-  }
   if (isSophonRuntime(profile) && modelHasBmodelWeights(model)) {
     return `${base}（BModel）`;
   }
-  if (profile === 'nvidia' && Number(model?.id) === -2) {
-    return `${base}（NVIDIA TensorRT 内置）`;
-  }
   if (profile === 'nvidia' && modelHasTensorRtWeights(model)) {
     return `${base}（TensorRT engine）`;
-  }
-  if (isAscendRuntime(profile) && Number(model?.id ?? model?.value) === -2) {
-    return 'yolov8n.om（内置）';
   }
   if (isAscendRuntime(profile) && modelHasOmWeights(model)) {
     return `${base}（OM）`;
@@ -568,16 +512,16 @@ const modelMap = ref<Map<number, any>>(new Map()); // 存储完整的模型信�
 
 function modelHelpForProfile(profile: RuntimeProfile): string {
   if (profile === 'rk3588') {
-    return 'RK3588 仅接受内置 yolov8n（-2）或已登记的 .rknn 业务模型；模型需满足 1 输入 / 9 输出 INT8 契约。';
+    return '请选择内置 yolov8n 或 RK3588 的 .rknn 权重。执行节点可使用已有缓存，也可加载模型库登记的权重。';
   }
   if (profile === 'bm1684') {
     return '请上传为 BM1684 编译的 .bmodel。使用内置 YOLOv8n 前需先部署对应的 BM1684 模型文件。';
   }
   if (profile === 'bm1688') {
-    return 'BM1688 仅接受内置 yolov8n（-2）或已登记的 BM1688/CV186X .bmodel；不会回退 ONNX 或 CPU。';
+    return '请选择内置 yolov8n 或为 BM1688/CV186X 编译的 .bmodel。';
   }
   if (profile === 'nvidia') {
-    return 'NVIDIA 仅接受内置 yolov8n（-2）或已登记的静态 .engine/.plan；运行时不会现场转换 ONNX，也不会回退 CPU。';
+    return '请选择内置 yolov8n 或为目标 NVIDIA 节点构建的静态 TensorRT .engine/.plan。';
   }
   if (isAscendRuntime(profile)) {
     return '请选择与当前芯片匹配的 ATC .om 权重。使用内置 YOLOv8n 前需先生成该芯片的 OM 文件。';
@@ -589,10 +533,10 @@ function modelHelpForProfile(profile: RuntimeProfile): string {
 function activeModelProfile(target?: string): RuntimeProfile {
   const mode = String(runtimeInfoTaskMode.value || formValues.value?.task_mode || '');
   if (mode && !mode.endsWith('_cpp')) return 'generic';
-  const requested = String(target ?? formValues.value?.runtime_target ?? '').trim();
-  const effective = !requested || requested === 'auto'
-    ? hostRuntimeTarget.value
-    : requested;
+  const effective = placementRuntimeTarget({
+    ...formValues.value,
+    runtime_target: target ?? formValues.value?.runtime_target,
+  });
   return ['rk3588', 'bm1684', 'bm1688', 'nvidia', 'ascend310b', 'ascend310p', 'generic'].includes(effective)
     ? effective as RuntimeProfile
     : '';
@@ -607,7 +551,7 @@ function refreshModelOptions(
     .map((model) => ({ label: modelOptionLabel(model, profile), value: model.value }));
 
   const dbModelOptions = availableDbModels.value
-    .filter((item) => isModelCompatibleWithProfile(item, profile))
+    .filter((item) => isHardwareRuntimeTarget(profile) || isModelCompatibleWithProfile(item, profile))
     .map((item) => ({ label: modelOptionLabel(item, profile), value: item.id }));
 
   const options = [...builtinOptions, ...dbModelOptions];
@@ -830,6 +774,11 @@ const refreshIngressScheduleOptions = (selectedValues: unknown) => {
       label: getNodeLabel(node),
       value: Number(node.id),
     }));
+    const savedNodeId = normalizeIngressNodeId(formValues.value?.target_node_id);
+    if (savedNodeId && !nodeOptions.value.some((option) => option.value === savedNodeId)) {
+      const savedNode = nodeCatalog.value.find((node) => Number(node.id) === savedNodeId);
+      nodeOptions.value.push({ label: getNodeLabel(savedNode, savedNodeId), value: savedNodeId, disabled: true });
+    }
   }
 
   if (ingressGroups.length > 1) {
@@ -846,12 +795,6 @@ const refreshIngressScheduleOptions = (selectedValues: unknown) => {
         type: 'error',
         message: `${selectedOption.unavailableReason}，请先在节点管理中恢复节点并确认已部署视频分析运行时。`,
       };
-    } else if (shouldRestrictScheduleToLocal()) {
-      const target = String(formValues.value?.runtime_target || hostRuntimeTarget.value);
-      ingressScheduleNotice.value = {
-        type: 'error',
-        message: `当前任务使用 ${hardwareRuntimeLabel(target)} 硬件运行时，无法调度到接入节点 ${selectedOption?.ingressNodeName || `#${selectedIngressNodeId}`}；请选择本机直连摄像头，或直接在边缘节点创建任务。`,
-      };
     } else {
       ingressScheduleNotice.value = {
         type: 'success',
@@ -862,7 +805,6 @@ const refreshIngressScheduleOptions = (selectedValues: unknown) => {
     ingressScheduleNotice.value = { type: 'info', message: '' };
   }
 
-  const restrictScheduleToLocal = shouldRestrictScheduleToLocal();
   updateSchema([
     {
       field: 'device_ids',
@@ -872,10 +814,10 @@ const refreshIngressScheduleOptions = (selectedValues: unknown) => {
       field: 'schedule_policy',
       componentProps: {
         placeholder: '请选择调度策略',
-        options: restrictScheduleToLocal ? localSchedulePolicyOptions : schedulePolicyOptions,
-        disabled: isViewMode.value || (!!selectedIngressNodeId && !restrictScheduleToLocal),
+        options: placementOptions(activeModelProfile()),
+        disabled: isViewMode.value || !!selectedIngressNodeId,
       },
-      helpMessage: schedulePolicyHelp.value,
+      helpMessage: schedulePolicyHelp,
     },
     {
       field: 'target_node_id',
@@ -897,16 +839,6 @@ const applyIngressScheduleSelection = async (
   autoAssign = true,
 ) => {
   refreshIngressScheduleOptions(selectedValues);
-  if (shouldRestrictScheduleToLocal()) {
-    forcedIngressNodeId.value = null;
-    await setFieldsValue({ schedule_policy: 'local', target_node_id: undefined });
-    formValues.value = {
-      ...(await getFieldsValue()),
-      schedule_policy: 'local',
-      target_node_id: undefined,
-    };
-    return;
-  }
   const ingressGroups = selectedIngressNodeIds(selectedValues);
   const nextIngressNodeId = ingressGroups.length === 1 ? ingressGroups[0] : null;
 
@@ -928,16 +860,6 @@ const applyIngressScheduleSelection = async (
   });
 };
 
-/** 运行时档位变化后重新套用接入节点约束，避免提示/调度策略停留在旧档位 */
-const syncIngressScheduleForCurrentForm = async () => {
-  const currentValues = await getFieldsValue();
-  await applyIngressScheduleSelection(
-    currentValues?.device_ids || [],
-    modalData.value.type !== 'view',
-  );
-  formValues.value = { ...formValues.value, ...await getFieldsValue() };
-};
-
 const getIngressScheduleValidationError = (values: any): string | undefined => {
   const groups = selectedIngressNodeIds(values?.device_ids);
   if (groups.length > 1) {
@@ -951,14 +873,6 @@ const getIngressScheduleValidationError = (values: any): string | undefined => {
   );
   if (option?.unavailableReason) {
     return `${option.unavailableReason}，暂时不能创建算法任务`;
-  }
-  const taskMode = String(values?.task_mode || '');
-  const requestedTarget = String(values?.runtime_target || 'auto');
-  const effectiveTarget = !requestedTarget || requestedTarget === 'auto'
-    ? (hostRuntimeTarget.value || 'auto')
-    : requestedTarget;
-  if (taskMode.endsWith('_cpp') && isHardwareRuntimeTarget(effectiveTarget)) {
-    return `${hardwareRuntimeLabel(effectiveTarget)} 硬件运行时任务无法使用通过 ${option?.ingressNodeName || `边缘节点 #${ingressNodeId}`} 接入的摄像头，请选择本机直连摄像头；或直接在边缘节点创建任务`;
   }
   if (values.schedule_policy !== 'node' || Number(values.target_node_id) !== ingressNodeId) {
     return `摄像头通过 ${option?.ingressNodeName || `边缘节点 #${ingressNodeId}`} 接入，算法任务必须指定到同一节点`;
@@ -2155,197 +2069,36 @@ const modalTitle = computed(() => {
 
 const isViewMode = computed(() => modalData.value.type === 'view');
 
-const hostRuntimeHelp = computed(() => {
-  if (isBm1684Host.value) {
-    return '本机实时低时延任务使用 RUNTIME-BM1684，请选择为 BM1684 编译的 .bmodel。';
-  }
-  if (isRk3588Host.value) {
-    return '当前宿主机已识别为 RK3588：新建低时延任务固定使用 RUNTIME-RK3588，且只能本机执行；模型仅支持内置 yolov8n 或 .rknn。历史任务保留原运行时以便迁移。';
-  }
-  if (isBm1688Host.value) {
-    return '当前宿主机已识别为 BM1688：新建低时延任务固定使用 RUNTIME-BM1688，且只能本机执行；模型仅支持内置 yolov8n 或 BM1688/CV186X .bmodel。';
-  }
-  if (isNvidiaHost.value) {
-    return '当前宿主机已识别为 NVIDIA：新建低时延任务固定使用 RUNTIME-NVIDIA，且只能本机执行；模型仅支持目标盒子构建的静态 .engine/.plan。';
-  }
-  if (isAscendRuntime(hostRuntimeTarget.value)) {
-    return `本机实时低时延任务使用 ${hardwareRuntimeLabel(hostRuntimeTarget.value)}，请选择与芯片匹配的 OM 模型。`;
-  }
-  if (isGenericHost.value) {
-    return '当前宿主机使用通用 RUNTIME：支持 ONNX / PyTorch 模型、CUDA / CPU，以及本机、自动、指定节点调度。';
-  }
-  return 'VIDEO 统一编排任务，下层按芯片运行时执行。';
-});
+const hostRuntimeHelp = computed(() => hostRuntimeTarget.value
+  ? `本机识别为 ${hostRuntimeTarget.value}。指定节点时请选择该节点安装的运行时。`
+  : '指定节点时请选择该节点安装的运行时。');
+const hostTaskModeHelp = '低时延任务使用所选运行时。全功能任务支持人脸/车牌匹配和业务脚本。';
 
-const hostTaskModeHelp = computed(() => {
-  if (isBm1684Host.value) {
-    return 'BM1684 提供实时低时延视频分析。';
-  }
-  if (isRk3588Host.value) {
-    return '当前宿主机为 RK3588：新建任务只提供低时延模式（RUNTIME-RK3588）；历史全功能任务仅保留用于迁移。';
-  }
-  if (isBm1688Host.value) {
-    return '当前宿主机为 BM1688：新建任务只提供实时低时延模式（RUNTIME-BM1688）；抓拍/巡检不会伪装成实时循环。';
-  }
-  if (isNvidiaHost.value) {
-    return '当前宿主机为 NVIDIA：新建任务只提供实时低时延模式（NVDEC + CUDA + TensorRT）；抓拍/巡检不会伪装成实时循环。';
-  }
-  return '低时延：加速推理，适合大路数与低时延场景，可调度至已安装业务运行时的计算节点；全功能：含人脸/车牌匹配、业务脚本等完整能力集';
-});
-
-/**
- * 按芯片运行时收敛任务模式与调度选项：硬件运行时只允许本机部署。
- * target 为空或 auto 时按宿主机芯片解析，避免任务级 target 覆盖宿主机检测。
- */
-async function applyRuntimeTargetDependentOptions(target?: string) {
-  const requested = String(target || '').trim();
-  const effectiveTarget = !requested || requested === 'auto'
-    ? (hostRuntimeTarget.value || 'auto')
-    : requested;
-  const restrictLocal = isHardwareRuntimeTarget(effectiveTarget);
-  const modeOptions = isRealtimeOnlyRuntime(effectiveTarget)
+function applyRuntimeOptions(values: any) {
+  const target = placementRuntimeTarget(values);
+  const cpp = String(values.task_mode || '').endsWith('_cpp');
+  const modes = cpp && isRealtimeOnlyRuntime(target)
     ? realtimeCppTaskModeOptions
-    : effectiveTarget === 'rk3588' ? rk3588TaskModeOptions : taskModeOptions;
-
+    : cpp && target === 'rk3588' ? rk3588TaskModeOptions : taskModeOptions;
+  const allowedModes = taskModeOptions.filter((option) =>
+    modes.some((mode) => mode.value === option.value) || option.value === values.task_mode ||
+    !String(option.value).endsWith('_cpp'));
+  const targets = values.runtime_target === 'ascend'
+    ? [...runtimeTargetOptions, { label: '昇腾（历史配置）', value: 'ascend', disabled: true }]
+    : runtimeTargetOptions;
   updateSchema([
-    {
-      field: 'task_mode',
-      componentProps: { options: modeOptions },
-      helpMessage: isRealtimeOnlyRuntime(effectiveTarget)
-        ? `${hardwareRuntimeLabel(effectiveTarget)} 当前开放实时 C++ 硬件流水线；抓拍/巡检不会静默退化。`
-        : hostTaskModeHelp.value,
-    },
-    {
-      field: 'schedule_policy',
-      componentProps: {
-        options: restrictLocal ? localSchedulePolicyOptions : schedulePolicyOptions,
-      },
-      helpMessage: restrictLocal
-        ? `${hardwareRuntimeLabel(effectiveTarget)} 硬件运行时只支持本机部署；通过边缘节点接入的摄像头请在该节点创建任务。`
-        : '边缘接入设备固定部署到对应接入节点；主节点接入设备可选择本机、自动调度或指定节点',
-    },
-  ]);
-  refreshModelOptions(activeModelProfile(effectiveTarget));
-
-  if (restrictLocal) {
-    const current = await getFieldsValue();
-    const taskMode = String(current.task_mode || '');
-    await setFieldsValue({
-      task_mode: modeOptions.some((option) => option.value === taskMode)
-        ? taskMode
-        : 'realtime_cpp',
-      schedule_policy: 'local',
-      target_node_id: undefined,
-      prefer_gpu: false,
-    });
-    formValues.value = {
-      ...(await getFieldsValue()),
-      schedule_policy: 'local',
-      target_node_id: undefined,
-    };
-  }
-}
-
-/**
- * 真正分开 RK3588 / 通用运行时的表单能力。
- * 新建任务按宿主机收敛；编辑历史任务保留原 target 与调度语义，只收敛仍然可用的选项。
- */
-async function applyHostRuntimeProfile(preserveExisting = false) {
-  if (!hostRuntimeProfileKnown.value && !preserveExisting) {
-    updateSchema([
-      { field: 'task_mode', componentProps: { options: taskModeOptions }, helpMessage: hostTaskModeHelp.value },
-      { field: 'runtime_target', componentProps: { options: runtimeTargetOptions }, helpMessage: hostRuntimeHelp.value },
-      { field: 'schedule_policy', componentProps: { options: schedulePolicyOptions }, helpMessage: schedulePolicyHelp.value },
-    ]);
-    refreshModelOptions('');
-    return;
-  }
-
-  const host = hostRuntimeTarget.value;
-  const current = await getFieldsValue();
-  const currentMode = String(current.task_mode || '');
-  const storedTarget = String(current.runtime_target || '');
-  const currentTarget = storedTarget === 'ascend' ? savedRuntimeTarget(storedTarget) : storedTarget;
-  const isCppMode = currentMode.endsWith('_cpp');
-
-  let modes = isRealtimeOnlyRuntime(host)
-    ? [...realtimeCppTaskModeOptions]
-    : host === 'rk3588' ? [...rk3588TaskModeOptions] : [...taskModeOptions];
-  if (preserveExisting && currentMode && !modes.some((option) => option.value === currentMode)) {
-    const legacyMode = taskModeOptions.find((option) => option.value === currentMode);
-    if (legacyMode) {
-      modes = [...modes, { ...legacyMode, label: `${legacyMode.label}（历史任务）` }];
-    }
-  }
-
-  let targets = [...(host ? runtimeTargetsByHost[host] : runtimeTargetOptions)];
-  if (preserveExisting && currentTarget && !targets.some((option) => option.value === currentTarget)) {
-    const legacyTarget = currentTarget === 'ascend'
-      ? { label: hardwareRuntimeLabel(currentTarget), value: currentTarget, disabled: true }
-      : runtimeTargetOptions.find((option) => option.value === currentTarget);
-    if (legacyTarget) {
-      targets = [...targets, { ...legacyTarget, label: `${legacyTarget.label}（历史任务）` }];
-    }
-  }
-
-  updateSchema([
-    { field: 'task_mode', componentProps: { options: modes }, helpMessage: hostTaskModeHelp.value },
+    { field: 'task_mode', componentProps: { options: allowedModes }, helpMessage: hostTaskModeHelp },
     { field: 'runtime_target', componentProps: { options: targets }, helpMessage: hostRuntimeHelp.value },
   ]);
+  refreshIngressScheduleOptions(values.device_ids || []);
+  refreshModelOptions();
+}
 
-  if (preserveExisting) {
-    if (isCppMode) {
-      if (currentTarget !== storedTarget) await setFieldsValue({ runtime_target: currentTarget });
-      await applyRuntimeTargetDependentOptions(currentTarget || 'auto');
-    } else {
-      updateSchema({
-        field: 'schedule_policy',
-        componentProps: { options: schedulePolicyOptions },
-        helpMessage: schedulePolicyHelp.value,
-      });
-      refreshModelOptions('generic');
-    }
-    return;
-  }
-
-  if (isHardwareRuntimeTarget(host)) {
-    const moduleTarget = host as 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | AscendRuntime;
-    const label = hardwareRuntimeLabel(moduleTarget);
-    const nextMode = modes.some((option) => option.value === currentMode) ? currentMode : 'realtime_cpp';
-    updateSchema({
-      field: 'schedule_policy',
-      componentProps: { options: localSchedulePolicyOptions },
-      helpMessage: `${label} 硬件运行时只支持本机部署；通过边缘节点接入的摄像头请在该节点创建任务。`,
-    });
-    await setFieldsValue({
-      task_mode: nextMode,
-      runtime_target: moduleTarget,
-      schedule_policy: 'local',
-      target_node_id: undefined,
-      prefer_gpu: false,
-    });
-    formValues.value = {
-      ...(await getFieldsValue()),
-      task_mode: nextMode,
-      runtime_target: moduleTarget,
-      schedule_policy: 'local',
-      target_node_id: undefined,
-    };
-    refreshModelOptions(moduleTarget);
-  } else if (host === 'generic') {
-    const nextTarget = currentTarget && currentTarget !== 'auto' && !isHardwareRuntimeTarget(currentTarget)
-      ? currentTarget
-      : 'generic';
-    await setFieldsValue({ runtime_target: nextTarget });
-    await applyRuntimeTargetDependentOptions(nextTarget);
-    formValues.value = { ...(await getFieldsValue()), runtime_target: nextTarget };
-  } else {
-    updateSchema({
-      field: 'schedule_policy',
-      componentProps: { options: schedulePolicyOptions },
-    });
-    refreshModelOptions('');
-  }
+async function syncRuntimePlacement() {
+  const values = await getFieldsValue();
+  formValues.value = { ...formValues.value, ...values };
+  applyRuntimeOptions(values);
+  void loadRuntimeInfo(values);
 }
 
 const [register, { setDrawerProps, closeDrawer }] = useDrawerInner(async (data) => {
@@ -2524,11 +2277,6 @@ const [register, { setDrawerProps, closeDrawer }] = useDrawerInner(async (data) 
       ? (record as any).post_pipeline
       : null;
 
-    await applyHostRuntimeProfile(true);
-
-    if (String(record.executor || 'cpp').toLowerCase() !== 'python') {
-      void loadRuntimeInfo(record.runtime_target || 'auto');
-    }
 
     // 刷新大模型研判规则摘要（静默失败不影响表单）
     void refreshLlmRuleSummary();
@@ -2644,7 +2392,7 @@ const [register, { setDrawerProps, closeDrawer }] = useDrawerInner(async (data) 
     runtimeInfoTaskMode.value = 'realtime_cpp';
     await setFieldsValue({
       task_mode: 'realtime_cpp',
-      runtime_target: detectedRuntimeTarget(),
+      runtime_target: 'auto',
       schedule_policy: 'local',
       prefer_gpu: true,
       cron_expression: DEFAULT_SNAP_CRON,
@@ -2698,16 +2446,15 @@ const [register, { setDrawerProps, closeDrawer }] = useDrawerInner(async (data) 
       mode: 'full', // 默认全防模式
       schedule: Array(7).fill(null).map(() => Array(24).fill(1)), // 默认全部填充
     };
-    await applyHostRuntimeProfile(false);
     setDrawerProps({ showOkBtn: true });
   }
 
   const currentValues = await getFieldsValue();
   await applyIngressScheduleSelection(
     currentValues?.device_ids || [],
-    modalData.value.type !== 'view',
+    !modalData.value.record,
   );
-  formValues.value = { ...formValues.value, ...await getFieldsValue() };
+  await syncRuntimePlacement();
 });
 
 function openLlmJudgeRules() {
@@ -2792,25 +2539,16 @@ async function openRegionDetectionEditor() {
 const handleFieldValueChange = async (key: string, value: any) => {
   if (key === 'device_ids') {
     await applyIngressScheduleSelection(value || []);
-    const currentValues = await getFieldsValue();
-    formValues.value = { ...currentValues, device_ids: value || [] };
+    await syncRuntimePlacement();
   } else if (key === 'task_mode') {
     runtimeInfoTaskMode.value = String(value || '');
-    const currentValues = await getFieldsValue();
-    const isCppMode = String(value || '').endsWith('_cpp');
-    await applyRuntimeTargetDependentOptions(
-      isCppMode ? String(currentValues.runtime_target || 'auto') : 'generic',
-    );
-    if (isCppMode) {
-      void loadRuntimeInfo(currentValues.runtime_target || detectedRuntimeTarget());
+    const values = await getFieldsValue();
+    if ((value === 'snap_cpp' || value === 'snap') && !values.cron_expression?.trim()) {
+      await setFieldsValue({ cron_expression: DEFAULT_SNAP_CRON });
     }
-    await syncIngressScheduleForCurrentForm();
-  } else if (key === 'runtime_target') {
-    const nextTarget = String(value || 'auto');
-    await applyRuntimeTargetDependentOptions(nextTarget);
-    void loadRuntimeInfo(nextTarget);
-    formValues.value = { ...(await getFieldsValue()), runtime_target: nextTarget };
-    await syncIngressScheduleForCurrentForm();
+    await syncRuntimePlacement();
+  } else if (key === 'runtime_target' || key === 'target_node_id') {
+    await syncRuntimePlacement();
   } else if (key === 'is_full_day_defense') {
     isFullDayDefense.value = value !== undefined ? value : true;
     // 如果切换到非全天布防，默认设置为半防模式并清空表格，让用户自己选择
@@ -2871,23 +2609,10 @@ const handleFieldValueChange = async (key: string, value: any) => {
   } else if (key === 'model_ids') {
     const currentValues = await getFieldsValue();
     await refreshAlertClassOptions(value, currentValues.alert_class_names);
-  } else if (key === 'schedule_policy' && value !== 'node') {
-    await setFieldsValue({ target_node_id: undefined });
-    const currentValues = await getFieldsValue();
-    formValues.value = { ...currentValues, schedule_policy: value, target_node_id: undefined };
-  } else if (key === 'task_mode' && typeof value === 'string' && value.endsWith('_cpp')) {
-    const currentValues = await getFieldsValue();
-    if (value === 'snap_cpp' && !currentValues.cron_expression?.trim()) {
-      await setFieldsValue({ cron_expression: DEFAULT_SNAP_CRON });
-    }
-    const after = await getFieldsValue();
-    formValues.value = { ...after, task_mode: value };
-  } else if (key === 'task_mode' && value === 'snap') {
-    const currentValues = await getFieldsValue();
-    if (!currentValues.cron_expression?.trim()) {
-      await setFieldsValue({ cron_expression: DEFAULT_SNAP_CRON });
-    }
-    formValues.value = { ...currentValues, task_mode: value, cron_expression: currentValues.cron_expression || DEFAULT_SNAP_CRON };
+    await syncRuntimePlacement();
+  } else if (key === 'schedule_policy') {
+    if (value !== 'node') await setFieldsValue({ target_node_id: undefined });
+    await syncRuntimePlacement();
   } else if (key === 'notification_channels') {
     // 通知渠道变化时，同步更新 notificationChannels
     notificationChannels.value = value || [];
@@ -2937,65 +2662,14 @@ const handleSubmit = async () => {
       if (mapped.executor !== 'cpp') values.runtime_target = 'auto';
     }
 
-    // 新建任务按宿主机固化芯片契约；编辑历史任务保留原有 target，避免静默改写
-    if (values.executor === 'cpp' && !modalData.value.record) {
-      if (isHardwareRuntimeTarget(hostRuntimeTarget.value)) {
-        values.runtime_target = hostRuntimeTarget.value;
-        values.schedule_policy = 'local';
-        values.target_node_id = null;
-        values.prefer_gpu = false;
-      } else if (isGenericHost.value) {
-        values.runtime_target = 'generic';
-      }
-    }
-
-    const requestedRuntimeTarget = String(values.runtime_target || 'auto');
-    // auto 由后端按本机芯片解析；硬件专用运行时统一受本机调度与专用模型契约约束
-    const effectiveRuntimeTarget = requestedRuntimeTarget === 'auto'
-      ? detectedRuntimeTarget()
-      : requestedRuntimeTarget;
+    const effectiveRuntimeTarget = placementRuntimeTarget(values);
     if (values.executor === 'cpp' && isHardwareRuntimeTarget(effectiveRuntimeTarget)) {
-      const hardwareLabel = hardwareRuntimeLabel(effectiveRuntimeTarget);
-      const modelSuffix = isSophonRuntime(effectiveRuntimeTarget)
-        ? '.bmodel'
-        : effectiveRuntimeTarget === 'nvidia' ? '.engine/.plan'
-          : (isAscendRuntime(effectiveRuntimeTarget) || effectiveRuntimeTarget === 'ascend') ? '.om' : '.rknn';
+      if (values.schedule_policy === 'auto') {
+        createMessage.error('芯片运行时需要本机部署或指定节点');
+        return;
+      }
       if (isRealtimeOnlyRuntime(effectiveRuntimeTarget) && values.task_type !== 'realtime') {
-        createMessage.error(`${hardwareLabel} 当前只开放实时视频分析；抓拍/巡检不会静默按实时任务运行`);
-        confirmLoading.value = false;
-        setDrawerProps({ confirmLoading: false });
-        return;
-      }
-      if ((values.schedule_policy || 'local') !== 'local') {
-        createMessage.error(`${hardwareLabel} 硬件运行时只支持本机调度，请将调度策略改为本机部署`);
-        confirmLoading.value = false;
-        setDrawerProps({ confirmLoading: false });
-        return;
-      }
-      if (!Array.isArray(values.model_ids) || !values.model_ids.length) {
-        createMessage.error(`${hardwareLabel} 算法任务必须选择至少一个 ${modelSuffix} 模型`);
-        confirmLoading.value = false;
-        setDrawerProps({ confirmLoading: false });
-        return;
-      }
-      const incompatibleBuiltins = (values.model_ids || []).filter((id: any) => Number(id) < 0 && Number(id) !== -2);
-      if (incompatibleBuiltins.length) {
-        createMessage.error(`${hardwareLabel} 内置模型请选择 yolov8n；其他默认模型不是该芯片运行时契约`);
-        confirmLoading.value = false;
-        setDrawerProps({ confirmLoading: false });
-        return;
-      }
-      const incompatibleModels = (values.model_ids || [])
-        .map((id: any) => modelMap.value.get(Number(id)))
-        .filter((model: any) => model && !isModelCompatibleWithProfile(model, effectiveRuntimeTarget));
-      if (incompatibleModels.length) {
-        const names = incompatibleModels
-          .map((model: any) => model?.name || model?.label || model?.id)
-          .filter(Boolean)
-          .join('、');
-        createMessage.error(`${hardwareLabel} 只接受 ${modelSuffix} 模型，以下模型不兼容：${names}`);
-        confirmLoading.value = false;
-        setDrawerProps({ confirmLoading: false });
+        createMessage.error(`${hardwareRuntimeLabel(effectiveRuntimeTarget)} 当前只开放实时视频分析`);
         return;
       }
     }
@@ -3278,7 +2952,7 @@ const handleReset = async () => {
     isFullDayDefense.value = true; // 默认全天布防
     await setFieldsValue({
       task_mode: 'realtime_cpp',
-      runtime_target: detectedRuntimeTarget(),
+      runtime_target: 'auto',
       schedule_policy: 'local',
       prefer_gpu: true,
       target_node_id: undefined,
@@ -3323,7 +2997,6 @@ const handleReset = async () => {
       mode: 'full', // 默认全防模式
       schedule: Array(7).fill(null).map(() => Array(24).fill(1)), // 默认全部填充
     };
-    await applyHostRuntimeProfile(false);
   } else {
     // 如果是编辑模式，恢复到原始值
     const record = modalData.value.record;
@@ -3415,7 +3088,6 @@ const handleReset = async () => {
     }
 
     formValues.value = { ...formValues.value, ...await getFieldsValue() };
-    await applyHostRuntimeProfile(true);
 
     // 把任务引用的历史版本补回模型下拉（家族归并后这些 id 不在默认候选里）
     await hydrateStoredModelOptions(modelIds);
@@ -3423,8 +3095,8 @@ const handleReset = async () => {
     await refreshAlertClassOptions(modelIds, record.alert_class_names || []);
   }
   const currentValues = await getFieldsValue();
-  await applyIngressScheduleSelection(currentValues?.device_ids || []);
-  formValues.value = { ...formValues.value, ...await getFieldsValue() };
+  await applyIngressScheduleSelection(currentValues?.device_ids || [], !modalData.value.record);
+  await syncRuntimePlacement();
 };
 </script>
 
