@@ -60,19 +60,20 @@ set(EASYAIOT_HTTPLIB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../RUNTIME-RK3588/3rdparty
 if(NOT EXISTS "${EASYAIOT_HTTPLIB_DIR}/httplib.h")
     pkg_check_modules(ASCEND_HTTPLIB REQUIRED IMPORTED_TARGET cpp-httplib)
 endif()
-add_executable(RUNTIME
+add_executable(ascend_runtime
     src/main.cpp
     src/Demuxer.cpp
     src/Hardware.cpp)
-target_include_directories(RUNTIME SYSTEM PRIVATE
+set_target_properties(ascend_runtime PROPERTIES OUTPUT_NAME RUNTIME)
+target_include_directories(ascend_runtime SYSTEM PRIVATE
     "${ASCEND_ACL_INCLUDE}" "${ASCEND_DVPP_INCLUDE}")
 if(TARGET PkgConfig::ASCEND_HTTPLIB)
-    target_link_libraries(RUNTIME PRIVATE PkgConfig::ASCEND_HTTPLIB)
+    target_link_libraries(ascend_runtime PRIVATE PkgConfig::ASCEND_HTTPLIB)
 else()
-    target_include_directories(RUNTIME SYSTEM PRIVATE "${EASYAIOT_HTTPLIB_DIR}")
+    target_include_directories(ascend_runtime SYSTEM PRIVATE "${EASYAIOT_HTTPLIB_DIR}")
 endif()
-target_link_libraries(RUNTIME PRIVATE ascend_contract Threads::Threads
+target_link_libraries(ascend_runtime PRIVATE ascend_contract Threads::Threads
     PkgConfig::ASCEND_FFMPEG PkgConfig::ASCEND_HTTP "${ASCEND_ACL_LIBRARY}" "${ASCEND_DVPP_LIBRARY}")
-target_compile_options(RUNTIME PRIVATE -Wall -Wextra -Wpedantic)
-target_compile_definitions(RUNTIME PRIVATE "RUNTIME_VERSION_STR=\"${RUNTIME_VERSION_STR}\"")
-install(TARGETS RUNTIME DESTINATION bin)
+target_compile_options(ascend_runtime PRIVATE -Wall -Wextra -Wpedantic)
+target_compile_definitions(ascend_runtime PRIVATE "RUNTIME_VERSION_STR=\"${RUNTIME_VERSION_STR}\"")
+install(TARGETS ascend_runtime RUNTIME DESTINATION bin)

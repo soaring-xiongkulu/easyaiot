@@ -1,6 +1,11 @@
 #include "Demuxer.h"
 #include "Config.h"
 
+extern "C" {
+#include <libavcodec/avcodec.h>
+}
+
+#include <memory>
 #include <stdexcept>
 #include <string>
 
@@ -28,10 +33,9 @@ Demuxer::Demuxer(const Config& config, const std::function<bool()>& stopping)
         if (!format_->codec_whitelist) throw std::bad_alloc();
 
         AVDictionary* options = nullptr;
-        if (live_) {
-            av_dict_set(&options, "rtsp_transport", "tcp", 0);
-            av_dict_set(&options, "timeout", std::to_string(config.timeoutMs * 1000LL).c_str(), 0);
-        }
+        // The interrupt callback enforces deadlines. In FFmpeg 4.x the
+        // RTSP "timeout" option instead enables server listen mode.
+        if (live_) av_dict_set(&options, "rtsp_transport", "tcp", 0);
         deadline_ = std::chrono::steady_clock::now() + timeout_;
         const int opened = avformat_open_input(&format_, config.source.c_str(), nullptr, &options);
         av_dict_free(&options);
@@ -46,15 +50,20 @@ Demuxer::Demuxer(const Config& config, const std::function<bool()>& stopping)
             throw std::runtime_error("Ascend DVPP requires an H.264 or H.265 source");
         }
 
-        const auto* bsf = av_bsf_get_by_name(codec == AV_CODEC_ID_H264 ? "h264_mp4toannexb" : "hevc_mp4toannexb");
-        if (!bsf) throw std::runtime_error("FFmpeg is missing the H.264/H.265 Annex B bitstream filter");
-        avCheck(av_bsf_alloc(bsf, &filter_), "av_bsf_alloc");
+        std::string filters = codec == AV_CODEC_ID_H264 ? "h264_mp4toannexb" : "hevc_mp4toannexb";
+        // An RTSP session can carry parameter sets only in the SDP. Pass
+        // them with keyframes so that DVPP receives headers in-band.
+        if (live_) filters += ",dump_extra";
+        avCheck(av_bsf_list_parse_str(filters.c_str(), &filter_), "av_bsf_list_parse_str");
         avCheck(avcodec_parameters_copy(filter_->par_in, stream->codecpar), "avcodec_parameters_copy");
         filter_->time_base_in = stream->time_base;
         avCheck(av_bsf_init(filter_), "av_bsf_init");
         packet_ = av_packet_alloc();
         annexB_ = av_packet_alloc();
         if (!packet_ || !annexB_) throw std::bad_alloc();
+        if (stream->codecpar->width <= 0 || stream->codecpar->height <= 0) {
+            readVideoDimensions(*stream->codecpar);
+        }
     } catch (...) {
         close();
         throw;
@@ -75,8 +84,45 @@ int Demuxer::interrupt(void* opaque) {
     return self.stopping_() || std::chrono::steady_clock::now() >= self.deadline_;
 }
 
-const AVPacket* Demuxer::next() {
+void Demuxer::readVideoDimensions(AVCodecParameters& parameters) {
+    // Some RTSP streams only expose their dimensions in the coded headers.
+    // Inspect access units without opening a software decoder.
+    const std::unique_ptr<AVCodecParserContext, decltype(&av_parser_close)> parser(
+        av_parser_init(parameters.codec_id), av_parser_close);
+    const auto freeContext = [](AVCodecContext* context) { avcodec_free_context(&context); };
+    const std::unique_ptr<AVCodecContext, decltype(freeContext)> context(
+        avcodec_alloc_context3(nullptr), freeContext);
+    if (!parser || !context) throw std::runtime_error("Cannot initialize the H.264/H.265 header parser");
+    avCheck(avcodec_parameters_to_context(context.get(), filter_->par_out), "avcodec_parameters_to_context");
+    parser->flags |= PARSER_FLAG_COMPLETE_FRAMES;
     deadline_ = std::chrono::steady_clock::now() + timeout_;
+    while (const auto* packet = readPacket()) {
+        uint8_t* parsed{};
+        int parsedSize{};
+        avCheck(av_parser_parse2(parser.get(), context.get(), &parsed, &parsedSize,
+                                 packet->data, packet->size, packet->pts, packet->dts, packet->pos),
+                "av_parser_parse2");
+        if (parser->width <= 0 || parser->height <= 0) continue;
+        if (live_ && parser->key_frame != 1 && !(packet->flags & AV_PKT_FLAG_KEY)) continue;
+        parameters.width = parser->width;
+        parameters.height = parser->height;
+        parameters.format = parser->format;
+        haveFirstPacket_ = true;
+        return;
+    }
+    throw std::runtime_error("Cannot read video dimensions from H.264/H.265 headers");
+}
+
+const AVPacket* Demuxer::next() {
+    if (haveFirstPacket_) {
+        haveFirstPacket_ = false;
+        return annexB_;
+    }
+    deadline_ = std::chrono::steady_clock::now() + timeout_;
+    return readPacket();
+}
+
+const AVPacket* Demuxer::readPacket() {
     av_packet_unref(annexB_);
     while (!stopping_()) {
         if (std::chrono::steady_clock::now() >= deadline_) {

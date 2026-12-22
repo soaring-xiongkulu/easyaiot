@@ -145,8 +145,10 @@ struct Decoder::Impl {
             check(hi_mpi_vdec_get_chn_param(channel, &params), "hi_mpi_vdec_get_chn_param");
             params.display_frame_num = 2;
             params.video_param.dec_mode = HI_VIDEO_DEC_MODE_IPB;
-            params.video_param.compress_mode = HI_COMPRESS_MODE_NONE;
-            params.video_param.video_format = HI_VIDEO_FORMAT_LINEAR;
+            // The decoder uses tiled HFBC reference frames. The output buffer
+            // passed to hi_mpi_vdec_send_stream still receives linear NV12.
+            params.video_param.compress_mode = HI_COMPRESS_MODE_HFBC;
+            params.video_param.video_format = HI_VIDEO_FORMAT_TILE_64x16;
             params.video_param.out_order = HI_VIDEO_OUT_ORDER_DISPLAY;
             check(hi_mpi_vdec_set_chn_param(channel, &params), "hi_mpi_vdec_set_chn_param");
             check(hi_mpi_vdec_start_recv_stream(channel), "hi_mpi_vdec_start_recv_stream");

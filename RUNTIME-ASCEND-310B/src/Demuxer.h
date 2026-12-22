@@ -20,11 +20,13 @@ public:
     Demuxer& operator=(const Demuxer&) = delete;
 
     const AVPacket* next();
-    const AVCodecParameters& parameters() const { return *filter_->par_in; }
+    const AVCodecParameters& parameters() const { return *format_->streams[stream_]->codecpar; }
     bool live() const { return live_; }
 
 private:
     static int interrupt(void* opaque);
+    void readVideoDimensions(AVCodecParameters& parameters);
+    const AVPacket* readPacket();
     void close() noexcept;
 
     const std::function<bool()>& stopping_;
@@ -35,6 +37,7 @@ private:
     AVPacket* packet_{};
     AVPacket* annexB_{};
     int stream_{-1};
+    bool haveFirstPacket_{};
     bool eof_{};
     bool live_{};
 };
