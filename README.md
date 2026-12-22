@@ -44,11 +44,12 @@ Product introduction, feature overview, four hardware tiers, installer downloads
 ## 🏗️ Platform Architecture
 
 <p style="font-size: 15px; line-height: 1.8; color: #333; margin: 15px 0;">
+<strong>One EasyAIoT platform for multiple chip families.</strong> Devices, models, algorithm tasks, and alerts are managed in one place. Each chip uses its matching runtime and model artifacts.
 EasyAIoT unifies field devices, edge execution, platform intelligence, and business applications on a shared data and event foundation. Models, tasks, configurations, and control commands flow downward, while video, telemetry, inference results, and alerts return centrally—forming a complete loop from sensing and inference to assessment, alerting, and action.
 </p>
 
 <div align="center">
-    <img src=".image/iframe5.png" width="100%" alt="EasyAIoT cloud-edge-device integrated architecture">
+    <a href=".image/easyaiot-platform-architecture.png"><img src=".image/easyaiot-platform-architecture.png" width="100%" alt="EasyAIoT unified multi-chip platform architecture"></a>
 </div>
 
 ## 📖 Project Overview

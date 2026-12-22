@@ -44,11 +44,12 @@ EasyAIoT 官方网站：[http://36.111.47.113:8090/](http://36.111.47.113:8090/)
 ## 🏗️ 平台架构
 
 <p style="font-size: 15px; line-height: 1.8; color: #333; margin: 15px 0;">
+<strong>一个 EasyAIoT 平台，统一纳管多芯片算力。</strong> 各芯片使用匹配的运行时和模型权重，设备、模型、算法任务和告警由同一套平台管理。
 EasyAIoT 以统一数据与事件底座贯通现场设备、边缘执行、平台智能与业务应用：模型、任务、配置和控制统一下发，视频、遥测、推理结果与告警集中回传，形成从感知、推理、研判到告警联动的完整闭环。
 </p>
 
 <div align="center">
-    <img src=".image/iframe5.png" width="100%" alt="EasyAIoT 云边端一体化架构图">
+    <a href=".image/easyaiot-platform-architecture.png"><img src=".image/easyaiot-platform-architecture.png" width="100%" alt="EasyAIoT 多芯片统一平台总体架构"></a>
 </div>
 
 ## 📖 项目介绍

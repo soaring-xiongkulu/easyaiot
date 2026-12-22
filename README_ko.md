@@ -44,11 +44,12 @@ EasyAIoT 공식 웹사이트: [http://36.111.47.113:8090/](http://36.111.47.113:
 ## 🏗️ 플랫폼 아키텍처
 
 <p style="font-size: 15px; line-height: 1.8; color: #333; margin: 15px 0;">
+<strong>여러 칩을 하나의 EasyAIoT 플랫폼에서 관리합니다.</strong> 각 칩에 맞는 런타임과 모델 가중치를 사용하며, 장치·모델·알고리즘 작업·알람은 같은 플랫폼에서 관리합니다.
 EasyAIoT는 통합 데이터·이벤트 기반 위에서 현장 장치, 엣지 실행, 플랫폼 지능, 업무 애플리케이션을 연결합니다. 모델·작업·구성·제어 명령은 통합 하달되고, 영상·텔레메트리·추론 결과·알람은 중앙으로 회수되어 감지, 추론, 판정, 알람, 연동의 완전한 폐루프를 형성합니다.
 </p>
 
 <div align="center">
-    <img src=".image/iframe5.png" width="100%" alt="EasyAIoT 클라우드-엣지-디바이스 통합 아키텍처">
+    <a href=".image/easyaiot-platform-architecture.png"><img src=".image/easyaiot-platform-architecture.png" width="100%" alt="EasyAIoT 다중 칩 통합 플랫폼 전체 아키텍처"></a>
 </div>
 
 ## 📖 프로젝트 소개
