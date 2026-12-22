@@ -34,13 +34,11 @@ elseif(NOT SOPHON_CHIP STREQUAL "bm1684" OR NOT EASYAIOT_PROCESSOR MATCHES "^(x8
     message(FATAL_ERROR "${RUNTIME_MODULE} does not support ${CMAKE_SYSTEM_PROCESSOR}")
 endif()
 
-if(SOPHON_CHIP STREQUAL "bm1684")
-    list(PREPEND CMAKE_PREFIX_PATH
-        "${SOPHON_MEDIA_ROOT}/sophon-opencv-latest"
-        "${SOPHON_MEDIA_ROOT}/sophon-ffmpeg-latest"
-        "${SOPHON_MEDIA_ROOT}"
-        "${SOPHON_SDK_ROOT}")
-endif()
+list(PREPEND CMAKE_PREFIX_PATH
+    "${SOPHON_MEDIA_ROOT}/sophon-opencv-latest"
+    "${SOPHON_MEDIA_ROOT}/sophon-ffmpeg-latest"
+    "${SOPHON_MEDIA_ROOT}"
+    "${SOPHON_SDK_ROOT}")
 find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs videoio)
 find_package(CURL REQUIRED)
 find_package(Threads REQUIRED)
@@ -99,6 +97,10 @@ target_compile_options(RUNTIME PRIVATE
 target_compile_definitions(RUNTIME PRIVATE
     EASYAIOT_${SOPHON_CHIP_NAME}=1
     "RUNTIME_VERSION_STR=\"${RUNTIME_VERSION_STR}\"")
+# Sophon OpenCV publishes its multimedia dependencies as bare library names.
+get_filename_component(SOPHON_FFMPEG_LIBRARY_DIR "${AVCODEC_LIBRARY}" DIRECTORY)
+get_filename_component(SOPHON_BMLIB_LIBRARY_DIR "${BMLIB_LIBRARY}" DIRECTORY)
+target_link_directories(RUNTIME PRIVATE "${SOPHON_FFMPEG_LIBRARY_DIR}" "${SOPHON_BMLIB_LIBRARY_DIR}")
 target_link_libraries(RUNTIME PRIVATE
     ${OpenCV_LIBS}
     ${BMLIB_LIBRARY} ${BMRT_LIBRARY} ${BMCV_LIBRARY}
@@ -112,4 +114,5 @@ else()
     message(STATUS "IPO/LTO disabled: ${SOPHON_IPO_ERROR}")
 endif()
 
-install(TARGETS RUNTIME DESTINATION bin)
+# The executable target name is also an install(TARGETS) artifact keyword.
+install(PROGRAMS "$<TARGET_FILE:RUNTIME>" DESTINATION bin)

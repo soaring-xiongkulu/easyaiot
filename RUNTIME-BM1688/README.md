@@ -31,13 +31,13 @@ BM1688 BModel ◄─ BMRuntime 预分配 ◄─ BMCV/VPSS ┤
 
 1. 仅支持 BM1688 / CV186X aarch64 SoC。
 2. 仅接受 BM1688/CV186X 编译的 `.bmodel`，不接受 `.onnx`、`.pt` 或 `.rknn`。
-3. BModel 必须包含一个静态 YOLO 检测网络，输入为 NCHW/NHWC 四维张量，且提供双核运行信息；`core_ids` 固定为 `0,1`，不允许悄悄退化成单核。
-4. 当前硬件流水线支持 FP32、INT8、UINT8 输入/输出张量；输出支持 YOLOv8 `[N,84,8400]` 或融合后的 `[N,K,6]`。
+3. BModel 使用单核编译的静态 YOLO 检测网络，例如算能 YOLOv8n 样例的 `yolov8n_int8_4b.bmodel`。运行时固定在 `core_ids=0,1` 上各启动一个推理实例，并行处理不同视频帧。
+4. 当前硬件流水线支持 FP32、INT8、UINT8 输入/输出张量。YOLOv8 输出支持 `[N,84,8400]`、`[N,8400,84]` 和融合后的 `[N,K,6]`。
 5. 当前平台契约先开放实时 C++ 任务；抓拍/巡检不会伪装成实时循环执行。实际吞吐由模型、batch、码流分辨率、SDK/固件版本和并发路数共同决定；仓库不写脱离实测环境的固定 FPS 承诺。`/metrics` 会返回真实帧数、队列丢帧和推理耗时。
 
 ## 与 VIDEO 一起运行
 
-在 BM1688 盒子的一键部署中选择 `bm1688` 后，VIDEO 会自动识别宿主机，并在新建低时延算法任务时固定选择 **BM1688 · VPU + VPSS/BMCV + 双核 TPU**。模型选择只显示内置 yolov8n 或已登记的 `.bmodel`；任务只能本机调度。
+在 BM1688 盒子的一键部署中选择 `bm1688` 后，可在 VIDEO 的低时延任务中使用 **BM1688 · VPU + VPSS/BMCV + 双核 TPU**。将符合运行契约的模型登记到模型管理，或将默认 YOLOv8n 模型放到 `models/yolov8n-bm1688-int8-4b.bmodel`。
 
 手工构建：
 
@@ -66,7 +66,9 @@ sudo ./install_linux.sh status gate-a
 sudo ./install_linux.sh status gate-b
 ```
 
-独立部署只依赖盒子出厂的 BM1688 SOPHONSDK、Sophon OpenCV/FFmpeg 和系统服务，不依赖 WEB、VIDEO、AI 或通用 RUNTIME。
+独立运行使用盒子上的 BM1688 Sophon SDK 和 Sophon OpenCV/FFmpeg。出厂系统若只有运行库，编译前需准备同版本的 OpenCV/FFmpeg 开发文件，以及 libcurl、JsonCpp 开发文件。可以用 `dpkg-deb -x` 将开发包解到 `/data`，通过 `SOPHON_SDK_ROOT`、`SOPHON_MEDIA_ROOT` 或 CMake 的 `OpenCV_DIR` 指定开发文件位置。
+
+在 eMMC 分区较小的设备上，可把源码、构建目录、模型和日志都放到 `/data`。安装服务时使用 `EASYAIOT_BM1688_INSTALL_DIR` 和 `EASYAIOT_BM1688_CONFIG_DIR` 指定安装与配置目录，并在任务配置中使用模型和日志的实际路径。
 
 ## 健康与性能观测
 

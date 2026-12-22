@@ -66,9 +66,6 @@ class RuntimeComposeMountTest(unittest.TestCase):
             script = root / 'VIDEO' / 'scripts' / 'ensure_runtime_cpp.sh'
             script.parent.mkdir(parents=True)
             shutil.copy2(VIDEO_DIR / 'scripts' / script.name, script)
-            helper = root / 'RUNTIME-BM1684' / 'scripts' / 'bm1684_preflight.sh'
-            helper.parent.mkdir(parents=True)
-            shutil.copy2(REPO_ROOT / 'RUNTIME-BM1684' / 'scripts' / helper.name, helper)
             classes = root / 'RUNTIME-BM1688' / 'models' / 'coco.names'
             classes.parent.mkdir(parents=True)
             classes.write_text('person\n', encoding='utf-8')
@@ -78,6 +75,9 @@ class RuntimeComposeMountTest(unittest.TestCase):
             ):
                 with self.subTest(chip=chip):
                     module = root / f'RUNTIME-{chip}'
+                    helper = module / 'scripts' / f'{chip.lower()}_preflight.sh'
+                    helper.parent.mkdir(parents=True)
+                    shutil.copy2(REPO_ROOT / module.name / 'scripts' / helper.name, helper)
                     _write_executable(module / 'build' / 'RUNTIME')
                     (module / 'models').mkdir(exist_ok=True)
                     (module / 'models' / model_file).write_bytes(b'bmodel')
@@ -88,6 +88,7 @@ class RuntimeComposeMountTest(unittest.TestCase):
                     container = f'/opt/easyaiot/RUNTIME-{chip}'
                     self.assertIn(f'RUNTIME_{chip}_BIN={container}/build/RUNTIME', rendered)
                     self.assertIn(f'RUNTIME_{chip}_MODEL_PATH={container}/models/{model_file}', rendered)
+                    self.assertIn('/opt/sophon/sophon-ffmpeg-latest/lib', rendered)
                     self.assertIn(f'{module}/config:{container}/config:rw', rendered)
                     self.assertNotIn('[WARNING]', rendered)
                     self.assertEqual((module / 'models' / 'coco.names').read_text(), 'person\n')

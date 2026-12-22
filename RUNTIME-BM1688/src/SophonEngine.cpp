@@ -14,6 +14,7 @@
 #include <limits>
 #include <numeric>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 #if defined(EASYAIOT_BM1684)
@@ -31,6 +32,13 @@ void requireBm(bm_status_t status, const std::string& action) {
 
 std::size_t shapeCount(const bm_shape_t& shape) {
     return static_cast<std::size_t>(bmrt_shape_count(&shape));
+}
+
+template <typename Destroy = decltype(&bm_image_destroy)>
+void destroyBmImage(bm_image* image, Destroy destroy = &bm_image_destroy) noexcept {
+    // Sophon SDK releases use either a pointer or a value for this API.
+    if constexpr (std::is_invocable_v<Destroy, bm_image*>) destroy(image);
+    else destroy(*image);
 }
 
 #if defined(EASYAIOT_BM1684)
@@ -76,8 +84,8 @@ void SophonEngine::release() noexcept {
     if (resizedAllocated_ && !resized_.empty()) {
         bm_image_free_contiguous_mem(static_cast<int>(resized_.size()), resized_.data());
     }
-    for (auto image : converted_) if (image.image_private) bm_image_destroy(image);
-    for (auto image : resized_) if (image.image_private) bm_image_destroy(image);
+    for (auto& image : converted_) if (image.image_private) destroyBmImage(&image);
+    for (auto& image : resized_) if (image.image_private) destroyBmImage(&image);
     converted_.clear();
     resized_.clear();
     if (handle_) {
@@ -134,9 +142,10 @@ void SophonEngine::initialize() {
     inputZeroPoint_ = inputZeroPoints ? inputZeroPoints[0] : 0;
     outputZeroPoints_ = outputZeroPoints;
 #else
-    if (network_->core_num < 2) {
-        throw std::runtime_error("BModel is not compiled for BM1688 two-core runtime");
+    if (network_->is_dynamic || network_->core_num != 1) {
+        throw std::runtime_error("BM1688 requires a static single-core BModel for independent core 0 and core 1 workers");
     }
+    inputZeroPoint_ = network_->input_zero_point ? network_->input_zero_point[0] : 0;
     outputZeroPoints_ = network_->output_zero_point;
 #endif
 
@@ -257,15 +266,13 @@ std::vector<std::vector<Detection>> SophonEngine::infer(const std::vector<cv::Ma
     for (int index = 0; index < batch_; ++index) {
         cv::Mat& frame = const_cast<cv::Mat&>(frames[std::min<std::size_t>(index, frames.size() - 1)]);
         bm_image source{};
-#if defined(EASYAIOT_BM1684)
         if (!frame.avOK() || !frame.avAddr(0)) {
-            throw std::runtime_error("BM1684 requires a device-backed decoded frame");
+            throw std::runtime_error(std::string(kRuntimeName) + " requires a device-backed decoded frame");
         }
-#endif
         if (cv::bmcv::toBMI(frame, &source, true) != 0) {
             throw std::runtime_error("cv::bmcv::toBMI failed; Sophon device frame is required");
         }
-        auto destroyImage = [](bm_image* image) { bm_image_destroy(*image); };
+        auto destroyImage = [](bm_image* image) { destroyBmImage(image); };
         const std::unique_ptr<bm_image, decltype(destroyImage)> borrowed(&source, destroyImage);
 
         const float ratio = std::min(
@@ -280,7 +287,8 @@ std::vector<std::vector<Detection>> SophonEngine::infer(const std::vector<cv::Ma
         padding.padding_g = 114;
         padding.padding_b = 114;
         padding.if_memset = 1;
-        bmcv_rect_t crop{0, 0, source.width, source.height};
+        bmcv_rect_t crop{0, 0, static_cast<decltype(bmcv_rect_t::crop_w)>(source.width),
+                        static_cast<decltype(bmcv_rect_t::crop_h)>(source.height)};
         requireBm(
             bmcv_image_vpp_convert_padding(handle_, 1, source, &resized_[index],
                                            &padding, &crop, BMCV_INTER_NEAREST),

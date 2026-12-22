@@ -312,10 +312,8 @@ wire_sophon_override() {
   local build_dir="${!build_var:-$module_dir/build}"
   local runtime_bin="$build_dir/RUNTIME"
   local container_dir="/opt/easyaiot/RUNTIME-${chip}"
-  local sdk_path="/opt/sophon/libsophon-current/lib:/opt/sophon/sophon-opencv-latest/lib:/usr/lib/aarch64-linux-gnu"
   local model_file="yolov8n-bm1688-int8-4b.bmodel"
   if [[ "$target" == bm1684 ]]; then
-    sdk_path="$(bash "$module_dir/scripts/bm1684_preflight.sh" --library-path)"
     model_file="yolov8n-bm1684.bmodel"
   fi
 
@@ -324,6 +322,8 @@ wire_sophon_override() {
     print_warning "${chip} 运行时未编译: $runtime_bin（已清理旧挂载配置）"
     return 0
   fi
+  local sdk_path
+  sdk_path="$(bash "$module_dir/scripts/${target}_preflight.sh" --library-path)"
   if [[ ! -f "$env_file" ]]; then
     if [[ -f "${VIDEO_DIR}/env.example" ]]; then cp "${VIDEO_DIR}/env.example" "$env_file"; else touch "$env_file"; fi
   fi
@@ -367,7 +367,8 @@ wire_sophon_override() {
   _set_env_docker_kv_local "$env_file" RUNTIME_PREFER_GPU "false"
 
   local devices_block="" dev
-  local devices=(/dev/bmdev-ctl /dev/bm-sophon0 /dev/ion /dev/vpu /dev/dri)
+  local devices=(/dev/bmdev-ctl /dev/bm-sophon0 /dev/bm-tpu* /dev/ion /dev/vpu /dev/dri
+                 /dev/soph-base /dev/soph-sys /dev/soph-vpss /dev/soph_vc_dec /dev/soph_vc_enc)
   if [[ "$target" == bm1684 ]]; then
     devices=(/dev/bmdev-ctl /dev/bm-sophon[0-9]* /dev/bm-tpu* /dev/bm-vpp*
              /dev/bm-vpu* /dev/bm-jpu* /dev/ion /dev/vpu /dev/vpu[0-9]*

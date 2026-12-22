@@ -42,17 +42,18 @@ install_files() {
   as_root install -d "$PREFIX/bin" "$PREFIX/models" "$PREFIX/config" "$CONFIG_DIR"
   as_root install -m 0755 "$BUILD_DIR/RUNTIME" "$PREFIX/bin/RUNTIME"
   as_root install -m 0644 "$SHARED/models/coco.names" "$PREFIX/models/coco.names"
-  local model_file=yolov8n-bm1684.bmodel
-  if [[ "$CHIP" == bm1684 && -f "$ROOT/models/$model_file" && "$ROOT" != "$PREFIX" ]]; then
+  local model_file=yolov8n-bm1688-int8-4b.bmodel
+  if [[ "$CHIP" == bm1684 ]]; then
+    model_file=yolov8n-bm1684.bmodel
+  fi
+  if [[ -f "$ROOT/models/$model_file" && "$ROOT" != "$PREFIX" ]]; then
     as_root install -m 0644 "$ROOT/models/$model_file" "$PREFIX/models/$model_file"
   fi
   as_root install -m 0644 "$ROOT/config/config.example.ini" "$PREFIX/config/config.example.ini"
   as_root install -m 0644 "$ROOT/README.md" "$PREFIX/README.md"
   [[ ! -f "$BUILD_DIR/VERSION" ]] || as_root install -m 0644 "$BUILD_DIR/VERSION" "$PREFIX/VERSION"
-  local sdk_library_path=/opt/sophon/libsophon-current/lib:/opt/sophon/sophon-opencv-latest/lib:/usr/lib/aarch64-linux-gnu
-  if [[ "$CHIP" == bm1684 ]]; then
-    sdk_library_path="$(bash "$ROOT/scripts/bm1684_preflight.sh" --library-path)"
-  fi
+  local sdk_library_path
+  sdk_library_path="$(bash "$ROOT/scripts/${CHIP}_preflight.sh" --library-path)"
   local unit_tmp
   unit_tmp="$(mktemp)"
   sed \

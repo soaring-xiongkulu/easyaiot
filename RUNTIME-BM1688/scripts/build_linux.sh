@@ -11,6 +11,7 @@ bash "$ROOT/scripts/bm1688_preflight.sh" --build
 cmake -S "$ROOT" -B "$BUILD_DIR" \
   -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
   -DSOPHON_SDK_ROOT="${SOPHON_SDK_ROOT:-}" \
+  -DSOPHON_MEDIA_ROOT="${SOPHON_MEDIA_ROOT:-/opt/sophon}" \
   -DRUNTIME_VERSION_STR="$VERSION" \
   -DBUILD_TESTING=ON
 cmake --build "$BUILD_DIR" --parallel "$JOBS"
@@ -30,6 +31,6 @@ EASYAIOT_RUNTIME_TARGET=bm1688
 RUNTIME_BM1688_BIN=$BUILD_DIR/RUNTIME
 RUNTIME_BM1688_CONFIG_DIR=$ROOT/config
 RUNTIME_BM1688_CLASSES_PATH=$ROOT/models/coco.names
-LD_LIBRARY_PATH=/opt/sophon/libsophon-current/lib:/opt/sophon/sophon-opencv-latest/lib:/usr/lib/aarch64-linux-gnu
+LD_LIBRARY_PATH=$(bash "$ROOT/scripts/bm1688_preflight.sh" --library-path)
 EOF
 echo "[BM1688] 构建完成: $BUILD_DIR/RUNTIME"

@@ -6,12 +6,16 @@ There is no ONNX, CPU, or software-codec fallback. Startup fails if the box, SDK
 
 The hot path is designed around bounded memory: decoded device frames are handed to BMCV without copying frame data to the CPU; input images, output tensors, and BMRuntime neuron memory are preallocated; decode, per-core inference, and result stages use fixed-capacity rings that drop the oldest frame under backpressure.
 
+Use a single-core compiled static YOLO BModel. The runtime loads it independently on TPU cores 0 and 1 to process different frames in parallel. The Sophon YOLOv8n sample `yolov8n_int8_4b.bmodel` uses this layout.
+
 Build on a BM1688 box:
 
 ```bash
 ./scripts/bm1688_preflight.sh
 ./install_linux.sh build
 ```
+
+If the factory image only includes the runtime libraries, provide matching Sophon OpenCV and FFmpeg development files and the libcurl and JsonCpp development files. Extract the vendor packages under `/data` with `dpkg-deb -x` if you need to keep the factory installation intact. Use `SOPHON_SDK_ROOT`, `SOPHON_MEDIA_ROOT`, or the CMake `OpenCV_DIR` setting to locate the SDK.
 
 Standalone deployment supports multiple independent RTSP tasks and multiple BModels per task:
 
