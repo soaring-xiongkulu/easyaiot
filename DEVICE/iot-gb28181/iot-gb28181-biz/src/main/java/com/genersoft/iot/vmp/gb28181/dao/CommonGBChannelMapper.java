@@ -325,7 +325,7 @@ public interface CommonGBChannelMapper {
     List<CommonGBChannel> queryByDataTypeAndDeviceIds(@Param("dataType") Integer dataType, @Param("deviceIds") List<Integer> deviceIds);
 
     @SelectProvider(type = ChannelProvider.class, method = "queryByGbDeviceIds")
-    List<CommonGBChannel> queryByGbDeviceIds(List<String> deviceIds);
+    List<CommonGBChannel> queryByGbDeviceIds(@Param("deviceIds") List<String> deviceIds);
 
     @Select(value = {" <script>" +
             " select id from wvp_device_channel " +
@@ -335,7 +335,7 @@ public interface CommonGBChannelMapper {
     List<Integer> queryByGbDeviceIdsForIds(@Param("dataType") Integer dataType, List<Integer> deviceIds);
 
     @SelectProvider(type = ChannelProvider.class, method = "queryByGroupList")
-    List<CommonGBChannel> queryByGroupList(List<Group> groupList);
+    List<CommonGBChannel> queryByGroupList(@Param("groupList") List<Group> groupList);
 
     @Update(value = {" <script>" +
             " UPDATE wvp_device_channel " +

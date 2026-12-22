@@ -101,16 +101,14 @@ public class DeviceChannelProvider {
         if (params.get("hasSubChannel") != null && !(Boolean)params.get("hasSubChannel")) {
             sqlBuild.append(" AND dc.sub_count = 0");
         }
-        List<String> channelIds = (List<String>)params.get("channelIds");
+        List<?> channelIds = (List<?>) params.get("channelIds");
         if (channelIds != null && !channelIds.isEmpty()) {
             sqlBuild.append(" AND dc.device_id in (");
-            boolean first = true;
-            for (String id : channelIds) {
-                if (!first) {
+            for (int index = 0; index < channelIds.size(); index++) {
+                if (index > 0) {
                     sqlBuild.append(",");
                 }
-                sqlBuild.append(id);
-                first = false;
+                sqlBuild.append("#{channelIds[").append(index).append("]}");
             }
             sqlBuild.append(" )");
         }

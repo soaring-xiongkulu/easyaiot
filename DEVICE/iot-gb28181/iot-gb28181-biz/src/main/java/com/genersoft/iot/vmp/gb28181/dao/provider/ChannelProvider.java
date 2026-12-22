@@ -1,14 +1,12 @@
 package com.genersoft.iot.vmp.gb28181.dao.provider;
 
 import com.genersoft.iot.vmp.gb28181.bean.CommonGBChannel;
-import com.genersoft.iot.vmp.gb28181.bean.Group;
 import com.genersoft.iot.vmp.streamPush.bean.StreamPush;
-import com.genersoft.iot.vmp.web.custom.bean.CameraGroup;
-import com.genersoft.iot.vmp.web.custom.bean.Point;
 
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.StringJoiner;
 
 public class ChannelProvider {
 
@@ -354,23 +352,10 @@ public class ChannelProvider {
     }
 
     public String queryByGbDeviceIds(Map<String, Object> params ){
-        StringBuilder sqlBuild = new StringBuilder();
-        sqlBuild.append(BASE_SQL);
-        sqlBuild.append("where channel_type = 0 and coalesce(gb_device_id, device_id) in ( ");
-
-        Collection<String> ids = (Collection<String>)params.get("deviceIds");
-        boolean first = true;
-        for (String id : ids) {
-            if (!first) {
-                sqlBuild.append(",");
-            }
-            sqlBuild.append("'");
-            sqlBuild.append(id);
-            sqlBuild.append("'");
-            first = false;
-        }
-        sqlBuild.append(" )");
-        return sqlBuild.toString() ;
+        StringBuilder sqlBuild = new StringBuilder(BASE_SQL).append(" where channel_type = 0");
+        appendInCondition(sqlBuild, "coalesce(gb_device_id, device_id)", (List<?>) params.get("deviceIds"),
+                "deviceIds", "");
+        return sqlBuild.toString();
     }
 
     public String queryByDeviceIds(Map<String, Object> params ){
@@ -439,22 +424,22 @@ public class ChannelProvider {
     }
 
     public String queryByGroupList(Map<String, Object> params ){
-        StringBuilder sqlBuild = new StringBuilder();
-        sqlBuild.append(BASE_SQL);
+        StringBuilder sqlBuild = new StringBuilder(BASE_SQL).append(" where channel_type = 0");
+        appendInCondition(sqlBuild, "gb_parent_id", (List<?>) params.get("groupList"), "groupList", ".deviceId");
+        return sqlBuild.toString();
+    }
 
-        sqlBuild.append(" where channel_type = 0 and gb_parent_id in ( ");
-        Collection<Group> ids = (Collection<Group>)params.get("groupList");
-        boolean first = true;
-        for (Group group : ids) {
-            if (!first) {
-                sqlBuild.append(",");
-            }
-            sqlBuild.append(group.getDeviceId());
-            first = false;
+    private void appendInCondition(StringBuilder sqlBuild, String column, List<?> values,
+                                   String parameter, String property) {
+        if (values == null || values.isEmpty()) {
+            sqlBuild.append(" AND 1 = 0");
+            return;
         }
-        sqlBuild.append(" )");
-
-        return sqlBuild.toString() ;
+        StringJoiner placeholders = new StringJoiner(", ", "(", ")");
+        for (int index = 0; index < values.size(); index++) {
+            placeholders.add("#{" + parameter + "[" + index + "]" + property + "}");
+        }
+        sqlBuild.append(" AND ").append(column).append(" IN ").append(placeholders);
     }
 
     public String queryListByStreamPushList(Map<String, Object> params ){
@@ -622,18 +607,9 @@ public class ChannelProvider {
         sqlBuild.append(" where wdc.channel_type = 0 AND wdc.data_type != 2 AND (wdc.gb_ptz_type is null or  ( wdc.gb_ptz_type != 98 AND wdc.gb_ptz_type != 99)) ");
 
 
-        List<CameraGroup> groupList = (List<CameraGroup>)params.get("groupList");
+        List<?> groupList = (List<?>) params.get("groupList");
         if (groupList != null && !groupList.isEmpty()) {
-            sqlBuild.append(" AND coalesce(wdc.gb_parent_id, wdc.parent_id) in (");
-            boolean first = true;
-            for (CameraGroup group : groupList) {
-                if (!first) {
-                    sqlBuild.append(",");
-                }
-                sqlBuild.append("'" + group.getDeviceId() + "'");
-                first = false;
-            }
-            sqlBuild.append(" )");
+            appendCameraGroupFilter(sqlBuild, groupList);
         }
         if (params.get("query") != null) {
             sqlBuild.append(" AND (coalesce(wdc.gb_device_id, wdc.device_id) LIKE concat('%',#{query},'%') escape '/'" +
@@ -693,20 +669,8 @@ public class ChannelProvider {
     public String queryListInBox(Map<String, Object> params ){
         StringBuilder sqlBuild = new StringBuilder();
         sqlBuild.append(BASE_SQL_FOR_CAMERA_DEVICE);
-        sqlBuild.append(" where wdc.channel_type = 0 AND wdc.data_type != 2 AND (wdc.gb_ptz_type is null or  ( wdc.gb_ptz_type != 98 AND wdc.gb_ptz_type != 99)) " +
-                " AND coalesce(wdc.gb_parent_id, wdc.parent_id) in (");
-
-        sqlBuild.append(" ");
-        List<CameraGroup> groupList = (List<CameraGroup>)params.get("groupList");
-        boolean first = true;
-        for (CameraGroup group : groupList) {
-            if (!first) {
-                sqlBuild.append(",");
-            }
-            sqlBuild.append("'" + group.getDeviceId() + "'");
-            first = false;
-        }
-        sqlBuild.append(" )");
+        sqlBuild.append(" where wdc.channel_type = 0 AND wdc.data_type != 2 AND (wdc.gb_ptz_type is null or (wdc.gb_ptz_type != 98 AND wdc.gb_ptz_type != 99))");
+        appendCameraGroupFilter(sqlBuild, (List<?>) params.get("groupList"));
 
         sqlBuild.append(" AND coalesce(wdc.gb_longitude, wdc.longitude) >= #{minLongitude} AND coalesce(wdc.gb_longitude, wdc.longitude) <= #{maxLongitude}");
         sqlBuild.append(" AND coalesce(wdc.gb_latitude,  wdc.latitude) >= #{minLatitude} AND coalesce(wdc.gb_latitude,  wdc.latitude) <= #{maxLatitude}");
@@ -721,24 +685,11 @@ public class ChannelProvider {
     public String queryListInCircleForMysql(Map<String, Object> params ){
         StringBuilder sqlBuild = new StringBuilder();
         sqlBuild.append(BASE_SQL_FOR_CAMERA_DEVICE);
-        sqlBuild.append(" where wdc.channel_type = 0 AND wdc.data_type != 2 AND (wdc.gb_ptz_type is null or  ( wdc.gb_ptz_type != 98 AND wdc.gb_ptz_type != 99)) " +
-                " AND coalesce(wdc.gb_parent_id, wdc.parent_id) in (");
+        sqlBuild.append(" where wdc.channel_type = 0 AND wdc.data_type != 2 AND (wdc.gb_ptz_type is null or (wdc.gb_ptz_type != 98 AND wdc.gb_ptz_type != 99))");
+        appendCameraGroupFilter(sqlBuild, (List<?>) params.get("groupList"));
 
-        sqlBuild.append(" ");
-        List<CameraGroup> groupList = (List<CameraGroup>)params.get("groupList");
-        boolean first = true;
-        for (CameraGroup group : groupList) {
-            if (!first) {
-                sqlBuild.append(",");
-            }
-            sqlBuild.append("'" + group.getDeviceId() + "'");
-            first = false;
-        }
-        sqlBuild.append(" )");
-
-        String geomTextBuilder = "point(" + params.get("centerLongitude") + " " + params.get("centerLatitude") + ")";
-
-        sqlBuild.append("AND ST_Distance_Sphere(point(coalesce(wdc.gb_longitude, wdc.longitude), coalesce(wdc.gb_latitude, wdc.latitude)), ST_GeomFromText('").append(geomTextBuilder).append("')) < #{radius}");
+        sqlBuild.append(" AND ST_Distance_Sphere(point(coalesce(wdc.gb_longitude, wdc.longitude), coalesce(wdc.gb_latitude, wdc.latitude)),")
+                .append(" ST_GeomFromText(concat('POINT(', #{centerLongitude}, ' ', #{centerLatitude}, ')'))) < #{radius}");
 
         if (params.get("level") != null) {
             sqlBuild.append(" AND ( map_level <= #{level} or map_level is null )");
@@ -750,24 +701,11 @@ public class ChannelProvider {
     public String queryListInCircleForKingBase(Map<String, Object> params ){
         StringBuilder sqlBuild = new StringBuilder();
         sqlBuild.append(BASE_SQL_FOR_CAMERA_DEVICE);
-        sqlBuild.append(" where wdc.channel_type = 0 AND wdc.data_type != 2 AND (wdc.gb_ptz_type is null or  ( wdc.gb_ptz_type != 98 AND wdc.gb_ptz_type != 99)) " +
-                " AND coalesce(wdc.gb_parent_id, wdc.parent_id) in (");
+        sqlBuild.append(" where wdc.channel_type = 0 AND wdc.data_type != 2 AND (wdc.gb_ptz_type is null or (wdc.gb_ptz_type != 98 AND wdc.gb_ptz_type != 99))");
+        appendCameraGroupFilter(sqlBuild, (List<?>) params.get("groupList"));
 
-        sqlBuild.append(" ");
-        List<CameraGroup> groupList = (List<CameraGroup>)params.get("groupList");
-        boolean first = true;
-        for (CameraGroup group : groupList) {
-            if (!first) {
-                sqlBuild.append(",");
-            }
-            sqlBuild.append("'" + group.getDeviceId() + "'");
-            first = false;
-        }
-        sqlBuild.append(" )");
-
-        String geomTextBuilder = "point(" + params.get("centerLongitude") + " " + params.get("centerLatitude") + ")";
-
-        sqlBuild.append("AND ST_DistanceSphere(ST_MakePoint(coalesce(wdc.gb_longitude, wdc.longitude), coalesce(wdc.gb_latitude, wdc.latitude)), ST_GeomFromText('").append(geomTextBuilder).append("')) < #{radius}");
+        sqlBuild.append(" AND ST_DistanceSphere(ST_MakePoint(coalesce(wdc.gb_longitude, wdc.longitude), coalesce(wdc.gb_latitude, wdc.latitude)),")
+                .append(" ST_GeomFromText(concat('POINT(', #{centerLongitude}, ' ', #{centerLatitude}, ')'))) < #{radius}");
 
         if (params.get("level") != null) {
             sqlBuild.append(" AND ( map_level <= #{level} or map_level is null )");
@@ -779,33 +717,11 @@ public class ChannelProvider {
     public String queryListInPolygonForMysql(Map<String, Object> params ){
         StringBuilder sqlBuild = new StringBuilder();
         sqlBuild.append(BASE_SQL_FOR_CAMERA_DEVICE);
-        sqlBuild.append(" where wdc.channel_type = 0 AND wdc.data_type != 2 AND (wdc.gb_ptz_type is null or  ( wdc.gb_ptz_type != 98 AND wdc.gb_ptz_type != 99)) " +
-                " AND coalesce(wdc.gb_parent_id, wdc.parent_id) in (");
+        sqlBuild.append(" where wdc.channel_type = 0 AND wdc.data_type != 2 AND (wdc.gb_ptz_type is null or (wdc.gb_ptz_type != 98 AND wdc.gb_ptz_type != 99))");
+        appendCameraGroupFilter(sqlBuild, (List<?>) params.get("groupList"));
 
-        sqlBuild.append(" ");
-        List<CameraGroup> groupList = (List<CameraGroup>)params.get("groupList");
-        boolean first = true;
-        for (CameraGroup group : groupList) {
-            if (!first) {
-                sqlBuild.append(",");
-            }
-            sqlBuild.append("'" + group.getDeviceId() + "'");
-            first = false;
-        }
-        sqlBuild.append(" )");
-
-        StringBuilder geomTextBuilder = new StringBuilder();
-        geomTextBuilder.append("POLYGON((");
-        List<Point> pointList = (List<Point>)params.get("pointList");
-        for (int i = 0; i < pointList.size(); i++) {
-            if (i > 0) {
-                geomTextBuilder.append(", ");
-            }
-            Point point = pointList.get(i);
-            geomTextBuilder.append(point.getLng()).append(" ").append(point.getLat());
-        }
-        geomTextBuilder.append("))");
-        sqlBuild.append("AND ST_Within(point(coalesce(wdc.gb_longitude, wdc.longitude), coalesce(wdc.gb_latitude, wdc.latitude)), ST_GeomFromText('").append(geomTextBuilder).append("'))");
+        sqlBuild.append(" AND ST_Within(point(coalesce(wdc.gb_longitude, wdc.longitude), coalesce(wdc.gb_latitude, wdc.latitude)), ")
+                .append(polygonGeometry((List<?>) params.get("pointList"))).append(")");
 
         if (params.get("level") != null) {
             sqlBuild.append(" AND ( map_level <= #{level} or map_level is null )");
@@ -817,39 +733,33 @@ public class ChannelProvider {
     public String queryListInPolygonForKingBase(Map<String, Object> params ){
         StringBuilder sqlBuild = new StringBuilder();
         sqlBuild.append(BASE_SQL_FOR_CAMERA_DEVICE);
-        sqlBuild.append(" where wdc.channel_type = 0 AND wdc.data_type != 2 AND (wdc.gb_ptz_type is null or  ( wdc.gb_ptz_type != 98 AND wdc.gb_ptz_type != 99)) " +
-                " AND coalesce(wdc.gb_parent_id, wdc.parent_id) in (");
+        sqlBuild.append(" where wdc.channel_type = 0 AND wdc.data_type != 2 AND (wdc.gb_ptz_type is null or (wdc.gb_ptz_type != 98 AND wdc.gb_ptz_type != 99))");
+        appendCameraGroupFilter(sqlBuild, (List<?>) params.get("groupList"));
 
-        sqlBuild.append(" ");
-        List<CameraGroup> groupList = (List<CameraGroup>)params.get("groupList");
-        boolean first = true;
-        for (CameraGroup group : groupList) {
-            if (!first) {
-                sqlBuild.append(",");
-            }
-            sqlBuild.append("'" + group.getDeviceId() + "'");
-            first = false;
-        }
-        sqlBuild.append(" )");
-
-        StringBuilder geomTextBuilder = new StringBuilder();
-        geomTextBuilder.append("POLYGON((");
-        List<Point> pointList = (List<Point>)params.get("pointList");
-        for (int i = 0; i < pointList.size(); i++) {
-            if (i > 0) {
-                geomTextBuilder.append(", ");
-            }
-            Point point = pointList.get(i);
-            geomTextBuilder.append(point.getLng()).append(" ").append(point.getLat());
-        }
-        geomTextBuilder.append("))");
-        sqlBuild.append("AND ST_Within(ST_MakePoint(coalesce(wdc.gb_longitude, wdc.longitude), coalesce(wdc.gb_latitude, wdc.latitude)), ST_GeomFromText('").append(geomTextBuilder).append("'))");
+        sqlBuild.append(" AND ST_Within(ST_MakePoint(coalesce(wdc.gb_longitude, wdc.longitude), coalesce(wdc.gb_latitude, wdc.latitude)), ")
+                .append(polygonGeometry((List<?>) params.get("pointList"))).append(")");
 
         if (params.get("level") != null) {
             sqlBuild.append(" AND ( map_level <= #{level} or map_level is null )");
         }
 
         return sqlBuild.toString();
+    }
+
+    private void appendCameraGroupFilter(StringBuilder sqlBuild, List<?> groups) {
+        appendInCondition(sqlBuild, "coalesce(wdc.gb_parent_id, wdc.parent_id)", groups, "groupList", ".deviceId");
+    }
+
+    private String polygonGeometry(List<?> points) {
+        StringBuilder sql = new StringBuilder("ST_GeomFromText(concat('POLYGON(('");
+        for (int index = 0; index < points.size(); index++) {
+            if (index > 0) {
+                sql.append(", ', '");
+            }
+            sql.append(", #{pointList[").append(index).append("].lng}, ' ', #{pointList[")
+                    .append(index).append("].lat}");
+        }
+        return sql.append(", '))'))").toString();
     }
 
     public String queryGbChannelByChannelDeviceIdAndGbDeviceId(Map<String, Object> params ){
