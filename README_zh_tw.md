@@ -317,9 +317,9 @@ RK3588 模組決定設備能否在本地即時推理並長期穩定運行；緊�
 - **統一且可獨立**：VIDEO 可直接選擇 BM1688 即時任務，告警按 MQTT → iot-sink 統一落庫；也能完全不啟動平台其他模組而獨立交付。
 - **效能可驗證**：`/health` 與 `/metrics` 顯示真實幀數、耗時、錯誤及佇列丟幀；吞吐以實際盒子、BModel、batch、解析度與 SDK 實測為準。
 
-**BM1688 系統架構**
+**BM1684 / BM1688 系統架構**
 
-![BM1688 雙核 TPU 邊緣 AI 模組架構圖](.image/bm1688/bm1688-architecture.png)
+![BM1684 與 BM1688 邊緣 AI 推論架構圖](.image/bm1688/bm1688-architecture.png)
 
 每一路攝影機對應一個受監管任務；同一配置可用 `model_path_1`、`model_path_2` 綁定多個 BModel。BM1688 的單體與集群命令已集中在上方部署矩陣。
 
@@ -333,15 +333,7 @@ RK3588 模組決定設備能否在本地即時推理並長期穩定運行；緊�
 
 **昇騰 310B / 310P 系統架構**
 
-```mermaid
-flowchart TB
-    subgraph B["RUNTIME-ASCEND-310B"]
-        B1["FFmpeg"] --> B2["DVPP VDEC → VPC"] --> B3["AscendCL · 310B OM"] --> B4["YOLO + NMS → HTTP"]
-    end
-    subgraph P["RUNTIME-ASCEND-310P"]
-        P1["FFmpeg"] --> P2["DVPP VDEC → VPC"] --> P3["AscendCL · 310P OM"] --> P4["YOLO + NMS → HTTP"]
-    end
-```
+![昇騰 310B 與 310P 邊緣 AI 推論架構圖](.image/ascend/ascend-310b-architecture.png)
 
 建置前安裝與晶片相符的 CANN Toolkit 和驅動程式。兩個模組各自包含原始碼、建置指令碼、任務設定和 systemd 服務。請在儲存庫根目錄執行對應晶片的命令。先用 `npu-smi info` 確認實際 SoC，再準備為該型號編譯的 `.om`。
 

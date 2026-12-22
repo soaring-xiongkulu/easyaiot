@@ -317,9 +317,9 @@ RK3588 모듈은 장비가 로컬에서 실시간 추론을 수행하고 장기�
 - VIDEO에서 BM1688 로컬 실시간 대상을 직접 선택하고, 알람은 MQTT → iot-sink 공통 계약으로 저장합니다. 런타임만 단독 납품할 수도 있습니다.
 - `/health`와 `/metrics`에서 실제 프레임, 추론 시간, 오류, 링 드롭을 확인합니다.
 
-**BM1688 시스템 아키텍처**
+**BM1684 / BM1688 시스템 아키텍처**
 
-![BM1688 듀얼 TPU 엣지 AI 모듈 아키텍처](.image/bm1688/bm1688-architecture.png)
+![BM1684 및 BM1688 엣지 AI 추론 아키텍처](.image/bm1688/bm1688-architecture.png)
 
 카메라마다 감독 작업 하나를 두며 `model_path_1`, `model_path_2`로 한 스트림에 여러 BModel을 연결할 수 있습니다. BM1688 단독·클러스터 명령은 위 배포 매트릭스에 모았습니다.
 
@@ -333,15 +333,7 @@ RK3588 모듈은 장비가 로컬에서 실시간 추론을 수행하고 장기�
 
 **Ascend 310B / 310P 시스템 아키텍처**
 
-```mermaid
-flowchart TB
-    subgraph B["RUNTIME-ASCEND-310B"]
-        B1["FFmpeg"] --> B2["DVPP VDEC → VPC"] --> B3["AscendCL · 310B OM"] --> B4["YOLO + NMS → HTTP"]
-    end
-    subgraph P["RUNTIME-ASCEND-310P"]
-        P1["FFmpeg"] --> P2["DVPP VDEC → VPC"] --> P3["AscendCL · 310P OM"] --> P4["YOLO + NMS → HTTP"]
-    end
-```
+![Ascend 310B 및 310P 엣지 AI 추론 아키텍처](.image/ascend/ascend-310b-architecture.png)
 
 빌드 전에 칩에 맞는 CANN Toolkit과 드라이버를 설치합니다. 각 모듈에는 소스 코드, 빌드 스크립트, 작업 설정과 systemd 서비스가 따로 들어 있습니다. 저장소 루트에서 해당 칩의 명령을 실행합니다. `npu-smi info`로 SoC 모델을 확인한 후 그 모델용으로 컴파일한 `.om`을 준비합니다.
 

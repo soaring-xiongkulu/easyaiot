@@ -317,9 +317,9 @@ RK3588 模块决定设备能否在本地实时推理并长期稳定运行；紧�
 - **接入平台但不绑死平台**：VIDEO 里选择“BM1688 · VPU + VPSS/BMCV + 双核 TPU”即可创建本机实时任务；告警仍按统一契约进入 MQTT → iot-sink 落库。独立交付时也可只装这个模块。
 - **性能有数可查**：每个任务暴露 `/health` 与 `/metrics`，真实显示推理帧数、推理耗时、错误和各环形队列丢帧；性能结论以盒子、BModel、batch、分辨率和 SDK 的现场实测为准。
 
-**BM1688 系统架构**
+**BM1684 / BM1688 系统架构**
 
-![BM1688 双核 TPU 边缘 AI 模块架构图](.image/bm1688/bm1688-architecture.png)
+![BM1684 与 BM1688 边缘 AI 推理架构图](.image/bm1688/bm1688-architecture.png)
 
 每路摄像头对应一个受监管任务，配置中的 `model_path_1`、`model_path_2` 可让同一路视频经过多个 BModel。专用运行时不会启动无关模块；BM1688 的单体与集群命令已集中在上方部署矩阵。
 
@@ -333,15 +333,7 @@ RK3588 模块决定设备能否在本地实时推理并长期稳定运行；紧�
 
 **昇腾 310B / 310P 系统架构**
 
-```mermaid
-flowchart TB
-    subgraph B["RUNTIME-ASCEND-310B"]
-        B1["FFmpeg"] --> B2["DVPP VDEC → VPC"] --> B3["AscendCL · 310B OM"] --> B4["YOLO + NMS → HTTP"]
-    end
-    subgraph P["RUNTIME-ASCEND-310P"]
-        P1["FFmpeg"] --> P2["DVPP VDEC → VPC"] --> P3["AscendCL · 310P OM"] --> P4["YOLO + NMS → HTTP"]
-    end
-```
+![昇腾 310B 与 310P 边缘 AI 推理架构图](.image/ascend/ascend-310b-architecture.png)
 
 构建前安装与芯片匹配的 CANN Toolkit 和驱动。两个模块各自包含源码、构建脚本、任务配置和 systemd 服务。在仓库根目录执行与芯片匹配的命令。先用 `npu-smi info` 确认具体 SoC，再准备为该型号编译的 `.om`。
 

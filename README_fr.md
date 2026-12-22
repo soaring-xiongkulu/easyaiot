@@ -317,9 +317,9 @@ Rattaché au centre, le boîtier apparaît dans le menu indépendant **Edge Comp
 - VIDEO expose une cible BM1688 temps réel locale, avec persistance commune MQTT → iot-sink ; le runtime peut aussi être livré seul.
 - `/health` et `/metrics` donnent les mesures réelles : images, latence d'inférence, erreurs et pertes des anneaux.
 
-**Architecture système BM1688**
+**Architecture système BM1684 / BM1688**
 
-![Architecture du module Edge AI BM1688 à double cœur TPU](.image/bm1688/bm1688-architecture.png)
+![Architecture d’inférence Edge AI des BM1684 et BM1688](.image/bm1688/bm1688-architecture.png)
 
 Chaque caméra dispose d'une tâche supervisée ; `model_path_1`, `model_path_2`, etc. associent plusieurs BModels à un flux. Les commandes BM1688 autonome et cluster sont centralisées dans la matrice ci-dessus.
 
@@ -333,15 +333,7 @@ Chaque caméra dispose d'une tâche supervisée ; `model_path_1`, `model_path_2`
 
 **Architecture système Ascend 310B / 310P**
 
-```mermaid
-flowchart TB
-    subgraph B["RUNTIME-ASCEND-310B"]
-        B1["FFmpeg"] --> B2["DVPP VDEC → VPC"] --> B3["AscendCL · 310B OM"] --> B4["YOLO + NMS → HTTP"]
-    end
-    subgraph P["RUNTIME-ASCEND-310P"]
-        P1["FFmpeg"] --> P2["DVPP VDEC → VPC"] --> P3["AscendCL · 310P OM"] --> P4["YOLO + NMS → HTTP"]
-    end
-```
+![Architecture d’inférence Edge AI des Ascend 310B et 310P](.image/ascend/ascend-310b-architecture.png)
 
 Installez le CANN Toolkit et les pilotes correspondant à la puce avant la compilation. Chaque runtime possède son propre code source, ses scripts de compilation, sa configuration et son service systemd. Exécutez les commandes correspondant à votre puce depuis la racine du dépôt. Vérifiez le SoC avec `npu-smi info` et préparez un modèle `.om` compilé pour ce SoC.
 

@@ -321,9 +321,9 @@ When attached to a center, the box appears under the independent **Edge Computin
 - VIDEO exposes BM1688 as an explicit local realtime target, while alerts retain the common MQTT → iot-sink persistence contract. The runtime can also be delivered alone.
 - `/health` and `/metrics` report measured frames, inference time, errors and ring drops; throughput claims are tied to the actual box, BModel, batch, resolution, firmware and SDK.
 
-**BM1688 System Architecture**
+**BM1684 / BM1688 system architecture**
 
-![BM1688 dual-TPU edge AI module architecture](.image/bm1688/bm1688-architecture.png)
+![BM1684 and BM1688 edge AI inference architecture](.image/bm1688/bm1688-architecture.png)
 
 Each camera has one supervised task, while `model_path_1`, `model_path_2`, and so on bind multiple BModels to one stream. The dedicated runtime does not start unrelated modules; BM1688 standalone and cluster commands are centralized in the deployment matrix above.
 
@@ -337,15 +337,7 @@ Each camera has one supervised task, while `model_path_1`, `model_path_2`, and s
 
 **Ascend 310B / 310P system architecture**
 
-```mermaid
-flowchart TB
-    subgraph B["RUNTIME-ASCEND-310B"]
-        B1["FFmpeg"] --> B2["DVPP VDEC → VPC"] --> B3["AscendCL · 310B OM"] --> B4["YOLO + NMS → HTTP"]
-    end
-    subgraph P["RUNTIME-ASCEND-310P"]
-        P1["FFmpeg"] --> P2["DVPP VDEC → VPC"] --> P3["AscendCL · 310P OM"] --> P4["YOLO + NMS → HTTP"]
-    end
-```
+![Ascend 310B and 310P edge AI inference architecture](.image/ascend/ascend-310b-architecture.png)
 
 Install the CANN Toolkit and drivers for your chip before building. Each runtime ships its own source, build scripts, configuration and systemd service. Run the commands for your chip from the repository root. Check the exact SoC with `npu-smi info` and prepare a matching `.om` model.
 
