@@ -89,10 +89,15 @@ def _find_head_outputs(model, shapes: dict[str, list[int | str]], class_count: i
         score_candidates = []
         marker_box = f"/cv2.{branch}/"
         marker_score = f"/cv3.{branch}/"
+        box_weight = ["cv2", str(branch), "2", "weight"]
+        score_weight = ["cv3", str(branch), "2", "weight"]
         for index, node in enumerate(model.graph.node):
             if node.op_type != "Conv" or not node.output:
                 continue
             name = node.output[0]
+            # PyTorch's Dynamo exporter can rename tensors to conv2d_N while
+            # retaining the original parameter names on the final head layers.
+            weight = node.input[1].split(".")[-4:] if len(node.input) > 1 else []
             shape = shapes.get(name, [])
             if (
                 len(shape) == 4
@@ -102,9 +107,9 @@ def _find_head_outputs(model, shapes: dict[str, list[int | str]], class_count: i
                 and isinstance(shape[3], int)
                 and shape[2] == shape[3]
             ):
-                if marker_box in name and shape[1] % 4 == 0:
+                if (marker_box in name or weight == box_weight) and shape[1] % 4 == 0:
                     box_candidates.append((index, name, shape))
-                if marker_score in name and shape[1] == class_count:
+                if (marker_score in name or weight == score_weight) and shape[1] == class_count:
                     score_candidates.append((index, name, shape))
         if not box_candidates or not score_candidates:
             raise ValueError(f"cannot find final detection Conv outputs for branch {branch}")

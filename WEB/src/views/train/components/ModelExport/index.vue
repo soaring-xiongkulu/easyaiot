@@ -3,13 +3,12 @@
     <BasicTable 
       @register="registerTable" 
       v-if="state.isTableMode"
-      @field-value-change="handleTableFieldValueChange"
     >
       <template #toolbar>
         <Button 
           type="primary" 
           @click="handleExport"
-          :loading="exportLoading.onnx || exportLoading.openvino"
+          :loading="exportLoading"
           preIcon="ant-design:export-outlined"
         >
           导出模型
@@ -21,13 +20,14 @@
       <template #bodyCell="{ column, record }">
         <template v-if="column.dataIndex === 'format'">
           <a-tag :color="formatColors[record.format]" class="format-tag">
-            {{ formatLabels[record.format] || record.format?.toUpperCase() || '--' }}
+            {{ exportFormatLabel(record.format) }}
           </a-tag>
         </template>
         <template v-else-if="column.dataIndex === 'status'">
           <a-badge 
             :status="getStatusBadgeStatus(record.status)" 
             :text="statusLabels[record.status] || record.status"
+            :title="record.message || undefined"
             class="status-badge"
           />
         </template>
@@ -81,13 +81,12 @@
         @get-method="getMethod"
         @delete="handleDel"
         @download="handleDownload"
-        @field-value-change="handleFieldValueChange"
       >
         <template #header>
           <Button 
             type="primary" 
             @click="handleExport"
-            :loading="exportLoading.onnx || exportLoading.openvino"
+            :loading="exportLoading"
             preIcon="ant-design:export-outlined"
           >
             导出模型
@@ -102,12 +101,13 @@
       @register="registerExportModal" 
       @confirm="handleExportConfirm"
       :model-options="modelOptions"
+      :submitting="exportLoading"
     />
   </div>
 </template>
 
 <script lang="ts" setup name="ModelExport">
-import { reactive, ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import { reactive, ref, onMounted, onUnmounted } from 'vue';
 import { BasicTable, useTable } from '@/components/Table';
 import { useMessage } from '@/hooks/web/useMessage';
 import { getBasicColumns, getFormConfig } from './Data';
@@ -128,7 +128,8 @@ import {
   DeleteOutlined,
 } from '@ant-design/icons-vue';
 import dayjs from 'dayjs';
-import {message, Space} from 'ant-design-vue';
+import { exportFormatLabel, exportFormats } from './formats';
+import { Space } from 'ant-design-vue';
 import { Button } from '@/components/Button'
 import { formatModelVersionDisplay } from '../../utils/modelVersionUtils';
 defineOptions({ name: 'ModelExport' });
@@ -138,17 +139,7 @@ const { createMessage } = useMessage();
 // 导出确认弹框
 const [registerExportModal, { openModal: openExportModal, closeModal: closeExportModal }] = useModal();
 
-// 格式标签映射
-const formatLabels: Record<string, string> = {
-  onnx: 'ONNX',
-  openvino: 'OpenVINO',
-};
-
-// 格式颜色映射
-const formatColors: Record<string, string> = {
-  onnx: 'green',
-  openvino: 'cyan',
-};
+const formatColors: Record<string, string> = { onnx: 'green', openvino: 'cyan' };
 
 // 状态标签映射
 const statusLabels: Record<string, string> = {
@@ -177,13 +168,9 @@ const state = reactive({
 // 数据状态
 const models = ref<any[]>([]);
 const modelOptions = ref<any[]>([]);
-const exportLoading = reactive({
-  onnx: false,
-  openvino: false,
-});
+const exportLoading = ref(false);
 const pollingIntervals = ref<Map<number | string, NodeJS.Timeout>>(new Map());
 const modelsLoading = ref(false);
-const modelsLoaded = ref(false);
 
 const params = {};
 let cardListReload = () => {};
@@ -206,30 +193,17 @@ function handleDel(record: any) {
   cardListReload();
 }
 
-// 处理表单字段值变化（卡片模式，实时监听）
-function handleFieldValueChange(field: string, value: any) {
-  // 不再需要处理 model_id 变化
-}
-
-// 处理表格表单字段值变化（表格模式，实时监听）
-function handleTableFieldValueChange(field: string, value: any) {
-  // 不再需要处理 model_id 变化
-}
-
-// 判断是否为 pt 模型（可导出的模型）
-const isPtModel = (model: any): boolean => {
-  if (!model.model_path) {
-    return false;
-  }
-  
-  const modelPath = model.model_path.toLowerCase();
-  return !modelPath.endsWith('.onnx') && (modelPath.endsWith('.pt') || !model.onnx_model_path);
+const hasExportSource = (model: any): boolean => {
+  return [model.model_path, model.onnx_model_path].some((path) => {
+    if (!path) return false;
+    const [name, query] = String(path).split('?', 2);
+    const objectKey = new URLSearchParams(query).get('prefix') || name;
+    return /\.(pt|onnx)$/i.test(objectKey);
+  });
 };
 
-// 加载模型列表（只加载 pt 格式的模型）
 const loadModels = async () => {
-  // 如果正在加载或已加载，避免重复请求
-  if (modelsLoading.value || modelsLoaded.value) {
+  if (modelsLoading.value) {
     return;
   }
   
@@ -251,7 +225,7 @@ const loadModels = async () => {
       allModels = response;
     }
     
-    models.value = allModels.filter(isPtModel);
+    models.value = allModels.filter(hasExportSource);
     
     // 构建选项列表
     modelOptions.value = models.value.map((model: any) => ({
@@ -259,15 +233,12 @@ const loadModels = async () => {
       value: model.id,
     }));
     
-    modelsLoaded.value = true;
-    
     if (models.value.length === 0) {
-      createMessage.info('当前没有可导出的 pt 模型');
+      createMessage.info('当前没有可导出的 PT 或 ONNX 模型');
     }
   } catch (error: any) {
     console.error('加载模型列表失败:', error);
     createMessage.error('加载模型列表失败');
-    modelsLoaded.value = false; // 失败时重置，允许重试
   } finally {
     modelsLoading.value = false;
   }
@@ -381,57 +352,28 @@ const [registerTable, { reload, getForm }] = useTable({
 
 // 打开导出确认弹框
 const handleExport = () => {
-  // 打开确认弹框，让用户在弹框中选择模型和格式
+  void loadModels();
   openExportModal(true, {});
 };
 
-// 确认导出后执行实际导出
-const handleExportConfirm = async (data: {
+const handleExportConfirm = async ({ modelId, target, calibration }: {
   modelId: number;
-  format: 'onnx' | 'openvino';
+  target: string;
+  calibration: File[];
 }) => {
-  const { modelId, format } = data;
-
-  if (!modelId || !format) {
-    createMessage.warning('请选择PT模型和导出格式');
-    return;
-  }
-
-  exportLoading[format] = true;
+  exportLoading.value = true;
   try {
-    const res = await exportModel(modelId, format, {});
-    
-    // transformResponseHook 会在 code === 0 时返回 data 部分
-    // 所以 res 应该是 { task_id, export_id, ... } 格式
-    if (res) {
-      createMessage.success('导出任务已提交，请稍后刷新查看');
-      
-      // 关闭弹框
-      closeExportModal();
-      
-      // 刷新列表
-      handleSuccess();
-      
-      // 开始轮询状态
-      const taskId = res.task_id;
-      const exportId = res.export_id;
-      if (taskId) {
-        startPollingByTaskId(taskId);
-      } else if (exportId) {
-        startPolling(exportId);
-      }
-    } else {
-      throw new Error('导出失败');
-    }
+    const form = new FormData();
+    calibration.forEach((image) => form.append('calibration', image));
+    const result = await exportModel(modelId, target, calibration.length ? form : {});
+    createMessage.success('导出任务已提交');
+    closeExportModal();
+    handleSuccess();
+    startPolling(result.export_id);
   } catch (error: any) {
-    console.error('导出失败:', error);
     createMessage.error(error.message || '导出失败，请重试');
-    // 导出失败时，关闭弹框（弹框会自动重置状态）
-    setTimeout(() => {
-      closeExportModal();
-    }, 1500);
   } finally {
-    exportLoading[format] = false;
+    exportLoading.value = false;
   }
 };
 
@@ -467,38 +409,6 @@ const startPolling = (exportId: number) => {
   pollingIntervals.value.set(exportId, interval);
 };
 
-// 状态轮询（通过task_id）
-const startPollingByTaskId = (taskId: string) => {
-  if (pollingIntervals.value.has(taskId)) {
-    clearInterval(pollingIntervals.value.get(taskId)!);
-  }
-
-  const interval = setInterval(async () => {
-    try {
-      const statusRes = await getExportStatus(taskId);
-      
-      // transformResponseHook 会在 code === 0 时返回 data 部分
-      // 所以 statusRes 应该是 { status, ... } 格式
-      if (statusRes && (statusRes.status === 'COMPLETED' || statusRes.status === 'FAILED')) {
-        clearInterval(interval);
-        pollingIntervals.value.delete(taskId);
-        
-        if (statusRes.status === 'FAILED') {
-          createMessage.error(`导出失败: ${statusRes.error || '未知错误'}`);
-        } else {
-          createMessage.success('导出完成');
-        }
-        
-        handleSuccess();
-      }
-    } catch (error) {
-      console.error('状态检查失败', error);
-    }
-  }, 5000);
-
-  pollingIntervals.value.set(taskId, interval);
-};
-
 // 下载导出文件
 const handleDownload = async (record: any) => {
   if (record.status !== 'COMPLETED') {
@@ -525,7 +435,7 @@ const handleDownload = async (record: any) => {
     link.href = url;
     
     // 从响应头或记录中获取文件名
-    const fileName = `${record.model_id || 'model'}_${record.format}.${getFileExtension(record.format)}`;
+    const fileName = `${record.model_id || 'model'}_${record.format}${exportFormats[record.format]?.extension || '.bin'}`;
     link.download = fileName;
     
     document.body.appendChild(link);
@@ -554,15 +464,6 @@ const handleDelete = async (record: any) => {
     console.error('删除失败:', error);
     createMessage.error(error.message || '删除失败，请重试');
   }
-};
-
-// 获取文件扩展名
-const getFileExtension = (format: string): string => {
-  const extensions: Record<string, string> = {
-    onnx: 'onnx',
-    openvino: 'zip', // OpenVINO导出为目录，通常打包为zip
-  };
-  return extensions[format] || 'bin';
 };
 
 // 格式化日期

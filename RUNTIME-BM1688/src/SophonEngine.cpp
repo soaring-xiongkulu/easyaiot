@@ -397,9 +397,13 @@ std::vector<Detection> SophonEngine::decodeOutput(
     const bool yoloV5 = !channelsFirst && dim2 == classes + 5;
     const bool fused = endToEndOutput_;
 #else
-    const bool channelsFirst = dim1 >= 6 && dim1 <= 512 && dim2 > dim1;
+    const int attributesWithLabels = static_cast<int>(classes_.size()) + 4;
+    const bool denseFirst = dim1 == attributesWithLabels && dim2 > dim1;
+    const bool denseLast = dim2 == attributesWithLabels && dim1 > dim2;
+    const bool channelsFirst = denseFirst ||
+        (!denseLast && dim1 >= 6 && dim1 <= 512 && dim2 > dim1);
     const bool yoloV5 = false;
-    const bool fused = (channelsFirst ? dim1 : dim2) == 6;
+    const bool fused = !denseFirst && !denseLast && (channelsFirst ? dim1 : dim2) == 6;
 #endif
     const int candidates = channelsFirst ? dim2 : dim1;
     const int attributes = channelsFirst ? dim1 : dim2;

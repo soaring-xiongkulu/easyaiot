@@ -8,6 +8,7 @@ import shutil
 import zipfile
 import tempfile
 import posixpath
+from pathlib import Path
 from flask import current_app
 from minio import Minio
 from minio.error import S3Error
@@ -216,6 +217,23 @@ class ModelService:
         Returns:
             tuple: (success: bool, error_message: str or None)
         """
+        from app.utils.service_urls import minio_storage_enabled
+
+        if not minio_storage_enabled():
+            from app.services.local_storage_service import local_object_path
+
+            try:
+                directory = Path(local_object_path(bucket_name, object_prefix))
+                files = [path for path in directory.rglob('*') if path.is_file() and not path.is_symlink()]
+                if not files:
+                    return False, f'本地目录不存在: {bucket_name}/{object_prefix}'
+                with zipfile.ZipFile(destination_zip_path, 'w', zipfile.ZIP_DEFLATED) as archive:
+                    for path in files:
+                        archive.write(path, path.relative_to(directory))
+                return True, None
+            except (OSError, ValueError) as error:
+                return False, str(error)
+
         try:
             minio_client = ModelService.get_minio_client()
             
@@ -348,6 +366,22 @@ class ModelService:
         Returns:
             tuple: (success: bool, error_message: str or None)
         """
+        from app.utils.service_urls import minio_storage_enabled
+
+        if not minio_storage_enabled():
+            from app.services.local_storage_service import local_object_path
+
+            try:
+                destination = Path(local_object_path(bucket_name, object_prefix))
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
+                    staging = Path(temp) / 'objects'
+                    shutil.copytree(local_dir, staging)
+                    staging.replace(destination)
+                return True, None
+            except (OSError, ValueError) as error:
+                return False, str(error)
+
         try:
             minio_client = ModelService.get_minio_client()
 
@@ -482,6 +516,13 @@ class ModelService:
         if not minio_storage_enabled():
             from app.services.local_storage_service import delete_local_object, local_object_path
             path = local_object_path(bucket_name, object_name)
+            if object_name.endswith('/') and os.path.isdir(path):
+                try:
+                    shutil.rmtree(path)
+                    return True
+                except OSError:
+                    current_app.logger.exception('删除本地对象目录失败: %s/%s', bucket_name, object_name)
+                    return False
             if not os.path.isfile(path):
                 return True
             deleted = delete_local_object(bucket_name, object_name)

@@ -276,8 +276,11 @@ std::vector<Detection> TensorRtSession::decode(const DeviceFrame& frame,
     if (dims.nbDims != 3 || dims.d[0] != 1) {
         throw std::runtime_error("unsupported TensorRT YOLO output shape");
     }
-    const bool fused = dims.d[2] == 6;
-    const bool attributesLast = fused || dims.d[2] >= 6;
+    const int attributesWithLabels = static_cast<int>(model_.classes_.size()) + 4;
+    const bool denseFirst = dims.d[1] == attributesWithLabels && dims.d[2] > dims.d[1];
+    const bool denseLast = dims.d[2] == attributesWithLabels && dims.d[1] > dims.d[2];
+    const bool fused = !denseFirst && !denseLast && dims.d[2] == 6;
+    const bool attributesLast = denseLast || (!denseFirst && (fused || dims.d[2] >= 6));
     const int boxes = attributesLast ? dims.d[1] : dims.d[2];
     const int attributes = attributesLast ? dims.d[2] : dims.d[1];
     if ((!fused && attributes < 5) || boxes <= 0) {

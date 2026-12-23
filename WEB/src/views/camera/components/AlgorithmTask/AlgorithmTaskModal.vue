@@ -459,6 +459,9 @@ function isModelCompatibleWithProfile(model: any, profile: string): boolean {
   if (Number.isFinite(id) && id < 0) {
     return isHardwareRuntimeTarget(profile) ? id === -2 : true;
   }
+  if (isHardwareRuntimeTarget(profile) && model?.runtime_artifacts?.[profile]) {
+    return true;
+  }
   const hasRknn = modelHasRknnWeights(model);
   const hasBmodel = modelHasBmodelWeights(model);
   const hasTensorRt = modelHasTensorRtWeights(model);
@@ -485,6 +488,7 @@ function modelOptionLabel(model: any, profile: string): string {
     if (state === 'unverified') return `${base}（尚未验证执行位置的权重）`;
     if (state === 'registered') return `${base}（已登记原生权重）`;
     if (state === 'missing') return `${base}（执行位置缺少对应权重）`;
+    if (model?.runtime_artifacts?.[profile]) return `${base}（已导出原生权重）`;
     if (id > 0 && !isModelCompatibleWithProfile(model, profile)) return `${base}（待校验权重）`;
   }
   if (profile === 'rk3588' && modelHasRknnWeights(model)) {

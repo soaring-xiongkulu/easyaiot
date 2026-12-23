@@ -364,6 +364,43 @@ class RknnRuntimeIniTest(unittest.TestCase):
 
 
 class BModelRuntimeIniTest(unittest.TestCase):
+    def test_exported_bmodels_use_separate_objects_and_cache_paths(self):
+        from app.services.runtime_placement_service import model_availability, resolve_local_native_model
+
+        refs = {chip: f'exports/model_7/{chip}/test/model.bmodel' for chip in ('bm1684', 'bm1688')}
+        record = {'runtime_artifacts': refs, 'class_names': ['cat', 'dog']}
+
+        def download(bucket, key, destination):
+            self.assertEqual(bucket, 'export-bucket')
+            Path(destination).write_text(key, encoding='utf-8')
+            return True, None
+
+        with tempfile.TemporaryDirectory() as directory, patch(
+            'app.services.minio_service.ModelService.download_from_minio', side_effect=download,
+        ) as storage, patch.object(rcs, '_fetch_model_record', return_value=record) as lookup:
+            model_dir = Path(directory)
+            (Path(directory) / 'model.bmodel').write_bytes(b'legacy')
+            for chip in refs:
+                weight, labels = resolve_local_native_model(7, chip, model_dir)
+                self.assertEqual(Path(weight).parent.parent.name, chip)
+                self.assertEqual(Path(weight).read_text(), refs[chip])
+                self.assertEqual(Path(labels).read_text(), 'cat\ndog\n')
+                resolve_local_native_model(7, chip, model_dir)
+            lookup.return_value = None
+            for chip in refs:
+                weight, labels = resolve_local_native_model(7, chip, model_dir)
+                self.assertEqual(Path(weight).read_text(), refs[chip])
+                self.assertEqual(Path(labels).read_text(), 'cat\ndog\n')
+            with patch.object(rcs, '_resolve_custom_model_dir', return_value=model_dir):
+                self.assertEqual(model_availability('bm1688', [7]), {7: 'cached'})
+            lookup.return_value = {'runtime_artifacts': {'bm1684': refs['bm1684']}}
+            weight, _ = resolve_local_native_model(7, 'bm1688', model_dir, default_labels=model_dir / 'coco.names')
+            self.assertEqual(Path(weight).read_bytes(), b'legacy')
+            lookup.return_value = None
+            self.assertIsNone(resolve_local_native_model(7, 'bm1688', model_dir))
+            self.assertIsNotNone(resolve_local_native_model(7, 'bm1684', model_dir))
+            self.assertEqual(storage.call_count, 2)
+
     def test_bm1684_uses_own_builtin_and_generates_single_lane_ini(self):
         task = RknnRuntimeIniTest()._task()
         task.runtime_target = 'bm1684'
@@ -557,15 +594,14 @@ class AscendRuntimeTaskTest(unittest.TestCase):
             self.assertNotIn('rtmp_url', config['video'])
             self.assertNotIn('mqtt', config)
 
-    def test_cached_om_has_ordered_labels_and_needs_no_model_service(self):
+    def test_cached_om_has_ordered_labels_when_model_service_is_unavailable(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
             model, names = directory / 'model.om', directory / 'model.names'
             model.write_bytes(b'om')
             names.write_text('person\ncar\n', encoding='utf-8')
-            with patch.object(rcs, '_fetch_model_record') as lookup:
+            with patch.object(rcs, '_fetch_model_record', return_value=None):
                 self.assertEqual(rcs._resolve_ascend_model(7, directory), (str(model), str(names)))
-            lookup.assert_not_called()
 
     def test_launch_sources_cann_from_the_selected_module(self):
         with tempfile.TemporaryDirectory() as tmp:

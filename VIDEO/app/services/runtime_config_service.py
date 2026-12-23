@@ -1346,17 +1346,11 @@ def _rknn_names_path(model_path: Path, default_names: Path) -> str:
     return str(sibling if sibling.is_file() else default_names)
 
 
-def _download_rknn_model(model_id: int, model_dir: Path, default_names: Path) -> Optional[Tuple[str, str]]:
-    from app.services.runtime_placement_service import materialize_registered_model
-
-    return materialize_registered_model(model_id, RUNTIME_TARGET_RK3588, model_dir, default_names)
-
-
 def _resolve_rknn_models_with_ids(
     task: AlgorithmTask, prefer_cluster: bool = False
 ) -> List[Tuple[Optional[int], str, str]]:
     """解析 RK3588 专用模型；绝不接受 ONNX/PT，也不做 CPU 回退。"""
-    from app.services.runtime_placement_service import local_cached_models
+    from app.services.runtime_placement_service import local_cached_models, resolve_local_native_model
 
     root = _repo_root()
     module_root = root / 'RUNTIME-RK3588'
@@ -1403,15 +1397,14 @@ def _resolve_rknn_models_with_ids(
         if model_dir is None:
             unresolved.append(model_id)
             continue
-        model_path = next(local_cached_models(model_dir, RUNTIME_TARGET_RK3588), None)
-        if model_path is not None:
-            resolved.append((model_id, str(model_path), _rknn_names_path(model_path, default_names)))
-            continue
         if not prefer_cluster:
-            materialized = _download_rknn_model(model_id, model_dir, default_names)
+            materialized = resolve_local_native_model(model_id, RUNTIME_TARGET_RK3588, model_dir, default_names)
             if materialized:
                 resolved.append((model_id, materialized[0], materialized[1]))
                 continue
+        elif (model_path := next(local_cached_models(model_dir, RUNTIME_TARGET_RK3588), None)) is not None:
+            resolved.append((model_id, str(model_path), _rknn_names_path(model_path, default_names)))
+            continue
         if prefer_cluster:
             resolved.append((model_id, str(model_dir / 'model.rknn'), str(model_dir / 'model.names')))
             continue
@@ -1442,19 +1435,11 @@ def _bmodel_names_path(model_path: Path, default_names: Path) -> str:
     return str(sibling if sibling.is_file() else default_names)
 
 
-def _download_bmodel(
-    model_id: int, model_dir: Path, default_names: Path
-) -> Optional[Tuple[str, str]]:
-    from app.services.runtime_placement_service import materialize_registered_model
-
-    return materialize_registered_model(model_id, target, model_dir, default_names)
-
-
 def _resolve_bmodel_models_with_ids(
     task: AlgorithmTask, prefer_cluster: bool = False, *, target: str = RUNTIME_TARGET_BM1688
 ) -> List[Tuple[Optional[int], str, str]]:
     """解析与 Sophon 运行时对应的 BModel，最终由目标芯片的 BMRuntime 校验权重。"""
-    from app.services.runtime_placement_service import local_cached_models
+    from app.services.runtime_placement_service import local_cached_models, resolve_local_native_model
 
     chip = target.upper()
     module = runtime_module_name(target)
@@ -1512,15 +1497,14 @@ def _resolve_bmodel_models_with_ids(
         if model_dir is None:
             unresolved.append(model_id)
             continue
-        model_path = next(local_cached_models(model_dir, target), None)
-        if model_path is not None:
-            resolved.append((model_id, str(model_path), _bmodel_names_path(model_path, default_names)))
-            continue
         if not prefer_cluster:
-            materialized = _download_bmodel(model_id, model_dir, default_names, target)
+            materialized = resolve_local_native_model(model_id, target, model_dir, default_names)
             if materialized:
                 resolved.append((model_id, materialized[0], materialized[1]))
                 continue
+        elif (model_path := next(local_cached_models(model_dir, target), None)) is not None:
+            resolved.append((model_id, str(model_path), _bmodel_names_path(model_path, default_names)))
+            continue
         if prefer_cluster:
             resolved.append((model_id, str(model_dir / 'model.bmodel'), str(model_dir / 'model.names')))
             continue
@@ -1551,19 +1535,11 @@ def _tensorrt_names_path(model_path: Path, default_names: Path) -> str:
     return str(sibling if sibling.is_file() else default_names)
 
 
-def _download_tensorrt_model(
-    model_id: int, model_dir: Path, default_names: Path
-) -> Optional[Tuple[str, str]]:
-    from app.services.runtime_placement_service import materialize_registered_model
-
-    return materialize_registered_model(model_id, RUNTIME_TARGET_NVIDIA, model_dir, default_names)
-
-
 def _resolve_tensorrt_models_with_ids(
     task: AlgorithmTask, prefer_cluster: bool = False
 ) -> List[Tuple[Optional[int], str, str]]:
     """解析 NVIDIA 专用静态 engine；不接受 ONNX/PT，也不进行现场构建。"""
-    from app.services.runtime_placement_service import local_cached_models
+    from app.services.runtime_placement_service import local_cached_models, resolve_local_native_model
 
     module_root = _repo_root() / 'RUNTIME-NVIDIA'
     default_names = module_root / 'models' / 'coco.names'
@@ -1614,16 +1590,14 @@ def _resolve_tensorrt_models_with_ids(
         if model_dir is None:
             unresolved.append(model_id)
             continue
-        model_path = next(local_cached_models(model_dir, RUNTIME_TARGET_NVIDIA), None)
-        if model_path is not None:
-            resolved.append((model_id, str(model_path),
-                             _tensorrt_names_path(model_path, default_names)))
-            continue
         if not prefer_cluster:
-            materialized = _download_tensorrt_model(model_id, model_dir, default_names)
+            materialized = resolve_local_native_model(model_id, RUNTIME_TARGET_NVIDIA, model_dir, default_names)
             if materialized:
                 resolved.append((model_id, materialized[0], materialized[1]))
                 continue
+        elif (model_path := next(local_cached_models(model_dir, RUNTIME_TARGET_NVIDIA), None)) is not None:
+            resolved.append((model_id, str(model_path), _tensorrt_names_path(model_path, default_names)))
+            continue
         unresolved.append(model_id)
     if unresolved:
         raise ValueError(
@@ -1645,15 +1619,9 @@ def _resolve_tensorrt_models_with_ids(
 def _resolve_ascend_model(
     model_id: int, model_dir: Path, target: str = RUNTIME_TARGET_ASCEND_310B,
 ) -> Tuple[str, str]:
-    from app.services.runtime_placement_service import (
-        _local_labels, local_cached_models, materialize_registered_model,
-    )
+    from app.services.runtime_placement_service import resolve_local_native_model
 
-    for path in local_cached_models(model_dir, target):
-        labels = _local_labels(path)
-        if labels:
-            return str(path), str(labels)
-    resolved = materialize_registered_model(model_id, target, model_dir)
+    resolved = resolve_local_native_model(model_id, target, model_dir)
     if resolved:
         return resolved
     raise ValueError(f'昇腾模型 {model_id} 不可用，请登记与设备型号匹配的 ATC .om 模型和类别标签')

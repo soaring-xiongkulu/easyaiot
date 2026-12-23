@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shlex
 import subprocess
 import tempfile
@@ -38,8 +39,10 @@ HARDWARE_MODELS = {
 def registered_artifacts(record, target):
     """识别登记的原生权重，兼容相对对象键与 MinIO 下载链接。"""
     profile = HARDWARE_MODELS[target]
-    for field in profile.fields:
-        ref = str(record.get(field) or '').strip()
+    exported = exported_artifact(record, target)
+    references = (exported,) if exported else (record.get(field) for field in profile.fields)
+    for value in references:
+        ref = str(value or '').strip()
         if not ref:
             continue
         keys = config._resolve_object_ref_candidates(ref)
@@ -47,6 +50,11 @@ def registered_artifacts(record, target):
         suffix = Path(filename).suffix.lower()
         if suffix in profile.suffixes:
             yield ref, suffix, keys
+
+
+def exported_artifact(record, target):
+    exports = record.get('runtime_artifacts')
+    return exports.get(target) if isinstance(exports, dict) else None
 
 
 def check_node_runtime(node_id, target, model_ids=()):
@@ -128,10 +136,32 @@ def _local_labels(weight):
     return None
 
 
-def materialize_registered_model(model_id, target, directory, default_labels=None):
+def _cached_export(directory, target, default_labels=None):
+    if directory is None:
+        return None
+    target_dir = directory / target
+    try:
+        key = (target_dir / '.active-export').read_text(encoding='ascii').strip()
+    except (OSError, UnicodeError):
+        return None
+    if not re.fullmatch(r'[0-9a-f]{24}', key):
+        return None
+    for weight in local_cached_models(target_dir / key, target):
+        labels = _local_labels(weight) or default_labels
+        if labels:
+            return str(weight), str(labels)
+    return None
+
+
+def materialize_registered_model(model_id, target, directory, default_labels=None, *, record=None):
     from app.services.minio_service import ModelService
 
-    record = config._fetch_model_record(model_id) or {}
+    if record is None:
+        record = config._fetch_model_record(model_id) or {}
+    exported = exported_artifact(record, target)
+    if exported:
+        key_id = hashlib.sha256(exported.encode()).hexdigest()[:24]
+        directory = directory / target / key_id
     directory.mkdir(parents=True, exist_ok=True)
     labels = config._write_names_file(directory, record)
     for ref, suffix, keys in registered_artifacts(record, target):
@@ -143,6 +173,8 @@ def materialize_registered_model(model_id, target, directory, default_labels=Non
         if not keys or not (labels or default_labels):
             continue
         destination = directory / f'model{suffix}'
+        if exported and destination.is_file() and destination.stat().st_size:
+            return str(destination), str(labels or default_labels)
         for bucket, key in keys:
             with tempfile.TemporaryDirectory(dir=directory) as staging:
                 download = Path(staging) / destination.name
@@ -153,8 +185,43 @@ def materialize_registered_model(model_id, target, directory, default_labels=Non
     return None
 
 
-def _local_model_exists(model_id, target):
+def resolve_local_native_model(model_id, target, directory, default_labels=None):
+    record = config._fetch_model_record(model_id) or {}
+    target_dir = directory / target
+    active_export = target_dir / '.active-export'
+    if exported_artifact(record, target):
+        result = materialize_registered_model(model_id, target, directory, default_labels, record=record)
+        if result and Path(result[0]).parent.parent == target_dir:
+            try:
+                with tempfile.TemporaryDirectory(dir=target_dir) as staging:
+                    marker = Path(staging) / active_export.name
+                    marker.write_text(Path(result[0]).parent.name, encoding='ascii')
+                    marker.replace(active_export)
+            except OSError:
+                logger.warning('无法记录本地模型缓存 model_id=%s target=%s', model_id, target, exc_info=True)
+        return result
+    if 'runtime_artifacts' in record:
+        # The registry can explicitly remove a target export.
+        try:
+            active_export.unlink(missing_ok=True)
+        except OSError:
+            logger.warning('无法清除本地模型缓存记录 model_id=%s target=%s', model_id, target, exc_info=True)
+    else:
+        cached = _cached_export(directory, target, default_labels)
+        if cached:
+            return cached
+    # Keep legacy on-disk deployments usable when no explicit export is registered.
+    for path in local_cached_models(directory, target):
+        labels = _local_labels(path) or default_labels
+        if labels:
+            return str(path), str(labels)
+    return materialize_registered_model(model_id, target, directory, default_labels, record=record)
+
+
+def _local_model_exists(model_id, target, *, allow_cached_export=False):
     directory = config._resolve_custom_model_dir(model_id, prefer_cluster=False)
+    if allow_cached_export and _cached_export(directory, target):
+        return True
     return any(target not in config.ASCEND_RUNTIME_TARGETS or _local_labels(path)
                for path in local_cached_models(directory, target))
 
@@ -176,13 +243,14 @@ def model_availability(target, model_ids, *, node_id=None, check=None):
         if model_id <= 0:
             result[model_id] = 'missing'
             continue
+        record = config._fetch_model_record(model_id) or {}
+        exported = exported_artifact(record, target)
         cached = _remote_cached_model(check or {}, model_id, target)
-        if (cached and (cached[1] or target not in config.ASCEND_RUNTIME_TARGETS)) or (
-            not node_id and _local_model_exists(model_id, target)
-        ):
+        if not exported and ((cached and (cached[1] or target not in config.ASCEND_RUNTIME_TARGETS)) or (
+            not node_id and _local_model_exists(model_id, target, allow_cached_export='runtime_artifacts' not in record)
+        )):
             result[model_id] = 'cached'
             continue
-        record = config._fetch_model_record(model_id) or {}
         has_labels = target not in config.ASCEND_RUNTIME_TARGETS or config._record_class_names(record)
         registered = any(
             (keys and has_labels) or (
@@ -221,14 +289,14 @@ def _remote_models(target, model_ids, check):
     model_root = Path(os.getenv('NODE_REMOTE_VIDEO_ROOT', '/opt/easyaiot/VIDEO')) / 'data' / 'models'
     models, artifacts = [], []
     for model_id in model_ids:
+        record = (config._fetch_model_record(model_id) or {}) if model_id > 0 else {}
         cached = _remote_cached_model(check, model_id, target)
-        if cached and (cached[1] or target not in config.ASCEND_RUNTIME_TARGETS):
+        if not exported_artifact(record, target) and cached and (cached[1] or target not in config.ASCEND_RUNTIME_TARGETS):
             weight, labels = cached
             models.append((model_id, weight, labels or module_labels))
             continue
         if model_id == -2:
             raise ValueError(f'目标节点缺少 {config.runtime_module_name(target)} 的内置模型或类别文件')
-        record = config._fetch_model_record(model_id) or {}
         labels = config._record_class_names(record)
         if target in config.ASCEND_RUNTIME_TARGETS and not labels:
             raise ValueError(f'昇腾模型 {model_id} 缺少按训练索引登记的类别标签')

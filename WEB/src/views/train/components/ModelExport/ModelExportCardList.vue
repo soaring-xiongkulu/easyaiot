@@ -26,7 +26,7 @@
                   <!-- 格式图标 -->
                   <div class="export-format-container" :class="`format-${item.format}`">
                     <div class="format-icon">
-                      {{ item.format === 'onnx' ? 'ONNX' : 'OpenVINO' }}
+                      {{ exportFormatLabel(item.format) }}
                     </div>
                   </div>
 
@@ -42,7 +42,7 @@
                     <Tag :class="`status-tag status-${item.status?.toLowerCase()}`">{{ getStatusText(item.status) }}</Tag>
                   </div>
 
-                  <div class="export-info">
+                  <div class="export-info" :title="item.message || undefined">
                     <div class="info-item">
                       <span class="info-label">导出时间:</span>
                       <span class="info-value">{{ formatDateTime(item.created_at) }}</span>
@@ -86,6 +86,7 @@ import {BasicForm, useForm} from '@/components/Form';
 import {propTypes} from '@/utils/propTypes';
 import {isFunction} from '@/utils/is';
 import {DeleteOutlined, DownloadOutlined} from '@ant-design/icons-vue';
+import { exportFormatLabel, exportFormatOptions } from './formats';
 import { formatModelVersionDisplay } from '../../utils/modelVersionUtils';
 
 defineOptions({name: 'ModelExportCardList'})
@@ -107,6 +108,12 @@ const state = reactive({
 
 const [registerForm, {validate, updateSchema}] = useForm({
   schemas: [
+    {
+      field: 'format',
+      label: '目标',
+      component: 'Select',
+      componentProps: { allowClear: true, options: exportFormatOptions },
+    },
     {
       field: `status`,
       label: `状态`,

@@ -15,6 +15,7 @@ from flask import Blueprint, request, jsonify, send_file
 from flask import redirect, url_for, flash, render_template
 from sqlalchemy import or_
 from app.services.minio_service import ModelService
+from app.services.model_conversion_service import registered_artifacts
 from app.utils.yolo_validator import validate_yolo_model
 from app.utils.image_utils import download_default_model_image
 from app.utils.model_class_utils import (
@@ -266,6 +267,9 @@ def models():
             ]
             total = pagination.total
 
+        artifacts = registered_artifacts([item['id'] for item in model_list])
+        for item in model_list:
+            item['runtime_artifacts'] = artifacts.get(item['id'], {})
         return jsonify({
             'code': 0,
             'msg': 'success',
@@ -1280,6 +1284,7 @@ def get_model(model_id):
                 'tensorrt_model_path': model.tensorrt_model_path,
                 'openvino_model_path': model.openvino_model_path,
                 'rknn_model_path': model.rknn_model_path,
+                'runtime_artifacts': registered_artifacts([model.id]).get(model.id, {}),
                 **_serialize_model_class_fields(model),
                 **_serialize_model_provenance(model),
             },

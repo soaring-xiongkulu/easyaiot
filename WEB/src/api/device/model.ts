@@ -217,9 +217,27 @@ export const streamInferenceProgress = (recordId: number) => {
 };
 
 // ================= 导出接口优化 =================
-export const exportModel = (modelId, format, params) => {
+export interface ModelExportTarget {
+  target: string;
+  label: string;
+  extension: string;
+  installed: boolean;
+  ready?: boolean;
+  requires_calibration: boolean;
+  precision?: string;
+  detail?: string;
+  message?: string;
+}
+
+export const getModelExportTargets = (): Promise<ModelExportTarget[]> =>
+  commonApi('get', `${Api.Export}/targets`);
+
+export const getModelExportTarget = (target: string): Promise<ModelExportTarget> =>
+  commonApi('get', `${Api.Export}/targets`, { params: { target }, timeout: 20_000 });
+
+export const exportModel = (modelId: number, format: string, params: FormData | Record<string, unknown>) => {
   // 后端路径: /model/export/<model_id>/export/<format>
-  return commonApi('post', `${Api.Export}/${modelId}/export/${format}`, {data: params});
+  return commonApi('post', `${Api.Export}/${modelId}/export/${format}`, { data: params, timeout: 120_000 });
 };
 
 export const downloadExportedModel = (exportId) => {

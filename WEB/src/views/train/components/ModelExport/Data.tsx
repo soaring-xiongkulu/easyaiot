@@ -1,4 +1,5 @@
 import {BasicColumn, FormProps} from "@/components/Table";
+import { exportFormatLabel, exportFormatOptions } from './formats';
 import { formatModelVersionDisplay } from '../../utils/modelVersionUtils';
 
 export function getBasicColumns(): BasicColumn[] {
@@ -29,13 +30,7 @@ export function getBasicColumns(): BasicColumn[] {
       dataIndex: 'format',
       width: 120,
       align: 'center',
-      customRender: ({text}) => {
-        const formatMap: Record<string, string> = {
-          'onnx': 'ONNX',
-          'openvino': 'OpenVINO',
-        };
-        return formatMap[text] || text?.toUpperCase() || '--';
-      },
+      customRender: ({text}) => exportFormatLabel(text),
     },
     {
       title: '状态',
@@ -75,6 +70,12 @@ export function getFormConfig(): Partial<FormProps> {
     baseColProps: {span: 6},
     actionColOptions: {span: 6}, // 按钮占6列，与字段在同一行
     schemas: [
+      {
+        field: 'format',
+        label: '目标',
+        component: 'Select',
+        componentProps: { allowClear: true, options: exportFormatOptions },
+      },
       {
         field: `model_name`,
         label: `模型名称`,

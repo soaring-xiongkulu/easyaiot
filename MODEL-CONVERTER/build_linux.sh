@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+case "${1:-}" in
+  all) targets=(rk3588 bm1684 bm1688 ascend310b ascend310p nvidia openvino) ;;
+  rk3588|bm1684|bm1688|ascend310b|ascend310p|nvidia|openvino) targets=("$1") ;;
+  *) echo "Usage: $0 <all|rk3588|bm1684|bm1688|ascend310b|ascend310p|nvidia|openvino> [install-root]" >&2; exit 2 ;;
+esac
+prefix="${2:-$root/build}"
+staging="$(mktemp -d)"
+trap 'rm -rf -- "$staging"' EXIT
+for target in "${targets[@]}"; do
+  module="$prefix/$target"
+  install -d "$module/libexec"
+  install -m 0644 "$root/protocol.py" "$staging/protocol.py"
+  install -m 0644 "$root/$target/converter.py" "$staging/__main__.py"
+  case "$target" in
+    rk3588)
+      install -m 0644 "$root/../RUNTIME-RK3588/scripts/"{optimize_yolo_onnx,convert_rknn_model}.py "$module/libexec/"
+      ;;
+    ascend310b|ascend310p)
+      chip="${target^^}"
+      install -m 0644 "$root/../RUNTIME-ASCEND-310${chip: -1}/scripts/"{cann_env,convert_om}.sh "$module/libexec/"
+      ;;
+    nvidia)
+      install -m 0644 "$root/../RUNTIME-NVIDIA/scripts/build_engine.sh" "$module/libexec/"
+      ;;
+    openvino)
+      install -m 0644 "$root/openvino/export_openvino.py" "$module/libexec/"
+      ;;
+  esac
+  python3 -m zipapp "$staging" --python '/usr/bin/env python3' --output "$module/CONVERTER.new"
+  mv -f -- "$module/CONVERTER.new" "$module/CONVERTER"
+done
