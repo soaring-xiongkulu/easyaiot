@@ -52,6 +52,8 @@ EasyAIoT는 통합 데이터·이벤트 기반 위에서 현장 장치, 엣지 �
     <a href=".image/easyaiot-platform-architecture.png"><img src=".image/easyaiot-platform-architecture.png" width="100%" alt="EasyAIoT 다중 칩 통합 플랫폼 전체 아키텍처"></a>
 </div>
 
+[모듈 데이터 흐름](#architecture-data-flow) · [제로샷 라벨링과 YOLO 후속 작업](#architecture-labeling) · [멀티칩 모델 배포](#architecture-model-delivery) · [클라우드·엣지 배포와 작업 스케줄링](#architecture-deployment) · [알람 처리와 증거 자료](#architecture-alert-evidence)
+
 ### MODEL-CONVERTER 멀티칩 모델 배포
 
 **모델 학습 → 모델 내보내기**에서 등록된 PT 또는 ONNX 모델과 내보내기 대상을 선택합니다. AI는 요청 시 대상 툴체인을 확인하고 실행합니다. 플랫폼에서 작업 진행 상태를 확인하고 결과물을 다운로드할 수 있습니다. 대상별 툴체인을 독립적으로 배포하고 업데이트할 수 있어 SDK 버전 충돌을 줄입니다.
@@ -862,27 +864,35 @@ Java는 안정적이고 신뢰할 수 있는 플랫폼 아키텍처 구축에 �
 
 ![EasyAIoT 기술 아키텍처와 언어별 역할](.image/iframe2.jpg)
 
+<a name="architecture-data-flow"></a>
+
 ### 🔄 모듈 데이터 흐름
 
-<img src=".image/iframe3.jpg" alt="EasyAIoT 플랫폼 아키텍처" style="max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+![모듈 데이터 흐름](.image/iframe3.jpg)
+
+<a name="architecture-labeling"></a>
 
 ### 🤖 제로샷 라벨링 기술
 
-<p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
-대형 모델을 기반으로 제로샷 라벨링 기술 시스템을 혁신적으로 구축합니다 (이상적으로는 인공 라벨링 단계를 완전히 제거하여 라벨링 프로세스의 자동화를 실현). 이 기술은 대형 모델을 통해 초기 데이터를 생성하고 프롬프트 기술을 통해 자동 라벨링을 완료한 후, 인-기 협업 검증(옵션)을 통해 데이터 품질을 보장합니다. 그런 다음 초기 소형 모델을 학습시킵니다. 이 소형 모델은 지속적인 반복과 자기 최적화를 통해 라벨링 효율성과 모델 정밀도의 협력적 진화를 실현하며, 궁극적으로 시스템 성능의 지속적인 향상을 촉진합니다.
-</p>
+SAM3는 대상 단어를 바탕으로 첫 이미지 묶음의 후보 상자나 마스크를 생성합니다. HARNESS는 자연어로 설명한 장면을 시각 모델에 전달해 행동, 관계, 조건에 맞는 후보 상자를 생성합니다. 검수자가 라벨을 수정하고 품질 기준 통과를 확인하면 AI가 YOLO 모델을 학습시켜 데이터셋에 연결할 수 있습니다. 후속 자동 라벨링을 켜면 학습된 모델이 나머지 이미지에 일괄 적용됩니다.
 
-<img src=".image/iframe4.jpg" alt="EasyAIoT 플랫폼 아키텍처" style="max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+![제로샷 라벨링과 YOLO 후속 작업](.image/iframe4.jpg)
+
+<a name="architecture-model-delivery"></a>
+
+### 📦 멀티칩 모델 배포
+
+AI는 내보내기를 비동기로 처리하고 완료된 칩별 결과물을 원본 모델과 대상별로 등록합니다. 컴파일 환경은 대상별로 독립 배포할 수 있습니다. VIDEO는 알고리즘 작업을 준비할 때 선택한 런타임에 맞는 가중치와 클래스 정보를 가져옵니다.
+
+![멀티칩 모델 배포](.image/easyaiot-model-delivery-architecture.png)
+
+<a name="architecture-deployment"></a>
 
 ### 🏗️ 프로젝트 아키텍처 특징
 
-<p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
-EasyAIoT는 사실 하나의 프로젝트가 아닌, WEB, DEVICE, EDGE, VIDEO, RTC, AI 등 여러 독립 배포 가능한 하위 프로젝트로 구성됩니다.
-</p>
+edge 독립 모드는 단일 호스트에서 영상 수집, 추론, 알람, 재생을 처리합니다. mini는 현장용 경량 플랫폼을 제공합니다. standard와 full에서는 iot-node가 SENTINEL 보고를 바탕으로 연산 노드를 관리하고, VIDEO는 작업에 필요한 런타임과 가중치를 확인합니다. 영상과 캡처는 별도의 공유 NFS에 저장할 수 있습니다.
 
-<p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
-이점은 무엇일까요? 만약 제한된 디바이스(예: RK3588)에서 작업한다면, 그 중 특정 프로젝트만 꺼내어 독립적으로 배포할 수 있습니다. 따라서 이 프로젝트는 클라우드 플랫폼처럼 보이지만, 사실상 엣지 플랫폼이 될 수도 있습니다.
-</p>
+![클라우드·엣지 배포와 작업 스케줄링](.image/easyaiot-edge-deployment-architecture.png)
 
 <div style="margin: 30px 0; padding: 20px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 10px; color: white;">
 
@@ -1257,7 +1267,11 @@ IoT 디바이스 관리 측면에서 EasyAIoT는 완전한 디바이스 생명�
 </p>
 </div>
 
-<img src=".image/iframe1.jpg" alt="EasyAIoT 플랫폼 아키텍처" style="max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);">
+<a name="architecture-alert-evidence"></a>
+
+### 알람 처리와 증거 자료
+
+![알람 처리와 증거 자료](.image/iframe1.jpg)
 
 ## ⚠️ 책임 한계
 

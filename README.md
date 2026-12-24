@@ -52,6 +52,8 @@ EasyAIoT unifies field devices, edge execution, platform intelligence, and busin
     <a href=".image/easyaiot-platform-architecture.png"><img src=".image/easyaiot-platform-architecture.png" width="100%" alt="EasyAIoT unified multi-chip platform architecture"></a>
 </div>
 
+[Module data flow](#architecture-data-flow) · [Zero-shot labeling and YOLO relay](#architecture-labeling) · [Multi-chip model delivery](#architecture-model-delivery) · [Cloud-edge deployment and task scheduling](#architecture-deployment) · [Alert handling and evidence](#architecture-alert-evidence)
+
 ### MODEL-CONVERTER for multi-chip model delivery
 
 In **Model Training → Model Export**, select a registered PT or ONNX model and an export target. AI checks the target's toolchain and invokes it on demand. The platform tracks export jobs and makes completed artifacts available for download. Each target's toolchain can be deployed and upgraded independently, reducing SDK version conflicts.
@@ -882,27 +884,35 @@ Java excels at building stable and reliable platform architectures, but is ill-s
 
 ![EasyAIoT technical architecture and language responsibilities](.image/iframe2.jpg)
 
+<a name="architecture-data-flow"></a>
+
 ### 🔄 Module Data Flow
 
-<img src=".image/iframe3.jpg" alt="EasyAIoT Platform Architecture" style="max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+![Module data flow](.image/iframe3.jpg)
+
+<a name="architecture-labeling"></a>
 
 ### 🤖 Zero-Shot Labeling Technology
 
-<p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
-Innovatively leveraging large models to construct a zero-shot labeling technical system (ideally completely eliminating manual labeling, achieving full automation of the labeling process), this technology generates initial data through large models and completes automatic labeling via prompt engineering. It then ensures data quality through optional human-machine collaborative verification, thereby training an initial small model. This small model, through continuous iteration and self-optimization, achieves co-evolution of labeling efficiency and model accuracy, ultimately driving continuous improvement in system performance.
-</p>
+SAM3 uses target terms to propose boxes or masks on an initial batch of images. HARNESS uses a vision model and a natural-language scene description to propose boxes based on actions, relationships, and conditions. After a reviewer corrects the candidates and confirms the quality check, AI can train a YOLO model and bind it to the dataset. With relay enabled, the trained model labels the remaining images in batches.
 
-<img src=".image/iframe4.jpg" alt="EasyAIoT Platform Architecture" style="max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+![Zero-shot labeling and YOLO relay](.image/iframe4.jpg)
+
+<a name="architecture-model-delivery"></a>
+
+### 📦 Multi-chip model delivery
+
+AI manages asynchronous exports and registers completed chip artifacts by source model and target. Each compiler environment can be deployed independently. VIDEO resolves the weights and labels for the selected runtime when preparing an algorithm task.
+
+![Multi-chip model delivery](.image/easyaiot-model-delivery-architecture.png)
+
+<a name="architecture-deployment"></a>
 
 ### 🏗️ Project Architecture Features
 
-<p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
-EasyAIoT is not actually one project; it comprises multiple independently deployable sub-projects (WEB, DEVICE, EDGE, VIDEO, RTC, AI, and more).
-</p>
+In edge standalone, the same host handles video, inference, alerts, and playback. The mini profile adds a lightweight platform for site-level operation. In standard and full, iot-node uses SENTINEL reports to manage compute nodes, while VIDEO checks the runtime and model artifacts required by the task. Media storage can be provisioned separately through a shared NFS mount.
 
-<p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
-What's the benefit? Suppose you are on a resource-constrained device (like an RK3588). You can extract and independently deploy just one of those projects. Therefore, while this project appears to be a cloud platform, it simultaneously functions as an edge platform.
-</p>
+![Cloud-edge deployment and task scheduling](.image/easyaiot-edge-deployment-architecture.png)
 
 <div style="margin: 30px 0; padding: 20px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 10px; color: white;">
 
@@ -1293,7 +1303,11 @@ In terms of IoT device management, EasyAIoT provides comprehensive device lifecy
 </p>
 </div>
 
-<img src=".image/iframe1.jpg" alt="EasyAIoT Platform Architecture" style="max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);">
+<a name="architecture-alert-evidence"></a>
+
+### Alert handling and evidence
+
+![Alert handling and evidence](.image/iframe1.jpg)
 
 ## ⚠️ Disclaimer
 

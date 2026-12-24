@@ -52,6 +52,8 @@ EasyAIoT 以統一數據與事件底座貫通現場設備、邊緣執行、平�
     <a href=".image/easyaiot-platform-architecture.png"><img src=".image/easyaiot-platform-architecture.png" width="100%" alt="EasyAIoT 多晶片統一平臺總體架構"></a>
 </div>
 
+[模組資料流轉](#architecture-data-flow) · [零樣本標註與小模型接力](#architecture-labeling) · [多晶片模型交付](#architecture-model-delivery) · [雲邊部署與任務排程](#architecture-deployment) · [告警與取證聯動](#architecture-alert-evidence)
+
 ### MODEL-CONVERTER 多晶片模型交付
 
 在 **模型訓練 → 模型匯出** 選擇已登記的 PT 或 ONNX 模型與目標。AI 按需偵測並呼叫目標工具鏈，平臺提供匯出進度與產物下載。各目標的工具鏈可以獨立部署與升級，減少廠商 SDK 之間的版本衝突。
@@ -871,27 +873,35 @@ Java擅長構建穩定可靠的平臺架構，卻不適合網路編程與AI開�
 
 ![EasyAIoT 技術架構與語言分工](.image/iframe2.jpg)
 
+<a name="architecture-data-flow"></a>
+
 ### 🔄 模組數據流轉
 
-<img src=".image/iframe3.jpg" alt="EasyAIoT平台架构" style="max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+![模組資料流轉](.image/iframe3.jpg)
+
+<a name="architecture-labeling"></a>
 
 ### 🤖 零樣本標註技術
 
-<p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
-創新性地依託大模型構建零樣本標註技術體系（理想狀態下完全去除人工標註環節，實現標註流程的自動化），該技術通過大模型生成初始數據並藉助提示詞技術完成自動標註，再經人機協同校驗確保數據質量（可選），進而訓練出初始小模型。該小模型通過持續迭代、自我優化，實現標註效率與模型精度的協同進化，最終推動系統性能不斷攀升。
-</p>
+SAM3 依目標詞為首批影像產生候選框或遮罩。HARNESS 接收自然語言的場景描述，由視覺模型依動作、關係和條件產生候選框。抽檢人員修正標註並確認通過後，可啟動 YOLO 小模型訓練並綁定資料集。啟用接力後，小模型會依信心分數門檻批次標註其餘影像。
 
-<img src=".image/iframe4.jpg" alt="EasyAIoT平台架构" style="max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+![零樣本標註與小模型接力](.image/iframe4.jpg)
+
+<a name="architecture-model-delivery"></a>
+
+### 📦 多晶片模型交付
+
+AI 非同步執行匯出任務，將成功產生的晶片產物依原模型與目標型號登記。各編譯環境可獨立部署，VIDEO 在準備演算法任務時，依選定的執行環境取得權重與類別。
+
+![多晶片模型交付](.image/easyaiot-model-delivery-architecture.png)
+
+<a name="architecture-deployment"></a>
 
 ### 🏗️ 項目架構特點
 
-<p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
-EasyAIoT其實不是一個項目，而是多個可獨立部署的子項目（含 WEB、DEVICE、EDGE、VIDEO、RTC、AI 等）。
-</p>
+edge 單體在同一台主機上完成視訊接入、推論、告警與回放。mini 提供站點級的輕量平臺。standard 與 full 由 iot-node 根據 SENTINEL 回報的能力管理算力節點，VIDEO 依任務檢查執行環境與權重產物。錄影和擷取影像可使用獨立規劃的共享 NFS。
 
-<p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
-好處是什麼呢？假如說你在一個受限的設備上（比如RK3588），你只需要拿出其中某個項目就可以獨立部署，所以看似這個項目是雲平臺，其實他也可以是邊緣平臺。
-</p>
+![雲邊部署與任務排程](.image/easyaiot-edge-deployment-architecture.png)
 
 <div style="margin: 30px 0; padding: 20px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 10px; color: white;">
 
@@ -1267,7 +1277,11 @@ EasyAIoT支持在Linux、Mac、Windows三大主流作業系統上部署，爲不
 </p>
 </div>
 
-<img src=".image/iframe1.jpg" alt="EasyAIoT平台架构" style="max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);">
+<a name="architecture-alert-evidence"></a>
+
+### 告警與取證聯動
+
+![告警與取證聯動](.image/iframe1.jpg)
 
 ## ⚠️ 免責聲明
 

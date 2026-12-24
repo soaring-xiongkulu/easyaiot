@@ -52,6 +52,8 @@ EasyAIoT 以统一数据与事件底座贯通现场设备、边缘执行、平�
     <a href=".image/easyaiot-platform-architecture.png"><img src=".image/easyaiot-platform-architecture.png" width="100%" alt="EasyAIoT 多芯片统一平台总体架构"></a>
 </div>
 
+[模块数据流转](#architecture-data-flow) · [零样本标注与小模型接力](#architecture-labeling) · [多芯片模型交付](#architecture-model-delivery) · [云边部署与任务调度](#architecture-deployment) · [告警与取证联动](#architecture-alert-evidence)
+
 ### MODEL-CONVERTER 多芯片模型交付
 
 在 **模型训练 → 模型导出** 选择已登记的 PT 或 ONNX 模型和目标。AI 按需探测并调用目标工具链，平台提供导出进度和产物下载。各目标的工具链可以独立部署和升级，减少厂商 SDK 之间的版本冲突。
@@ -925,27 +927,35 @@ Java擅长构建稳定可靠的平台架构，却不适合网络编程与AI开�
 
 ![EasyAIoT 技术架构与语言分工](.image/iframe2.jpg)
 
+<a name="architecture-data-flow"></a>
+
 ### 🔄 模块数据流转
 
-<img src=".image/iframe3.jpg" alt="EasyAIoT平台架构" style="max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+![模块数据流转](.image/iframe3.jpg)
+
+<a name="architecture-labeling"></a>
 
 ### 🤖 零样本标注技术
 
-<p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
-创新性地依托大模型构建零样本标注技术体系（理想状态下完全去除人工标注环节，实现标注流程的自动化），该技术通过大模型生成初始数据并借助提示词技术完成自动标注，再经人机协同校验确保数据质量（可选），进而训练出初始小模型。该小模型通过持续迭代、自我优化，实现标注效率与模型精度的协同进化，最终推动系统性能不断攀升。
-</p>
+SAM3 按目标词为首批图片生成候选框或掩膜。HARNESS 接收自然语言场景描述，由视觉模型按动作、关系和条件输出候选框。抽检人员修正标注并确认通过后，可启动 YOLO 小模型训练并绑定数据集。启用接力时，小模型按置信度阈值为剩余图片批量回标。
 
-<img src=".image/iframe4.jpg" alt="EasyAIoT平台架构" style="max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+![零样本标注与小模型接力](.image/iframe4.jpg)
+
+<a name="architecture-model-delivery"></a>
+
+### 📦 多芯片模型交付
+
+AI 异步执行导出任务，将成功的芯片产物按原模型和目标型号登记。各编译环境可独立部署，VIDEO 在准备算法任务时按选定运行时解析权重和类别。
+
+![多芯片模型交付](.image/easyaiot-model-delivery-architecture.png)
+
+<a name="architecture-deployment"></a>
 
 ### 🏗️ 项目架构特点
 
-<p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
-EasyAIoT其实不是一个项目，而是多个可独立部署的子项目（含 WEB、DEVICE、EDGE、VIDEO、RTC、AI 等）。
-</p>
+edge 单体在同一台机器完成视频接入、推理、告警和回放。mini 提供站点级的轻量平台。在 standard 和 full 中，iot-node 根据 SENTINEL 上报的能力纳管算力节点，VIDEO 按任务检查运行时和权重产物。需要独立规划存储时，录像和抓拍可使用共享 NFS。
 
-<p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
-好处是什么呢？假如说你在一个受限的设备上（比如RK3588），你只需要拿出其中某个项目就可以独立部署，所以看似这个项目是云平台，其实他也可以是边缘平台。
-</p>
+![云边部署与任务调度](.image/easyaiot-edge-deployment-architecture.png)
 
 <div style="margin: 30px 0; padding: 20px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 10px; color: white;">
 
@@ -1336,7 +1346,11 @@ EasyAIoT支持在Linux、Mac、Windows三大主流操作系统上部署，为不
 </p>
 </div>
 
-<img src=".image/iframe1.jpg" alt="EasyAIoT平台架构" style="max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);">
+<a name="architecture-alert-evidence"></a>
+
+### 告警与取证联动
+
+![告警与取证联动](.image/iframe1.jpg)
 
 ## ⚠️ 免责声明
 

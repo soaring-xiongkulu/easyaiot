@@ -52,6 +52,8 @@ EasyAIoT relie les équipements de terrain, l'exécution en périphérie, l'inte
     <a href=".image/easyaiot-platform-architecture.png"><img src=".image/easyaiot-platform-architecture.png" width="100%" alt="Architecture unifiée d’EasyAIoT pour plusieurs familles de puces"></a>
 </div>
 
+[Flux de données entre modules](#architecture-data-flow) · [Annotation sans exemple et relais par YOLO](#architecture-labeling) · [Livraison de modèles pour plusieurs types de puces](#architecture-model-delivery) · [Déploiement cloud-edge et planification des tâches](#architecture-deployment) · [Alertes et éléments de preuve](#architecture-alert-evidence)
+
 ### MODEL-CONVERTER pour le déploiement des modèles sur plusieurs types de puces
 
 Dans **Entraînement des modèles → Export des modèles**, sélectionnez un modèle PT ou ONNX déjà enregistré et une cible. AI vérifie et lance la chaîne d’outils de la cible à la demande. La plateforme affiche l’avancement des exports et met les fichiers générés à disposition. Chaque chaîne d’outils peut être déployée et mise à jour séparément, ce qui réduit les conflits de versions entre SDK.
@@ -861,27 +863,35 @@ Java excelle pour construire une architecture de plateforme stable et fiable, ma
 
 ![Architecture technique et répartition des rôles par langage dans EasyAIoT](.image/iframe2.jpg)
 
+<a name="architecture-data-flow"></a>
+
 ### 🔄 Flux de données entre modules
 
-<img src=".image/iframe3.jpg" alt="Architecture de la plateforme EasyAIoT" style="max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+![Flux de données entre modules](.image/iframe3.jpg)
+
+<a name="architecture-labeling"></a>
 
 ### 🤖 Technologie d'annotation à échantillon zéro
 
-<p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
-En s'appuyant de manière innovante sur les grands modèles, nous construisons un système technologique d'annotation à échantillon zéro (idéalement, éliminant complètement l'intervention humaine dans l'annotation pour automatiser le processus). Cette technologie génère des données initiales via les grands modèles et utilise des techniques d'incitation (prompt) pour réaliser l'annotation automatique. La qualité des données est ensuite assurée par une validation humaine (facultative), permettant d'entraîner un petit modèle initial. Ce petit modèle, grâce à des itérations continues et une auto-optimisation, réalise une évolution conjointe de l'efficacité d'annotation et de la précision du modèle, conduisant finalement à une amélioration constante des performances du système.
-</p>
+SAM3 propose des cadres ou des masques pour un premier lot d’images à partir de mots décrivant les cibles. HARNESS fait appel à un modèle visuel et à une description en langage naturel pour proposer des cadres selon les actions, les relations et les conditions. Après correction et validation d’un échantillon, AI peut entraîner un modèle YOLO et le lier au jeu de données. Lorsque le relais est activé, ce modèle annote les images restantes par lots.
 
-<img src=".image/iframe4.jpg" alt="Architecture de la plateforme EasyAIoT" style="max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+![Annotation sans exemple et relais par YOLO](.image/iframe4.jpg)
+
+<a name="architecture-model-delivery"></a>
+
+### 📦 Livraison de modèles pour plusieurs types de puces
+
+AI gère les exports asynchrones et rattache chaque fichier produit au modèle source et à la puce cible. Chaque environnement de compilation se déploie indépendamment. VIDEO sélectionne les poids et les classes adaptés au runtime lors de la préparation d’une tâche d’analyse.
+
+![Livraison de modèles pour plusieurs types de puces](.image/easyaiot-model-delivery-architecture.png)
+
+<a name="architecture-deployment"></a>
 
 ### 🏗️ Caractéristiques de l'architecture du projet
 
-<p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
-EasyAIoT n'est pas vraiment un seul projet, mais plusieurs sous-projets déployables indépendamment (WEB, DEVICE, EDGE, VIDEO, RTC, AI, etc.).
-</p>
+En mode edge autonome, un seul hôte gère la vidéo, l’inférence, les alertes et la lecture. Le profil mini fournit une plateforme légère pour un site. En standard et full, iot-node gère les nœuds de calcul à partir des rapports de SENTINEL, tandis que VIDEO vérifie le runtime et les poids nécessaires à la tâche. Un stockage NFS partagé peut héberger les médias séparément.
 
-<p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
-L'avantage ? Si vous êtes sur un appareil aux ressources limitées (comme un RK3588), vous pouvez extraire et déployer indépendamment l'un de ces projets. Ainsi, bien qu'il s'agisse d'une plateforme cloud, elle peut aussi fonctionner comme une plateforme edge.
-</p>
+![Déploiement cloud-edge et planification des tâches](.image/easyaiot-edge-deployment-architecture.png)
 
 <div style="margin: 30px 0; padding: 20px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 10px; color: white;">
 
@@ -1258,7 +1268,11 @@ Concernant la gestion des appareils IoT, EasyAIoT fournit des capacités complè
 </p>
 </div>
 
-<img src=".image/iframe1.jpg" alt="Architecture de la plateforme EasyAIoT" style="max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);">
+<a name="architecture-alert-evidence"></a>
+
+### Alertes et éléments de preuve
+
+![Alertes et éléments de preuve](.image/iframe1.jpg)
 
 ## ⚠️ Clause de non-responsabilité
 
