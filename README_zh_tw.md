@@ -1089,6 +1089,12 @@ EasyAIoT 由 WEB、APP、DEVICE、EDGE、SENTINEL、VIDEO、RTC、AI、MODEL-CON
 </td>
 </tr>
 <tr>
+<td style="padding: 15px; border: 1px solid #e0e0e0; vertical-align: top;"><strong><a href="MODEL-CONVERTER/README.md">MODEL-CONVERTER 模組</a></strong></td>
+<td style="padding: 15px; border: 1px solid #e0e0e0; line-height: 1.8; color: #444;">
+  AI 依匯出目標呼叫獨立工具鏈，涵蓋 RK3588、BM1684、BM1688、昇騰 310B / 310P、NVIDIA 與 OpenVINO。VIDEO 依晶片執行環境選用相符的已登記權重。
+</td>
+</tr>
+<tr>
 <td style="padding: 15px; border: 1px solid #e0e0e0; vertical-align: top;"><strong>RUNTIME模組</strong></td>
 <td style="padding: 15px; border: 1px solid #e0e0e0; line-height: 1.8; color: #444;">
   <ul style="margin: 5px 0; padding-left: 20px;">

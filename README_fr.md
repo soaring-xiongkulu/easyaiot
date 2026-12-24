@@ -1079,6 +1079,12 @@ EasyAIoT comprend notamment WEB, APP, DEVICE, EDGE, SENTINEL, VIDEO, RTC, AI, MO
 </td>
 </tr>
 <tr>
+<td style="padding: 15px; border: 1px solid #e0e0e0; vertical-align: top;"><strong><a href="MODEL-CONVERTER/README.md">Module MODEL-CONVERTER</a></strong></td>
+<td style="padding: 15px; border: 1px solid #e0e0e0; line-height: 1.8; color: #444;">
+  AI appelle la chaîne d’outils indépendante de la cible sélectionnée. Le module couvre RK3588, BM1684, BM1688, Ascend 310B et 310P, NVIDIA et OpenVINO. VIDEO sélectionne les poids enregistrés compatibles avec le runtime de la puce.
+</td>
+</tr>
+<tr>
 <td style="padding: 15px; border: 1px solid #e0e0e0; vertical-align: top;"><strong>Module RUNTIME</strong></td>
 <td style="padding: 15px; border: 1px solid #e0e0e0; line-height: 1.8; color: #444;">
     <ul style="margin: 5px 0; padding-left: 20px;">

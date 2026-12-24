@@ -1079,6 +1079,12 @@ EasyAIoT는 WEB, APP, DEVICE, EDGE, SENTINEL, VIDEO, RTC, AI, MODEL-CONVERTER, R
 </td>
 </tr>
 <tr>
+<td style="padding: 15px; border: 1px solid #e0e0e0; vertical-align: top;"><strong><a href="MODEL-CONVERTER/README.md">MODEL-CONVERTER 모듈</a></strong></td>
+<td style="padding: 15px; border: 1px solid #e0e0e0; line-height: 1.8; color: #444;">
+  AI는 내보내기 대상에 맞는 독립 툴체인을 호출합니다. RK3588, BM1684, BM1688, Ascend 310B 및 310P, NVIDIA, OpenVINO를 지원합니다. VIDEO는 칩 런타임에 맞는 등록된 가중치를 선택합니다.
+</td>
+</tr>
+<tr>
 <td style="padding: 15px; border: 1px solid #e0e0e0; vertical-align: top;"><strong>RUNTIME 모듈</strong></td>
 <td style="padding: 15px; border: 1px solid #e0e0e0; line-height: 1.8; color: #444;">
     <ul style="margin: 5px 0; padding-left: 20px;">
