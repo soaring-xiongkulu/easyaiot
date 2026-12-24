@@ -52,16 +52,6 @@ EasyAIoT 以統一數據與事件底座貫通現場設備、邊緣執行、平�
     <a href=".image/easyaiot-platform-architecture.png"><img src=".image/easyaiot-platform-architecture.png" width="100%" alt="EasyAIoT 多晶片統一平臺總體架構"></a>
 </div>
 
-[模組資料流轉](#architecture-data-flow) · [零樣本標註與小模型接力](#architecture-labeling) · [多晶片模型交付](#architecture-model-delivery) · [雲邊部署與任務排程](#architecture-deployment) · [告警與取證聯動](#architecture-alert-evidence)
-
-### MODEL-CONVERTER 多晶片模型交付
-
-在 **模型訓練 → 模型匯出** 選擇已登記的 PT 或 ONNX 模型與目標。AI 按需偵測並呼叫目標工具鏈，平臺提供匯出進度與產物下載。各目標的工具鏈可以獨立部署與升級，減少廠商 SDK 之間的版本衝突。
-
-**同一個 YOLO 偵測模型可部署到採用不同晶片的節點。** 例如，園區安全帽偵測模型可分別匯出 RK3588 的 `.rknn` 與 BM1688 的 `.bmodel`。匯出的晶片產物依原模型與目標型號登記，VIDEO 為演算法任務選用相符的產物，減少現場手動轉換、重複上傳及權重不符造成的返工。
-
-[支援的目標與工具鏈部署](MODEL-CONVERTER/README.md)
-
 ## 📖 項目介紹
 
 <p style="font-size: 15px; line-height: 1.8; color: #333; margin: 15px 0;">
@@ -894,6 +884,8 @@ SAM3 依目標詞為首批影像產生候選框或遮罩。HARNESS 接收自然�
 AI 非同步執行匯出任務，將成功產生的晶片產物依原模型與目標型號登記。各編譯環境可獨立部署，VIDEO 在準備演算法任務時，依選定的執行環境取得權重與類別。
 
 ![多晶片模型交付](.image/easyaiot-model-delivery-architecture.png)
+
+[支援的目標與工具鏈部署](MODEL-CONVERTER/README.md)
 
 <a name="architecture-deployment"></a>
 

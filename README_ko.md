@@ -52,16 +52,6 @@ EasyAIoT는 통합 데이터·이벤트 기반 위에서 현장 장치, 엣지 �
     <a href=".image/easyaiot-platform-architecture.png"><img src=".image/easyaiot-platform-architecture.png" width="100%" alt="EasyAIoT 다중 칩 통합 플랫폼 전체 아키텍처"></a>
 </div>
 
-[모듈 데이터 흐름](#architecture-data-flow) · [제로샷 라벨링과 YOLO 후속 작업](#architecture-labeling) · [멀티칩 모델 배포](#architecture-model-delivery) · [클라우드·엣지 배포와 작업 스케줄링](#architecture-deployment) · [알람 처리와 증거 자료](#architecture-alert-evidence)
-
-### MODEL-CONVERTER 멀티칩 모델 배포
-
-**모델 학습 → 모델 내보내기**에서 등록된 PT 또는 ONNX 모델과 내보내기 대상을 선택합니다. AI는 요청 시 대상 툴체인을 확인하고 실행합니다. 플랫폼에서 작업 진행 상태를 확인하고 결과물을 다운로드할 수 있습니다. 대상별 툴체인을 독립적으로 배포하고 업데이트할 수 있어 SDK 버전 충돌을 줄입니다.
-
-**하나의 YOLO 검출 모델을 서로 다른 칩을 탑재한 노드에 배포할 수 있습니다.** 예를 들어 안전모 감지 모델 하나를 RK3588용 `.rknn`과 BM1688용 `.bmodel`로 각각 내보낼 수 있습니다. 내보낸 파일은 원본 모델과 대상 칩별로 등록됩니다. VIDEO가 알고리즘 작업에 맞는 파일을 선택하므로 수동 변환, 반복 업로드, 잘못된 가중치 선택으로 인한 재작업이 줄어듭니다.
-
-[지원 대상 및 툴체인 설정](MODEL-CONVERTER/README.md)
-
 ## 📖 프로젝트 소개
 
 <p style="font-size: 15px; line-height: 1.8; color: #333; margin: 15px 0;">
@@ -885,6 +875,8 @@ SAM3는 대상 단어를 바탕으로 첫 이미지 묶음의 후보 상자나 �
 AI는 내보내기를 비동기로 처리하고 완료된 칩별 결과물을 원본 모델과 대상별로 등록합니다. 컴파일 환경은 대상별로 독립 배포할 수 있습니다. VIDEO는 알고리즘 작업을 준비할 때 선택한 런타임에 맞는 가중치와 클래스 정보를 가져옵니다.
 
 ![멀티칩 모델 배포](.image/easyaiot-model-delivery-architecture.png)
+
+[지원 대상 및 툴체인 설정](MODEL-CONVERTER/README.md)
 
 <a name="architecture-deployment"></a>
 

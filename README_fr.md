@@ -52,16 +52,6 @@ EasyAIoT relie les équipements de terrain, l'exécution en périphérie, l'inte
     <a href=".image/easyaiot-platform-architecture.png"><img src=".image/easyaiot-platform-architecture.png" width="100%" alt="Architecture unifiée d’EasyAIoT pour plusieurs familles de puces"></a>
 </div>
 
-[Flux de données entre modules](#architecture-data-flow) · [Annotation sans exemple et relais par YOLO](#architecture-labeling) · [Livraison de modèles pour plusieurs types de puces](#architecture-model-delivery) · [Déploiement cloud-edge et planification des tâches](#architecture-deployment) · [Alertes et éléments de preuve](#architecture-alert-evidence)
-
-### MODEL-CONVERTER pour le déploiement des modèles sur plusieurs types de puces
-
-Dans **Entraînement des modèles → Export des modèles**, sélectionnez un modèle PT ou ONNX déjà enregistré et une cible. AI vérifie et lance la chaîne d’outils de la cible à la demande. La plateforme affiche l’avancement des exports et met les fichiers générés à disposition. Chaque chaîne d’outils peut être déployée et mise à jour séparément, ce qui réduit les conflits de versions entre SDK.
-
-**Déployez un même modèle de détection YOLO sur des nœuds équipés de puces différentes.** Un modèle de détection du port du casque peut par exemple produire un fichier `.rknn` pour RK3588 et un fichier `.bmodel` pour BM1688. Les fichiers sont référencés par modèle source et par cible. VIDEO sélectionne le fichier adapté à chaque tâche d’analyse, ce qui réduit les conversions manuelles, les téléversements répétés et les erreurs de déploiement liées aux poids incompatibles.
-
-[Cibles prises en charge et installation des chaînes d’outils](MODEL-CONVERTER/README.md)
-
 ## 📖 Présentation du projet
 
 <p style="font-size: 15px; line-height: 1.8; color: #333; margin: 15px 0;">
@@ -884,6 +874,8 @@ SAM3 propose des cadres ou des masques pour un premier lot d’images à partir 
 AI gère les exports asynchrones et rattache chaque fichier produit au modèle source et à la puce cible. Chaque environnement de compilation se déploie indépendamment. VIDEO sélectionne les poids et les classes adaptés au runtime lors de la préparation d’une tâche d’analyse.
 
 ![Livraison de modèles pour plusieurs types de puces](.image/easyaiot-model-delivery-architecture.png)
+
+[Cibles prises en charge et installation des chaînes d’outils](MODEL-CONVERTER/README.md)
 
 <a name="architecture-deployment"></a>
 

@@ -52,16 +52,6 @@ EasyAIoT unifies field devices, edge execution, platform intelligence, and busin
     <a href=".image/easyaiot-platform-architecture.png"><img src=".image/easyaiot-platform-architecture.png" width="100%" alt="EasyAIoT unified multi-chip platform architecture"></a>
 </div>
 
-[Module data flow](#architecture-data-flow) · [Zero-shot labeling and YOLO relay](#architecture-labeling) · [Multi-chip model delivery](#architecture-model-delivery) · [Cloud-edge deployment and task scheduling](#architecture-deployment) · [Alert handling and evidence](#architecture-alert-evidence)
-
-### MODEL-CONVERTER for multi-chip model delivery
-
-In **Model Training → Model Export**, select a registered PT or ONNX model and an export target. AI checks the target's toolchain and invokes it on demand. The platform tracks export jobs and makes completed artifacts available for download. Each target's toolchain can be deployed and upgraded independently, reducing SDK version conflicts.
-
-**Deploy the same YOLO detection model to nodes with different chips.** For example, a hard-hat detection model can be exported as an RK3588 `.rknn` and a BM1688 `.bmodel`. Successful chip exports are registered under the source model and target. VIDEO selects the matching artifact for each algorithm task, cutting manual conversion, repeat uploads, and deployment errors caused by mismatched weights.
-
-[Supported targets and toolchain setup](MODEL-CONVERTER/README.md)
-
 ## 📖 Project Overview
 
 <p style="font-size: 15px; line-height: 1.8; color: #333; margin: 15px 0;">
@@ -905,6 +895,8 @@ SAM3 uses target terms to propose boxes or masks on an initial batch of images. 
 AI manages asynchronous exports and registers completed chip artifacts by source model and target. Each compiler environment can be deployed independently. VIDEO resolves the weights and labels for the selected runtime when preparing an algorithm task.
 
 ![Multi-chip model delivery](.image/easyaiot-model-delivery-architecture.png)
+
+[Supported targets and toolchain setup](MODEL-CONVERTER/README.md)
 
 <a name="architecture-deployment"></a>
 

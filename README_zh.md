@@ -52,16 +52,6 @@ EasyAIoT 以统一数据与事件底座贯通现场设备、边缘执行、平�
     <a href=".image/easyaiot-platform-architecture.png"><img src=".image/easyaiot-platform-architecture.png" width="100%" alt="EasyAIoT 多芯片统一平台总体架构"></a>
 </div>
 
-[模块数据流转](#architecture-data-flow) · [零样本标注与小模型接力](#architecture-labeling) · [多芯片模型交付](#architecture-model-delivery) · [云边部署与任务调度](#architecture-deployment) · [告警与取证联动](#architecture-alert-evidence)
-
-### MODEL-CONVERTER 多芯片模型交付
-
-在 **模型训练 → 模型导出** 选择已登记的 PT 或 ONNX 模型和目标。AI 按需探测并调用目标工具链，平台提供导出进度和产物下载。各目标的工具链可以独立部署和升级，减少厂商 SDK 之间的版本冲突。
-
-**同一个 YOLO 检测模型可以交付到不同芯片的节点。** 例如，园区安全帽检测模型可分别导出 RK3588 的 `.rknn` 和 BM1688 的 `.bmodel`。成功导出的芯片产物按原模型和目标型号登记，VIDEO 为算法任务选用匹配的产物，减少现场手工转换、重复上传和错配权重带来的返工。
-
-[支持的目标与工具链部署](MODEL-CONVERTER/README.md)
-
 ## 📖 项目介绍
 
 <p style="font-size: 15px; line-height: 1.8; color: #333; margin: 15px 0;">
@@ -948,6 +938,8 @@ SAM3 按目标词为首批图片生成候选框或掩膜。HARNESS 接收自然�
 AI 异步执行导出任务，将成功的芯片产物按原模型和目标型号登记。各编译环境可独立部署，VIDEO 在准备算法任务时按选定运行时解析权重和类别。
 
 ![多芯片模型交付](.image/easyaiot-model-delivery-architecture.png)
+
+[支持的目标与工具链部署](MODEL-CONVERTER/README.md)
 
 <a name="architecture-deployment"></a>
 
