@@ -8,7 +8,7 @@ find_cann_env() {
     if [[ -z "$env_script" ]]; then
         for candidate in /usr/local/Ascend/cann/set_env.sh \
             /usr/local/Ascend/ascend-toolkit/set_env.sh /usr/local/Ascend/nnrt/set_env.sh \
-            "$HOME/Ascend/cann/set_env.sh" "$HOME/Ascend/ascend-toolkit/set_env.sh"; do
+            "${HOME:-}/Ascend/cann/set_env.sh" "${HOME:-}/Ascend/ascend-toolkit/set_env.sh"; do
             if [[ -r "$candidate" ]]; then
                 env_script="$candidate"
                 break
