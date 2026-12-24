@@ -52,6 +52,14 @@ EasyAIoT는 통합 데이터·이벤트 기반 위에서 현장 장치, 엣지 �
     <a href=".image/easyaiot-platform-architecture.png"><img src=".image/easyaiot-platform-architecture.png" width="100%" alt="EasyAIoT 다중 칩 통합 플랫폼 전체 아키텍처"></a>
 </div>
 
+### MODEL-CONVERTER 멀티칩 모델 배포
+
+**모델 학습 → 모델 내보내기**에서 등록된 PT 또는 ONNX 모델과 내보내기 대상을 선택합니다. AI는 요청 시 대상 툴체인을 확인하고 실행합니다. 플랫폼에서 작업 진행 상태를 확인하고 결과물을 다운로드할 수 있습니다. 대상별 툴체인을 독립적으로 배포하고 업데이트할 수 있어 SDK 버전 충돌을 줄입니다.
+
+**하나의 YOLO 검출 모델을 서로 다른 칩을 탑재한 노드에 배포할 수 있습니다.** 예를 들어 안전모 감지 모델 하나를 RK3588용 `.rknn`과 BM1688용 `.bmodel`로 각각 내보낼 수 있습니다. 내보낸 파일은 원본 모델과 대상 칩별로 등록됩니다. VIDEO가 알고리즘 작업에 맞는 파일을 선택하므로 수동 변환, 반복 업로드, 잘못된 가중치 선택으로 인한 재작업이 줄어듭니다.
+
+[지원 대상 및 툴체인 설정](MODEL-CONVERTER/README.md)
+
 ## 📖 프로젝트 소개
 
 <p style="font-size: 15px; line-height: 1.8; color: #333; margin: 15px 0;">
@@ -63,7 +71,7 @@ EasyAIoT는 통합 데이터·이벤트 기반 위에서 현장 장치, 엣지 �
 </p>
 
 <p style="font-size: 15px; line-height: 1.8; color: #333; margin: 15px 0;">
-플랫폼은 <strong>WEB, APP, DEVICE, EDGE, SENTINEL, VIDEO, RTC, AI, RUNTIME, POST, VISUALIZE, TWIN, TRANSFORM, PANEL, IDEA, HARNESS, SITE, TERMINAL</strong> 등 핵심 모듈로 구성되며, <strong>COMPILE</strong>이 다중 플랫폼 패키징·납품을 담당합니다(Ubuntu / CentOS·RHEL <strong>7–9</strong>(x86 + <strong>CentOS ARM</strong>, el7/el8/el9 패키지) / <strong>Kylin (麒麟) / openEuler (欧拉)</strong> / Windows / macOS / ARM 포함). 역량 측면에서 GB28181 / ONVIF 다중 프로토콜 카메라 접속, <strong>RTC 소비자급 카메라 P2P 브리지</strong>(go2rtc 기반, <strong>Tapo, Tuya, Ring, Nest, Xiaomi, Wyze, DoorBird, GoPro, Roborock</strong> 9대 브랜드 지원 — 매장 Tapo 보완, Tuya 화이트라벨, 해외 Ring/Nest 초인종, Xiaomi 재활용, Wyze 저비용 확장, DoorBird 대화, GoPro 기동 시점, Roborock 청소기 카메라 — Web 원클릭 접속으로 통합 영상·AI 판정), <strong>DJI 도크·드론 공중 시점 접속</strong>, 실시간 / 스냅샷 / 순찰 알고리즘 작업, <strong>RUNTIME 네이티브 고속 실행 계층</strong>(컴파일 바이너리가 풀링·디코딩·YOLO 추론·박스 푸시·다중 원본 전달을 담당 — 인터프리터 경로 대비 CPU/메모리 더 낮고 지연 더 안정; 단일 바이너리가 실시간 / 스냅샷 / 순찰 / 전달을 커버), YOLO 객체 검출과 SAM 제로샷 자동 라벨링, 얼굴/번호판 인식, <strong>POST 맞춤 판정</strong>(검출 후 현장 규칙으로 필터·복합 판단 후 경보, 규칙 변경에 재학습 불필요), 연합 연산 클러스터 스케줄링, <strong>SENTINEL 클러스터 노드 센티널</strong>(업무별로 노드 준비도와 스케줄 가능 역량을 지속적으로 파악하고, 결손 시 환경 보완을 요청하며, 실제 역량에 따라 작업을 배정), 그리고 <strong>무한 연합 엣지 클러스터 모드</strong>(일반 개발보드도 즉시 사용, 현장 지능의 로컬 의사결정, 경보·증거 자동 클라우드 집약, 업무에 따른 연산 확장)와 MQTT / TCP / HTTP / Modbus-TCP / Modbus-RTU / OPC UA IoT 장치 수명주기 관리와 <strong>EDGE C# 엣지 수집 런타임</strong>이 현장에서 Modbus RTU/TCP, OPC UA 등 산업 프로토콜 수집, 로컬 스케줄링, MQTT 클라우드-엣지 연동을 플러그인형 수집기로 담당하며, <strong>시각화 대형 화면과 Web SCADA 구성</strong>으로 장치 데이터를 지휘 상황으로 펼치고 공정 화면에 되돌리며; 신규 <strong>POST 맞춤 판정 서비스</strong>로 검출 결과를 현장에 맞는 업무 이벤트로 단련하고—오경보 감소·규칙 구성·상선 전 시운전; 함께 <strong>TRANSFORM 다방향 데이터 흐름 엔진</strong>으로 플랫폼 측 업무 이벤트를 MES / ERP / CRM / WMS 등 외부 시스템에 계약대로 전달해 다자 연동을 구성·추적·재사용 가능하게 하고; 동반 <strong>PANEL 납품·당직 진입점</strong>으로 일체기가 도착한 당일 설치·인수가 가능하고, 당직·장애 대응이 매번 개발자 원격 명령을 기다리지 않게 하며; <strong>SITE 공식 웹사이트</strong>로 제품 가치·4단계 하드웨어 선택·설치 패키지 진입점을 제시해 방문자가 먼저 이해한 뒤 다운로드하고 배포하도록 하며; <strong>IDEA 커뮤니티 온라인 IDE</strong>로 기여자가 브라우저에서 전체 저장소를 열고 GitHub Copilot으로 공동 창작하며, 변경분을 로컬에 배포하고 PR을 제출할 수 있게 해 오픈소스 협업을 「먼저 환경 구성」에서 「열고 바로 수정」으로 바꿉니다. 여기에 더해 <strong>TERMINAL 터미널 모듈</strong>(오픈소스 uniTerm을 통합·개명)이 SSH / RDP / VNC / SFTP / 데이터베이스 / Kubernetes 등 30여 개 프로토콜을 아우르는 올인원 터미널이자 원격 운영 진입점을 제공합니다. 경험 측면에서는 Web 콘솔과 모바일 App / 미니프로그램 능력이 정렬되어 지휘 센터와 현장 순찰이 동일한 업무 논리로 언제 어디서나 처리합니다. 여기에 더해 새로운 <strong>ANDROID / IOS / HARMONYOS 셸 패키징 엔지니어링</strong>이 이 모바일 경험을 APK / IPA / HAP 설치 패키지 형태로 주류 휴대폰 OS에 전달합니다. 하나의 프런트엔드, 원클릭 빌드, 통합 버전 관리.
+플랫폼은 <strong>WEB, APP, DEVICE, EDGE, SENTINEL, VIDEO, RTC, AI, MODEL-CONVERTER, RUNTIME, POST, VISUALIZE, TWIN, TRANSFORM, PANEL, IDEA, HARNESS, SITE, TERMINAL</strong> 등 핵심 모듈로 구성되며, <strong>COMPILE</strong>이 다중 플랫폼 패키징·납품을 담당합니다(Ubuntu / CentOS·RHEL <strong>7–9</strong>(x86 + <strong>CentOS ARM</strong>, el7/el8/el9 패키지) / <strong>Kylin (麒麟) / openEuler (欧拉)</strong> / Windows / macOS / ARM 포함). 역량 측면에서 GB28181 / ONVIF 다중 프로토콜 카메라 접속, <strong>RTC 소비자급 카메라 P2P 브리지</strong>(go2rtc 기반, <strong>Tapo, Tuya, Ring, Nest, Xiaomi, Wyze, DoorBird, GoPro, Roborock</strong> 9대 브랜드 지원 — 매장 Tapo 보완, Tuya 화이트라벨, 해외 Ring/Nest 초인종, Xiaomi 재활용, Wyze 저비용 확장, DoorBird 대화, GoPro 기동 시점, Roborock 청소기 카메라 — Web 원클릭 접속으로 통합 영상·AI 판정), <strong>DJI 도크·드론 공중 시점 접속</strong>, 실시간 / 스냅샷 / 순찰 알고리즘 작업, <strong>RUNTIME 네이티브 고속 실행 계층</strong>(컴파일 바이너리가 풀링·디코딩·YOLO 추론·박스 푸시·다중 원본 전달을 담당 — 인터프리터 경로 대비 CPU/메모리 더 낮고 지연 더 안정; 단일 바이너리가 실시간 / 스냅샷 / 순찰 / 전달을 커버), YOLO 객체 검출과 SAM 제로샷 자동 라벨링, 얼굴/번호판 인식, <strong>POST 맞춤 판정</strong>(검출 후 현장 규칙으로 필터·복합 판단 후 경보, 규칙 변경에 재학습 불필요), 연합 연산 클러스터 스케줄링, <strong>SENTINEL 클러스터 노드 센티널</strong>(업무별로 노드 준비도와 스케줄 가능 역량을 지속적으로 파악하고, 결손 시 환경 보완을 요청하며, 실제 역량에 따라 작업을 배정), 그리고 <strong>무한 연합 엣지 클러스터 모드</strong>(일반 개발보드도 즉시 사용, 현장 지능의 로컬 의사결정, 경보·증거 자동 클라우드 집약, 업무에 따른 연산 확장)와 MQTT / TCP / HTTP / Modbus-TCP / Modbus-RTU / OPC UA IoT 장치 수명주기 관리와 <strong>EDGE C# 엣지 수집 런타임</strong>이 현장에서 Modbus RTU/TCP, OPC UA 등 산업 프로토콜 수집, 로컬 스케줄링, MQTT 클라우드-엣지 연동을 플러그인형 수집기로 담당하며, <strong>시각화 대형 화면과 Web SCADA 구성</strong>으로 장치 데이터를 지휘 상황으로 펼치고 공정 화면에 되돌리며; 신규 <strong>POST 맞춤 판정 서비스</strong>로 검출 결과를 현장에 맞는 업무 이벤트로 단련하고—오경보 감소·규칙 구성·상선 전 시운전; 함께 <strong>TRANSFORM 다방향 데이터 흐름 엔진</strong>으로 플랫폼 측 업무 이벤트를 MES / ERP / CRM / WMS 등 외부 시스템에 계약대로 전달해 다자 연동을 구성·추적·재사용 가능하게 하고; 동반 <strong>PANEL 납품·당직 진입점</strong>으로 일체기가 도착한 당일 설치·인수가 가능하고, 당직·장애 대응이 매번 개발자 원격 명령을 기다리지 않게 하며; <strong>SITE 공식 웹사이트</strong>로 제품 가치·4단계 하드웨어 선택·설치 패키지 진입점을 제시해 방문자가 먼저 이해한 뒤 다운로드하고 배포하도록 하며; <strong>IDEA 커뮤니티 온라인 IDE</strong>로 기여자가 브라우저에서 전체 저장소를 열고 GitHub Copilot으로 공동 창작하며, 변경분을 로컬에 배포하고 PR을 제출할 수 있게 해 오픈소스 협업을 「먼저 환경 구성」에서 「열고 바로 수정」으로 바꿉니다. 여기에 더해 <strong>TERMINAL 터미널 모듈</strong>(오픈소스 uniTerm을 통합·개명)이 SSH / RDP / VNC / SFTP / 데이터베이스 / Kubernetes 등 30여 개 프로토콜을 아우르는 올인원 터미널이자 원격 운영 진입점을 제공합니다. 경험 측면에서는 Web 콘솔과 모바일 App / 미니프로그램 능력이 정렬되어 지휘 센터와 현장 순찰이 동일한 업무 논리로 언제 어디서나 처리합니다. 여기에 더해 새로운 <strong>ANDROID / IOS / HARMONYOS 셸 패키징 엔지니어링</strong>이 이 모바일 경험을 APK / IPA / HAP 설치 패키지 형태로 주류 휴대폰 OS에 전달합니다. 하나의 프런트엔드, 원클릭 빌드, 통합 버전 관리.
 </p>
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
@@ -845,14 +853,14 @@ TensorRT engine은 대상 GPU와 TensorRT 버전에 맞춰 실제 박스에서 �
 ### 💡 기술 철학
 
 <p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
-우리는 어떤 프로그래밍 언어도 모든 것을 잘할 수는 없다고 생각합니다. EasyAIoT는 시나리오별로 여섯 가지 프로그래밍 언어를 혼합 사용합니다: Java는 플랫폼 아키텍처, Python은 AI 알고리즘, C++는 영상 실행, Go는 프로토콜 게이트웨이, TypeScript는 관제 UI, C#은 엣지 산업 수집을 담당 — 클라우드 관리, 알고리즘, 실행, 프로토콜, UI, 현장 수집이 각자 제자리에 있어 완전한 클라우드-엣지-디바이스 기술 폐루프를 이룹니다.
+우리는 어떤 프로그래밍 언어도 모든 것을 잘할 수는 없다고 생각합니다. EasyAIoT는 시나리오별로 여섯 가지 프로그래밍 언어를 혼합 사용합니다: Java는 플랫폼 아키텍처, Python은 AI 알고리즘과 모델 변환, C++는 영상 실행, Go는 프로토콜 게이트웨이, TypeScript는 관제 UI, C#은 엣지 산업 수집을 담당 — 클라우드 관리, 알고리즘, 실행, 프로토콜, UI, 현장 수집이 각자 제자리에 있어 완전한 클라우드-엣지-디바이스 기술 폐루프를 이룹니다.
 </p>
 
 <p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
 Java는 안정적이고 신뢰할 수 있는 플랫폼 아키텍처 구축에 능숙하지만, 네트워크 프로그래밍과 AI 개발에는 맞지 않습니다. Python은 네트워크 프로그래밍과 AI 알고리즘에 능숙하지만, 고채널·저지연 프레임 실행에서는 GIL과 프로세스 오버헤드 병목이 있습니다. C++는 고성능 태스크 실행에 능숙하지만, 플랫폼 아키텍처와 알고리즘 오케스트레이션에는 적합하지 않습니다. Go는 고병행 네트워크 프로그래밍과 프로토콜 구현에 능숙하지만, 플랫폼 제어면과 AI 알고리즘에는 적합하지 않습니다. TypeScript는 복잡한 프론트엔드 인터랙션과 타입 안전한 엔지니어링 UI에 능숙하지만, 고성능 백엔드 연산과 AI 추론에는 적합하지 않습니다. C#은 산업 프로토콜 수집과 엣지 런타임 오케스트레이션에 능숙하며, 강타입으로 측정점 매핑·프로토콜 파싱의 신뢰성을 보장하고, <code>async/await</code>로 다중 장치 동시 폴링을 지원하며, .NET 크로스 플랫폼 배포가 x86/ARM 공업 현장에 적합하고, 공정/SCADA 생태계가 성숙해 통합사가 빠르게 온보딩할 수 있지만, 클라우드 플랫폼 핵심 업무와 AI 알고리즘에는 적합하지 않습니다. 여섯 언어가 각자 강점을 살리고 약점을 피합니다 — 구현은 도전적이지만, 사용은 매우 편리합니다.
 </p>
 
-![EasyAIoT 플랫폼 아키텍처.jpg](.image/iframe2.jpg)
+![EasyAIoT 기술 아키텍처와 언어별 역할](.image/iframe2.jpg)
 
 ### 🔄 모듈 데이터 흐름
 
@@ -932,7 +940,7 @@ EasyAIoT는 현지화 전략에 적극적으로 대응하며, 현지화 하드�
 ## 🧩 프로젝트 구조
 
 <p style="font-size: 15px; line-height: 1.8; color: #333; margin: 15px 0;">
-EasyAIoT는 WEB, APP, DEVICE, EDGE, SENTINEL, VIDEO, RTC, AI, RUNTIME, POST, VISUALIZE, TWIN, TRANSFORM, PANEL, IDEA, HARNESS, SITE, TERMINAL 등 핵심 모듈로 구성되며, COMPILE 다중 플랫폼 패키징·납품 능력을 함께 제공합니다:
+EasyAIoT는 WEB, APP, DEVICE, EDGE, SENTINEL, VIDEO, RTC, AI, MODEL-CONVERTER, RUNTIME, POST, VISUALIZE, TWIN, TRANSFORM, PANEL, IDEA, HARNESS, SITE, TERMINAL 등 핵심 모듈로 구성되며, COMPILE 다중 플랫폼 패키징·납품 능력을 함께 제공합니다:
 </p>
 
 <table style="width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 14px;">
