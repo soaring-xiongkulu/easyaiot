@@ -30,6 +30,13 @@ bool cleanup(int result, const char* operation) noexcept {
     return false;
 }
 
+void avCheck(int result, const char* operation) {
+    if (result >= 0) return;
+    char message[AV_ERROR_MAX_STRING_SIZE]{};
+    av_strerror(result, message, sizeof(message));
+    throw std::runtime_error(std::string(operation) + ": " + message);
+}
+
 struct MediaFree {
     void operator()(void* pointer) const noexcept { cleanup(hi_mpi_dvpp_free(pointer), "hi_mpi_dvpp_free"); }
 };
@@ -76,14 +83,55 @@ void Device::close() noexcept {
     if (initialized_) cleanup(aclFinalize(), "aclFinalize");
 }
 
-struct Decoder::Impl {
+bool probeVdec(const Device& device, std::string& error) {
+    (void)device;
+    try {
+        hi_pic_buf_attr image{};
+        image.width = 128;
+        image.height = 128;
+        image.align = 16;
+        image.bit_width = HI_DATA_BIT_WIDTH_8;
+        image.pixel_format = HI_PIXEL_FORMAT_YUV_SEMIPLANAR_420;
+        image.compress_mode = HI_COMPRESS_MODE_NONE;
+        const unsigned frameSize = hi_vdec_get_pic_buf_size(HI_PT_H264, &image);
+        hi_vdec_chn_attr attrs{};
+        attrs.type = HI_PT_H264;
+        attrs.mode = HI_VDEC_SEND_MODE_FRAME;
+        attrs.pic_width = image.width;
+        attrs.pic_height = image.height;
+        attrs.stream_buf_size = image.width * image.height * 3 / 2;
+        attrs.frame_buf_size = frameSize ? frameSize : image.width * image.height * 3 / 2;
+        attrs.frame_buf_cnt = 8;
+        attrs.video_attr.ref_frame_num = 4;
+        attrs.video_attr.temporal_mvp_en = HI_TRUE;
+        attrs.video_attr.tmv_buf_size = hi_vdec_get_tmv_buf_size(HI_PT_H264, image.width, image.height);
+        const auto result = hi_mpi_vdec_create_chn(0, &attrs);
+        if (result == 0) {
+            cleanup(hi_mpi_vdec_destroy_chn(0), "hi_mpi_vdec_destroy_chn");
+            return true;
+        }
+        if (static_cast<uint32_t>(result) == static_cast<uint32_t>(HI_ERR_VDEC_EXIST)) return true;
+        std::ostringstream message;
+        message << "hi_mpi_vdec_create_chn failed (0x" << std::hex << static_cast<uint32_t>(result) << ')';
+        error = message.str();
+    } catch (const std::exception& exception) {
+        error = exception.what();
+    }
+    return false;
+}
+
+namespace {
+
+// DVPP VDEC backend. Used on Ascend 310B devices whose kernel supports the
+// protected-memory SMMU path required by the hardware decoder.
+struct VdecDecoder {
     struct Slot {
         MediaBuffer stream;
         MediaBuffer output;
         bool busy{};
     };
 
-    Impl(const Config& config, const AVCodecParameters& source, const Device& device)
+    VdecDecoder(const Config& config, const AVCodecParameters& source, const Device& device)
         : channel(config.vdecChannel), mode(device.mode()), timeout(config.timeoutMs),
           packetLimit(static_cast<unsigned>(config.packetLimitMiB) * 1024 * 1024),
           width(source.width), height(source.height) {
@@ -158,7 +206,7 @@ struct Decoder::Impl {
         }
     }
 
-    ~Impl() {
+    ~VdecDecoder() {
         cleanup(hi_mpi_vdec_stop_recv_stream(channel), "hi_mpi_vdec_stop_recv_stream");
         if (!cleanup(hi_mpi_vdec_destroy_chn(channel), "hi_mpi_vdec_destroy_chn")) {
             // The process is exiting. Never free buffers still owned by an active channel.
@@ -169,7 +217,7 @@ struct Decoder::Impl {
         }
     }
 
-    bool receive(const FrameHandler& handle, int waitMs) {
+    bool receive(const Decoder::FrameHandler& handle, int waitMs) {
         hi_video_frame_info frame{};
         hi_vdec_stream stream{};
         hi_vdec_supplement_info supplement{};
@@ -217,7 +265,7 @@ struct Decoder::Impl {
         return true;
     }
 
-    void send(hi_vdec_stream& stream, hi_vdec_pic_info* picture, const FrameHandler& handle,
+    void send(hi_vdec_stream& stream, hi_vdec_pic_info* picture, const Decoder::FrameHandler& handle,
               const std::function<bool()>& stop, const std::chrono::steady_clock::time_point deadline) {
         while (!stop()) {
             const auto result = hi_mpi_vdec_send_stream(channel, &stream, picture, 0);
@@ -227,6 +275,60 @@ struct Decoder::Impl {
             }
             if (std::chrono::steady_clock::now() >= deadline) throw std::runtime_error("VDEC send timed out");
             if (!receive(handle, 10)) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
+
+    void submit(const AVPacket& packet, const Decoder::FrameHandler& handle, const std::function<bool()>& stop) {
+        if (packet.size <= 0 || static_cast<unsigned>(packet.size) > packetLimit) {
+            throw std::runtime_error("Annex B access unit exceeds ascend.packet_limit_mib");
+        }
+        const auto deadline = std::chrono::steady_clock::now() + timeout;
+        auto slot = slots.begin();
+        while (!stop()) {
+            slot = std::find_if(slots.begin(), slots.end(), [](const auto& item) { return !item.busy; });
+            if (slot != slots.end()) break;
+            if (std::chrono::steady_clock::now() >= deadline) throw std::runtime_error("VDEC buffer pool stalled");
+            receive(handle, 10);
+        }
+        if (stop()) return;
+        if (mode == ACL_DEVICE) {
+            std::memcpy(slot->stream.get(), packet.data, packet.size);
+        } else {
+            check(aclrtMemcpy(slot->stream.get(), packetLimit, packet.data, packet.size,
+                              ACL_MEMCPY_HOST_TO_DEVICE), "aclrtMemcpy(VDEC input)");
+        }
+
+        hi_vdec_stream stream{};
+        stream.addr = static_cast<hi_u8*>(slot->stream.get());
+        stream.len = packet.size;
+        stream.pts = ++sequence;
+        stream.end_of_frame = HI_TRUE;
+        stream.need_display = HI_TRUE;
+        hi_vdec_pic_info output{};
+        output.width = width;
+        output.height = height;
+        output.width_stride = frameLayout.widthStride;
+        output.height_stride = frameLayout.heightStride;
+        output.pixel_format = HI_PIXEL_FORMAT_YUV_SEMIPLANAR_420;
+        output.vir_addr = reinterpret_cast<uintptr_t>(slot->output.get());
+        output.buffer_size = outputSize;
+        send(stream, &output, handle, stop, deadline);
+        if (stop()) return;
+        slot->busy = true;
+        ++pending;
+        while (!stop() && receive(handle, 0)) {}
+    }
+
+    void finish(const Decoder::FrameHandler& handle, const std::function<bool()>& stop) {
+        if (!sequence) return;
+        hi_vdec_stream eos{};
+        eos.end_of_stream = HI_TRUE;
+        const auto deadline = std::chrono::steady_clock::now() + timeout;
+        hi_vdec_pic_info unused{};
+        send(eos, &unused, handle, stop, deadline);
+        while (pending && !stop()) {
+            if (std::chrono::steady_clock::now() >= deadline) throw std::runtime_error("VDEC EOS drain timed out");
+            receive(handle, 10);
         }
     }
 
@@ -241,64 +343,196 @@ struct Decoder::Impl {
     std::vector<Slot> slots;
 };
 
+// FFmpeg software decode backend. Used when the platform's DVPP VDEC is
+// unavailable (for example on Orange Pi AIpro 20T images whose kernel rejects
+// the protected-memory SMMU mapping) or when ascend.decoder=ffmpeg is set.
+// Decoded YUV420P/NV12 frames are converted to NV12 and still go through the
+// DVPP VPC and AscendCL inference pipeline.
+struct SoftDecoder {
+    SoftDecoder(const Config& config, const AVCodecParameters& source, const Device& device)
+        : packetLimit(static_cast<unsigned>(config.packetLimitMiB) * 1024 * 1024),
+          width(source.width), height(source.height) {
+        const auto profile = device.mediaProfile();
+        if (source.width < 128 || source.height < 128 || width > 4096 || height > 4096 ||
+            width % 2 || height % 2) {
+            throw std::runtime_error("Software decode requires known, even stream dimensions from 128 to 4096");
+        }
+        if (source.bits_per_raw_sample > 8 ||
+            (source.format != AV_PIX_FMT_NONE && source.format != AV_PIX_FMT_YUV420P &&
+             source.format != AV_PIX_FMT_YUVJ420P && source.format != AV_PIX_FMT_NV12)) {
+            throw std::runtime_error("Software decode requires an 8-bit 4:2:0 video stream");
+        }
+        if (source.codec_id != AV_CODEC_ID_H264 && source.codec_id != AV_CODEC_ID_HEVC) {
+            throw std::runtime_error("Software decode requires an H.264 or H.265 source");
+        }
+        layout = nv12Layout(width, height, profile);
+        const AVCodec* decoder = avcodec_find_decoder(source.codec_id);
+        if (!decoder) throw std::runtime_error("FFmpeg decoder is unavailable for this stream");
+        context = avcodec_alloc_context3(decoder);
+        if (!context) throw std::runtime_error("avcodec_alloc_context3 failed");
+        try {
+            avCheck(avcodec_parameters_to_context(context, &source), "avcodec_parameters_to_context");
+            avCheck(avcodec_open2(context, decoder, nullptr), "avcodec_open2");
+            packet = av_packet_alloc();
+            frame = av_frame_alloc();
+            if (!packet || !frame) throw std::runtime_error("Cannot allocate FFmpeg decode buffers");
+            for (int i = 0; i < 2; ++i) buffers.push_back(mediaBuffer(layout.bytes));
+        } catch (...) {
+            if (frame) av_frame_free(&frame);
+            if (packet) av_packet_free(&packet);
+            avcodec_free_context(&context);
+            throw;
+        }
+    }
+
+    ~SoftDecoder() {
+        av_frame_free(&frame);
+        av_packet_free(&packet);
+        avcodec_free_context(&context);
+    }
+
+    void submit(const AVPacket& input, const Decoder::FrameHandler& handle, const std::function<bool()>& stop) {
+        if (input.size <= 0) return;
+        if (static_cast<unsigned>(input.size) > packetLimit) {
+            throw std::runtime_error("Annex B access unit exceeds ascend.packet_limit_mib");
+        }
+        av_packet_unref(packet);
+        avCheck(av_new_packet(packet, input.size), "av_new_packet");
+        std::memcpy(packet->data, input.data, static_cast<std::size_t>(input.size));
+        for (;;) {
+            const int result = avcodec_send_packet(context, packet);
+            if (result == 0) break;
+            if (result != AVERROR(EAGAIN)) avCheck(result, "avcodec_send_packet");
+            if (!drain(handle, stop)) {
+                av_packet_unref(packet);
+                return;
+            }
+        }
+        av_packet_unref(packet);
+        drain(handle, stop);
+    }
+
+    void finish(const Decoder::FrameHandler& handle, const std::function<bool()>& stop) {
+        const int result = avcodec_send_packet(context, nullptr);
+        if (result < 0 && result != AVERROR_EOF) avCheck(result, "avcodec_send_packet(EOS)");
+        drain(handle, stop);
+    }
+
+private:
+    static void convert(const AVFrame& source, const Nv12Layout& layout, unsigned width, unsigned height,
+                        uint8_t* target) {
+        for (unsigned row = 0; row < height; ++row) {
+            std::memcpy(target + static_cast<std::size_t>(row) * layout.widthStride,
+                        source.data[0] + static_cast<std::size_t>(row) * source.linesize[0], width);
+        }
+        auto* uv = target + static_cast<std::size_t>(layout.widthStride) * layout.heightStride;
+        if (source.format == AV_PIX_FMT_NV12) {
+            for (unsigned row = 0; row < height / 2; ++row) {
+                std::memcpy(uv + static_cast<std::size_t>(row) * layout.widthStride,
+                            source.data[1] + static_cast<std::size_t>(row) * source.linesize[1], width);
+            }
+            return;
+        }
+        for (unsigned row = 0; row < height / 2; ++row) {
+            const uint8_t* u = source.data[1] + static_cast<std::size_t>(row) * source.linesize[1];
+            const uint8_t* v = source.data[2] + static_cast<std::size_t>(row) * source.linesize[2];
+            uint8_t* dst = uv + static_cast<std::size_t>(row) * layout.widthStride;
+            for (unsigned col = 0; col < width / 2; ++col) {
+                dst[col * 2] = u[col];
+                dst[col * 2 + 1] = v[col];
+            }
+        }
+    }
+
+    bool drain(const Decoder::FrameHandler& handle, const std::function<bool()>& stop) {
+        for (;;) {
+            const int result = avcodec_receive_frame(context, frame);
+            if (result == AVERROR(EAGAIN) || result == AVERROR_EOF) return true;
+            avCheck(result, "avcodec_receive_frame");
+            try {
+                if (stop()) {
+                    av_frame_unref(frame);
+                    return false;
+                }
+                if (static_cast<unsigned>(frame->width) != width ||
+                    static_cast<unsigned>(frame->height) != height) {
+                    throw std::runtime_error("Software decoded frame dimensions do not match the stream");
+                }
+                if (frame->format != AV_PIX_FMT_YUV420P && frame->format != AV_PIX_FMT_YUVJ420P &&
+                    frame->format != AV_PIX_FMT_NV12) {
+                    throw std::runtime_error("Software decode requires an 8-bit 4:2:0 decoded frame");
+                }
+                auto& buffer = buffers[next++ % buffers.size()];
+                convert(*frame, layout, width, height, static_cast<uint8_t*>(buffer.get()));
+                hi_vpc_pic_info pic{};
+                pic.picture_address = buffer.get();
+                pic.picture_buffer_size = layout.bytes;
+                pic.picture_width = width;
+                pic.picture_height = height;
+                pic.picture_width_stride = layout.widthStride;
+                pic.picture_height_stride = layout.heightStride;
+                pic.picture_format = HI_PIXEL_FORMAT_YUV_SEMIPLANAR_420;
+                handle(&pic);
+            } catch (...) {
+                av_frame_unref(frame);
+                throw;
+            }
+            av_frame_unref(frame);
+        }
+    }
+
+    unsigned packetLimit{};
+    AVCodecContext* context{};
+    AVPacket* packet{};
+    AVFrame* frame{};
+    unsigned width{}, height{};
+    Nv12Layout layout{};
+    std::vector<MediaBuffer> buffers;
+    std::size_t next{};
+};
+
+}  // namespace
+
+struct Decoder::Impl {
+    std::unique_ptr<VdecDecoder> vdec;
+    std::unique_ptr<SoftDecoder> soft;
+};
+
 Decoder::Decoder(const Config& config, const AVCodecParameters& source, const Device& device)
-    : impl_(std::make_unique<Impl>(config, source, device)) {}
+    : impl_(std::make_unique<Impl>()) {
+    if (config.decoder != "ffmpeg") {
+        try {
+            impl_->vdec = std::make_unique<VdecDecoder>(config, source, device);
+            return;
+        } catch (const std::exception& error) {
+            if (config.decoder == "dvpp") throw;
+            std::cerr << "DVPP VDEC unavailable (" << error.what()
+                      << "), falling back to FFmpeg software decode\n";
+        }
+    }
+    impl_->soft = std::make_unique<SoftDecoder>(config, source, device);
+}
+
 Decoder::~Decoder() = default;
 
 void Decoder::submit(const AVPacket& packet, const FrameHandler& handle, const std::function<bool()>& stop) {
-    auto& d = *impl_;
-    if (packet.size <= 0 || static_cast<unsigned>(packet.size) > d.packetLimit) {
-        throw std::runtime_error("Annex B access unit exceeds ascend.packet_limit_mib");
-    }
-    const auto deadline = std::chrono::steady_clock::now() + d.timeout;
-    auto slot = d.slots.begin();
-    while (!stop()) {
-        slot = std::find_if(d.slots.begin(), d.slots.end(), [](const auto& item) { return !item.busy; });
-        if (slot != d.slots.end()) break;
-        if (std::chrono::steady_clock::now() >= deadline) throw std::runtime_error("VDEC buffer pool stalled");
-        d.receive(handle, 10);
-    }
-    if (stop()) return;
-    if (d.mode == ACL_DEVICE) {
-        std::memcpy(slot->stream.get(), packet.data, packet.size);
+    if (impl_->vdec) {
+        impl_->vdec->submit(packet, handle, stop);
     } else {
-        check(aclrtMemcpy(slot->stream.get(), d.packetLimit, packet.data, packet.size,
-                          ACL_MEMCPY_HOST_TO_DEVICE), "aclrtMemcpy(VDEC input)");
+        impl_->soft->submit(packet, handle, stop);
     }
-
-    hi_vdec_stream stream{};
-    stream.addr = static_cast<hi_u8*>(slot->stream.get());
-    stream.len = packet.size;
-    stream.pts = ++d.sequence;
-    stream.end_of_frame = HI_TRUE;
-    stream.need_display = HI_TRUE;
-    hi_vdec_pic_info output{};
-    output.width = d.width;
-    output.height = d.height;
-    output.width_stride = d.frameLayout.widthStride;
-    output.height_stride = d.frameLayout.heightStride;
-    output.pixel_format = HI_PIXEL_FORMAT_YUV_SEMIPLANAR_420;
-    output.vir_addr = reinterpret_cast<uintptr_t>(slot->output.get());
-    output.buffer_size = d.outputSize;
-    d.send(stream, &output, handle, stop, deadline);
-    if (stop()) return;
-    slot->busy = true;
-    ++d.pending;
-    while (!stop() && d.receive(handle, 0)) {}
 }
 
 void Decoder::finish(const FrameHandler& handle, const std::function<bool()>& stop) {
-    auto& d = *impl_;
-    if (!d.sequence) return;
-    hi_vdec_stream eos{};
-    eos.end_of_stream = HI_TRUE;
-    const auto deadline = std::chrono::steady_clock::now() + d.timeout;
-    hi_vdec_pic_info unused{};
-    d.send(eos, &unused, handle, stop, deadline);
-    while (d.pending && !stop()) {
-        if (std::chrono::steady_clock::now() >= deadline) throw std::runtime_error("VDEC EOS drain timed out");
-        d.receive(handle, 10);
+    if (impl_->vdec) {
+        impl_->vdec->finish(handle, stop);
+    } else {
+        impl_->soft->finish(handle, stop);
     }
+}
+
+const char* Decoder::endpoint() const {
+    return impl_->vdec ? "cann-dvpp-vdec" : "ffmpeg-soft";
 }
 
 Vpc::Vpc() {

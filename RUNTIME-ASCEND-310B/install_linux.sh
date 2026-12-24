@@ -41,7 +41,12 @@ preflight() {
     source "$base/scripts/cann_env.sh"
     load_cann_env
     if [[ -x "$build_dir/RUNTIME" || -x "$installed/bin/RUNTIME" ]]; then
-        run_runtime --check-device "${1:-0}"
+        local output
+        output="$(run_runtime --check-device "${1:-0}")" || return 1
+        printf '%s\n' "$output"
+        if [[ "$output" == *VDEC_UNAVAILABLE* ]]; then
+            echo "Warning: DVPP VDEC is unavailable on this device. Set [ascend] decoder=ffmpeg to skip the failed VDEC attempt, or keep decoder=auto to fall back to FFmpeg software decode." >&2
+        fi
     else
         command -v npu-smi >/dev/null || { echo "npu-smi is missing from the Ascend driver" >&2; return 1; }
         local report
