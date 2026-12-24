@@ -1081,7 +1081,7 @@ EasyAIoT включает основные модули WEB, APP, DEVICE, EDGE, 
 </td>
 </tr>
 <tr>
-<td style="padding: 15px; border: 1px solid #e0e0e0; vertical-align: top;"><strong><a href="MODEL-CONVERTER/README.md">Модуль MODEL-CONVERTER</a></strong></td>
+<td style="padding: 15px; border: 1px solid #e0e0e0; vertical-align: top;"><strong>Модуль MODEL-CONVERTER</strong></td>
 <td style="padding: 15px; border: 1px solid #e0e0e0; line-height: 1.8; color: #444;">
   AI запускает отдельный набор инструментов для выбранной цели экспорта. Модуль поддерживает RK3588, BM1684, BM1688, Ascend 310B и 310P, NVIDIA и OpenVINO. VIDEO выбирает зарегистрированные веса для соответствующей среды выполнения на чипе.
 </td>

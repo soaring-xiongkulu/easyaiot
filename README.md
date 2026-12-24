@@ -1112,7 +1112,7 @@ EasyAIoT comprises core modules including WEB, APP, DEVICE, EDGE, SENTINEL, VIDE
 </td>
 </tr>
 <tr>
-<td style="padding: 15px; border: 1px solid #e0e0e0; vertical-align: top;"><strong><a href="MODEL-CONVERTER/README.md">MODEL-CONVERTER Module</a></strong></td>
+<td style="padding: 15px; border: 1px solid #e0e0e0; vertical-align: top;"><strong>MODEL-CONVERTER Module</strong></td>
 <td style="padding: 15px; border: 1px solid #e0e0e0; line-height: 1.8; color: #444;">
   AI invokes the independent conversion toolchain for the selected export target. The module covers RK3588, BM1684, BM1688, Ascend 310B and 310P, NVIDIA, and OpenVINO. VIDEO selects the registered weights that match the chip runtime.
 </td>
