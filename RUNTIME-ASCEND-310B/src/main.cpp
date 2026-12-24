@@ -76,14 +76,14 @@ struct Status {
 
 class Control {
 public:
-    Control(const Config& config, Status& status, const std::string& soc) {
+    Control(const Config& config, Status& status, const std::string& soc, const std::string& decodeEndpoint) {
         const auto timeout = static_cast<uint64_t>(config.timeoutMs);
         server_.new_task_queue = [] { return new httplib::ThreadPool(2, 16); };
         server_.set_read_timeout(2);
         server_.set_write_timeout(2);
         server_.set_keep_alive_max_count(1);
         server_.set_payload_max_length(4096);
-        server_.Get("/health", [&status, soc, timeout](const auto&, auto& res) {
+        server_.Get("/health", [&status, soc, decodeEndpoint, timeout](const auto&, auto& res) {
             const auto last = status.lastDecoded.load();
             const bool ready = !status.stop.load() && status.inferred.load() && steadyMs() - last <= timeout;
             Json::Value value;
@@ -91,7 +91,7 @@ public:
             value["status"] = ready ? "ok" : "unavailable";
             value["runtime_target"] = kRuntimeTarget;
             value["soc"] = soc;
-            value["decode_ep"] = "cann-dvpp-vdec";
+            value["decode_ep"] = decodeEndpoint;
             value["preprocess_ep"] = "cann-dvpp-vpc-aipp";
             value["infer_ep"] = "cann-ascendcl";
             res.status = ready ? 200 : 503;
@@ -300,16 +300,17 @@ private:
 int run(const Config& config, Status& status) {
     const std::function<bool()> stopping = [&] { return signalStop || status.stop.load(); };
     Device device(config.deviceId);
-    Control control(config, status, device.soc());
     Vpc vpc;
     std::vector<std::unique_ptr<Model>> models;
     models.reserve(config.models.size());
     for (const auto& model : config.models) models.push_back(std::make_unique<Model>(model, device));
     Demuxer demuxer(config, stopping);
     Decoder decoder(config, demuxer.parameters(), device);
+    Control control(config, status, device.soc(), decoder.endpoint());
     Reporter reporter(config, status);
     std::cerr << "Ascend " << device.soc() << " " << demuxer.parameters().width << 'x'
-              << demuxer.parameters().height << ", " << models.size() << " model(s)\n";
+              << demuxer.parameters().height << ", " << models.size() << " model(s), "
+              << decoder.endpoint() << " decode\n";
     const Decoder::FrameHandler handle = [&](const hi_vpc_pic_info* frame) {
         if (!frame) {
             ++status.decodeErrors;
@@ -386,7 +387,10 @@ int main(int argc, char** argv) {
             if (end != std::string_view(argv[2]).size()) throw std::runtime_error("Invalid Ascend device ID");
             const Device device(id);
             const Vpc vpc;
-            std::cout << "ASCEND_PREFLIGHT_OK " << device.soc() << '\n';
+            std::string vdecError;
+            const bool vdec = probeVdec(device, vdecError);
+            std::cout << "ASCEND_PREFLIGHT_OK " << device.soc()
+                      << (vdec ? " VDEC_OK" : " VDEC_UNAVAILABLE " + vdecError) << '\n';
             return 0;
         }
         if (argc == 3 && std::string_view(argv[1]) == "--check-config") {

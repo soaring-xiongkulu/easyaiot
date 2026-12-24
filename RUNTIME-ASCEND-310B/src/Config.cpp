@@ -170,6 +170,10 @@ Config Config::load(const std::string& path) {
         }
     }
     config.deviceId = ini.integer("ascend.device_id", 0, 0, 255);
+    config.decoder = ini.get("ascend.decoder", "auto");
+    if (config.decoder != "auto" && config.decoder != "dvpp" && config.decoder != "ffmpeg") {
+        throw std::runtime_error("Invalid decoder: ascend.decoder");
+    }
     config.vdecChannel = ini.get("ascend.vdec_channel") == "auto"
         ? -1 : ini.integer("ascend.vdec_channel", 0, 0, kDecoderChannels - 1);
     config.decodeBuffers = ini.integer("ascend.decode_buffers", 20, 8, 32);

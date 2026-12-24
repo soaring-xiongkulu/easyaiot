@@ -39,5 +39,6 @@ systemd 实例为 `easyaiot-runtime-ascend-310b@gate-a.service`，配置目录�
 - 可向转换脚本追加 `bt709-limited`（默认）、`bt601-limited`、`bt709-full` 或 `bt601-full`，使 AIPP 匹配视频色域。
 - 一路任务最多挂载 16 个 OM。通过 `model_path_1`、`classes_path_1` 和 `model_id_1` 等配置附加模型。
 - 本机控制端点包含 `/health`、`/metrics` 和 `/detections`。首帧推理成功且解码持续推进时，`/health` 返回 HTTP 200。
+- 解码方式由 `[ascend] decoder` 控制：`auto`（默认，优先 DVPP VDEC，创建失败时回退 FFmpeg 软解码）、`dvpp`（仅 DVPP VDEC）、`ffmpeg`（仅 FFmpeg 软解码）。软解码后的 NV12 帧仍经过 DVPP VPC 与 AscendCL 推理，`/health` 的 `decode_ep` 为 `ffmpeg-soft`。部分 Orange Pi AIpro 20T 镜像的内核 DVPP 驱动会拒绝 VDEC 固件内存映射（`hi_mpi_vdec_create_chn` 返回 `0xA0058010`，内核日志 `dvpp_prot_mem_map`/`iommu_map failed -34`），此时可配置 `decoder=ffmpeg` 直接使用软解码。`preflight`/`--check-device` 会探测 VDEC 并输出 `ASCEND_PREFLIGHT_OK <SoC> VDEC_OK` 或 `VDEC_UNAVAILABLE <错误>`，新机器可据此先确认解码后端。
 
 [CANN 安装指南](https://www.hiascend.com/en-sg/document/detail/en/CANNCommunityEdition/850/softwareinst/instg/instg_0008.html) · [ATC 芯片型号参数](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/910beta3/devaids/atctool/atlasatcparam_16_0036.html)
