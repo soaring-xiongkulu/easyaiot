@@ -21,8 +21,20 @@ ok "NVIDIA GPU 识别通过"
 
 find_library() {
   local pattern="$1" glob="$2"
+  local dir file
+  local -a paths
+  IFS=: read -ra paths <<< "${LD_LIBRARY_PATH:-}"
+  if [[ -n "${TENSORRT_ROOT:-}" && "$glob" == 'libnvinfer.so*' ]]; then
+    paths+=("$TENSORRT_ROOT/lib" "$TENSORRT_ROOT/lib64")
+  fi
+  for dir in "${paths[@]}"; do
+    [[ -n "$dir" ]] || continue
+    for file in "$dir"/$glob; do
+      [[ -f "$file" && -r "$file" ]] && return 0
+    done
+  done
   ldconfig -p 2>/dev/null | grep -E "$pattern" >/dev/null ||
-    find /usr /usr/local /opt -name "$glob" -print -quit 2>/dev/null | grep . >/dev/null
+    find /usr /opt -name "$glob" -print -quit 2>/dev/null | grep . >/dev/null
 }
 find_library 'libcuda\.so' 'libcuda.so*' || fail "缺少 NVIDIA Driver libcuda"
 find_library 'libcudart\.so' 'libcudart.so*' || fail "缺少 CUDA Runtime libcudart"
@@ -43,7 +55,8 @@ if [[ "$MODE" == "--build" ]]; then
   for command in cmake c++ pkg-config nvcc; do
     command -v "$command" >/dev/null 2>&1 || fail "缺少编译工具: $command"
   done
-  [[ -r /usr/include/NvInferVersion.h || -r /usr/include/x86_64-linux-gnu/NvInferVersion.h || \
+  [[ ( -n "${TENSORRT_ROOT:-}" && -r "$TENSORRT_ROOT/include/NvInferVersion.h" ) || \
+     -r /usr/include/NvInferVersion.h || -r /usr/include/x86_64-linux-gnu/NvInferVersion.h || \
      -r /usr/include/aarch64-linux-gnu/NvInferVersion.h || -r /usr/local/include/NvInferVersion.h ]] \
     || fail "缺少 TensorRT C++ 头文件"
 fi
