@@ -241,7 +241,11 @@ void TensorRtSession::initializeGraph() {
                   "capture TensorRT output copy");
     }
     checkCuda(cudaStreamEndCapture(stream_, &graph_), "end TensorRT CUDA Graph capture");
+#if CUDART_VERSION >= 12000
+    checkCuda(cudaGraphInstantiate(&graphExec_, graph_, 0),
+#else
     checkCuda(cudaGraphInstantiate(&graphExec_, graph_, nullptr, nullptr, 0),
+#endif
               "instantiate TensorRT CUDA Graph");
 }
 
