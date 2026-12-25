@@ -44,6 +44,7 @@ public:
     void start();
     void stop();
     bool running() const noexcept { return running_.load(); }
+    bool failed() const noexcept { return metrics_.errors.load() != 0; }
     std::string healthJson() const;
 
 private:

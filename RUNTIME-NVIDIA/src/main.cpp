@@ -42,7 +42,7 @@ int main(int argc, char** argv) {
             std::this_thread::sleep_for(std::chrono::milliseconds(200));
         }
         pipeline.stop();
-        return 0;
+        return pipeline.failed() ? 1 : 0;
     } catch (const std::exception& error) {
         std::cerr << "[RUNTIME-NVIDIA FATAL] " << error.what() << '\n';
         return 1;
