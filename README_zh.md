@@ -1742,11 +1742,15 @@ EasyAIoT是一个开源学习项目，与商业行为无关。用户在使用该
 <td style="padding: 15px; border: 1px solid #e0e0e0; font-weight: 600; color: #2c3e50; width: 32%; min-width: 9rem;"><nobr>小满藏舟</nobr></td>
 <td style="padding: 15px; border: 1px solid #e0e0e0; color: #444; line-height: 1.8;">为推动 EasyAIoT 项目在昇腾 310B 边缘算力方向稳定落地的发展，提供 Orange Pi AIpro 20T 等昇腾 310B 实机环境并持续配合真机测试，助力项目完成多项关键稳定性改进：支持 VDEC 不可用时自动回退 FFmpeg 软解码（新增 decoder=auto|dvpp|ffmpeg，软解码后的 NV12 帧仍走 DVPP VPC 与 AscendCL NPU 推理，并在 preflight/--check-device 中增加 VDEC 探测与配置提示），解决部分镜像内核拒绝 VDEC 固件内存映射导致 VDEC 硬解不可用的问题；修复 systemd 服务缺少 HOME 导致 aclrtSetDevice 初始化失败（ACL_ERROR_RT_DEV_SETUP_ERROR）的问题，保障昇腾 310B 在真实设备上可稳定启动、持续运行。上述真机验证让昇腾 310B 方案从「特定环境下能跑」走向「多环境稳定可用、可部署」，显著降低现场部署与排障成本，为项目在昇腾边缘算力平台的工程化落地、设备适配与业务交付提供了宝贵的一线实践支撑。</td>
 </tr>
+<tr>
+<td style="padding: 15px; border: 1px solid #e0e0e0; font-weight: 600; color: #2c3e50; width: 32%; min-width: 9rem;"><nobr>子非渔</nobr></td>
+<td style="padding: 15px; border: 1px solid #e0e0e0; color: #444; line-height: 1.8;">为 EasyAIoT 提供 NVIDIA GeForce RTX 5060 Ti 显卡，支持团队在实机上验证 RUNTIME-NVIDIA 从 RTSP 拉流、NVDEC 硬件解码、CUDA 预处理到 TensorRT 推理和 HTTP 告警回调的完整流程。使用 YOLOv8n 回放单路 640×480、10 FPS 视频时，65 秒内解码和推理各完成 624 帧，未记录到丢帧或运行错误。这套可复现的测试让交付团队能在进场前发现驱动与推理环境的兼容性问题，为客户选配显卡、制定验收标准提供实测依据，减少现场调试和返工。</td>
+</tr>
 </tbody>
 </table>
 
 <p style="font-size: 14px; line-height: 1.8; color: #2c3e50; font-weight: 500; margin: 20px 0; padding: 15px; background-color: #e8f4f8; border-left: 4px solid #3498db; border-radius: 4px;">
-<strong>特别致谢</strong>：以上贡献者在跨平台部署文档与脚本、macOS 一键部署脚本奠基与链路探索、国标视频能力与 AI 联调验证、多卡训练与断点续训、多品牌摄像头直连发现与批量接入、天地图空间可视化、沿实际道路的轨迹还原参考实现、异构流媒体集群部署与调度、车牌识别算法与完整代码、EasyAIoT-Edge 边缘侧端到端串联、校园开发者社群组织与青年协作生态构建、物联网设备上下行闭环与大疆司空空中视角接入、Modbus-TCP / Modbus-RTU / OPC UA 工业协议接入、摄像头直连从发现到登录/同步/配置/多品牌出流的闭环、拖拽看板（Board）构想与 IoT 测点实时/历史值直取集成、传感器浮点数据预测与阈值告警规则及中心设备关联子设备运行状态一屏展示、AI 视频监控分析平台图文介绍材料、边缘摄像头接入与算法节点亲和调度、同摄像头多任务及多模型仅单路生效的隔离修复、边缘录像分层存储与统一事件回放、RK3588 实机测试与问题反馈及实机部署打通、BM1684 实机测试与业务场景落地验证、BM1688 实机服务器关键硬件支撑与端到端落地验证助力、昇腾 310B/310B1 实机部署与端到端验证、昇腾 310B 实机环境支撑与稳定性改进验证、RK3588 边缘计算盒子关键硬件支撑等不同方面推动了 EasyAIoT 的发展，他们的专业精神与无私奉献值得我们学习与尊敬。再次向这些杰出的贡献者表示最诚挚的感谢！🙏
+<strong>特别致谢</strong>：以上贡献者在跨平台部署文档与脚本、macOS 一键部署脚本奠基与链路探索、国标视频能力与 AI 联调验证、多卡训练与断点续训、多品牌摄像头直连发现与批量接入、天地图空间可视化、沿实际道路的轨迹还原参考实现、异构流媒体集群部署与调度、车牌识别算法与完整代码、EasyAIoT-Edge 边缘侧端到端串联、校园开发者社群组织与青年协作生态构建、物联网设备上下行闭环与大疆司空空中视角接入、Modbus-TCP / Modbus-RTU / OPC UA 工业协议接入、摄像头直连从发现到登录/同步/配置/多品牌出流的闭环、拖拽看板（Board）构想与 IoT 测点实时/历史值直取集成、传感器浮点数据预测与阈值告警规则及中心设备关联子设备运行状态一屏展示、AI 视频监控分析平台图文介绍材料、边缘摄像头接入与算法节点亲和调度、同摄像头多任务及多模型仅单路生效的隔离修复、边缘录像分层存储与统一事件回放、RK3588 实机测试与问题反馈及实机部署打通、BM1684 实机测试与业务场景落地验证、BM1688 实机服务器关键硬件支撑与端到端落地验证助力、昇腾 310B/310B1 实机部署与端到端验证、昇腾 310B 实机环境支撑与稳定性改进验证、RK3588 边缘计算盒子关键硬件支撑、RTX 5060 Ti 显卡支持与 RUNTIME-NVIDIA 端到端实机验证等不同方面推动了 EasyAIoT 的发展，他们的专业精神与无私奉献值得我们学习与尊敬。再次向这些杰出的贡献者表示最诚挚的感谢！🙏
 </p>
 
 ## 💝 开源守望者
