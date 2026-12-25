@@ -96,6 +96,7 @@ void NvDecoder::open() {
     if ((result = avcodec_parameters_to_context(codec_, parameters)) < 0) {
         throw std::runtime_error("copy codec parameters failed: " + ffmpegError(result));
     }
+    codec_->pkt_timebase = format_->streams[videoStream_]->time_base;
     codec_->get_format = &NvDecoder::selectCudaFormat;
     codec_->hw_device_ctx = av_buffer_ref(hardwareDevice_);
     codec_->extra_hw_frames = extraSurfaces_;
