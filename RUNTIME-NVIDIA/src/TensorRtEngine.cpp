@@ -46,6 +46,7 @@ std::size_t typeBytes(nvinfer1::DataType type) {
         case nvinfer1::DataType::kFP8: return 1;
         case nvinfer1::DataType::kBF16: return 2;
         case nvinfer1::DataType::kINT64: return 8;
+        default: break;
     }
     throw std::runtime_error("unsupported TensorRT data type");
 }

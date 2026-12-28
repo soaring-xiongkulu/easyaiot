@@ -92,7 +92,7 @@ EasyAIoT는 통합 데이터·이벤트 기반 위에서 현장 장치, 엣지 �
 | **Ascend 310P** | `RUNTIME-ASCEND-310P`; `.om` | DVPP 하드웨어 디코딩, VDEC 감지와 FFmpeg 소프트웨어 폴백, 스트림당 다중 OM | 현지화 추론 카드/엣지 서버; 캠퍼스·제조 다중 스트림 실시간 분석 |
 | **Atlas 300V** (Ascend310P4) | `RUNTIME-ASCEND-310P`; `ascend300v` 전용 대상 + `.om` | Phytium D2000 / Kylin V10 ARM64 지원, 런타임 전용·단일 박스 플랫폼·클러스터 | 현지화·컴플라이언스 필수 현장; 정부·에너지·산업·격리 네트워크, 실장비에서 984프레임 오류 0 검증 |
 | **Atlas 300I Duo** (듀얼 Ascend310P3) | `RUNTIME-ASCEND-300I-DUO`; `.om` | 단일 카드 듀얼 칩 순차 분배, 칩별 독립 프로세스, Ascend310P3 OM 재사용 | 단일 카드의 두 칩을 모두 활용; 캠퍼스·공장·매장·주유소 등 고밀도 배포 |
-| **NVIDIA GPU** (RTX 2080 Ti / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA`; TensorRT `.engine` | NVDEC 하드웨어 디코딩, CUDA 융합 전처리, TensorRT + CUDA Graph | 기존 GPU 서버/워크스테이션 업그레이드; 고성능·고정밀 다중 스트림 추론과 프라이빗 배포 |
+| **NVIDIA GPU** (RTX 2080 Ti / 3090 / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA`; TensorRT `.engine` | NVDEC 하드웨어 디코딩, CUDA 융합 전처리, TensorRT + CUDA Graph | 기존 GPU 서버/워크스테이션 업그레이드; 고성능·고정밀 다중 스트림 추론과 프라이빗 배포 |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack; 박스에서 TensorRT `.engine` 빌드 | `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` 로컬 파이프라인 | 로봇·드론·이동 점검·약한 네트워크 현장; 데이터는 박스 안에, 저지연, 단절 내성 |
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
@@ -344,7 +344,7 @@ TensorRT engine은 대상 GPU 아키텍처와 TensorRT 버전에 엄격히 묶�
 
 ```bash
 nvidia-smi --query-gpu=name,compute_cap --format=csv,noheader
-# RTX 2080 Ti -> 7.5; RTX 4090 D -> 8.9; RTX 5060 Ti -> 12.0
+# RTX 2080 Ti -> 7.5; RTX 3090 -> 8.6; RTX 4090 D -> 8.9; RTX 5060 Ti -> 12.0
 ```
 
 **RTX 2080 Ti (Turing · SM 7.5) · 단독 모드**
@@ -358,6 +358,20 @@ cd ..
 cp RUNTIME-NVIDIA/config/config.example.ini ./nvidia-2080ti-gate-a.ini
 # rtsp_url, model_path(<repo>/RUNTIME-NVIDIA/models/yolov8n-nvidia-fp16.engine), classes_path를 절대 경로로 수정
 sudo bash .scripts/docker/install_linux.sh nvidia install ./nvidia-2080ti-gate-a.ini gate-a
+bash .scripts/docker/install_linux.sh nvidia status gate-a
+```
+
+**RTX 3090 (Ampere · SM 8.6) · 단독 모드**
+
+```bash
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+./install_linux.sh build
+cd ..
+cp RUNTIME-NVIDIA/config/config.example.ini ./nvidia-3090-gate-a.ini
+# rtsp_url, model_path(<repo>/RUNTIME-NVIDIA/models/yolov8n-nvidia-fp16.engine), classes_path를 절대 경로로 수정
+sudo bash .scripts/docker/install_linux.sh nvidia install ./nvidia-3090-gate-a.ini gate-a
 bash .scripts/docker/install_linux.sh nvidia status gate-a
 ```
 
@@ -394,6 +408,7 @@ RTX 5060 Ti는 Blackwell(SM 12.0)이며 해당 아키텍처를 지원하는 드�
 **비즈니스 가치**
 
 - **RTX 2080 Ti**: 보유 중이거나 재고인 카드(11GB VRAM)를 활용; 720p H.264 + 480p H.265 듀얼 스트림에서 큐 드롭과 실행 오류 없음을 실측 — 새 카드를 구매하지 않고 예산이 민감한 기존 지점을 개선하기에 적합합니다.
+- **RTX 3090**: 24GB VRAM의 Ampere 플래그십; 1080p30 RTSP 듀얼 스트림(H.264 + H.265) 30초 동시 테스트에서 1,835프레임 디코딩·1,834프레임 추론, 큐 드롭과 실행 오류 0 실측 — 다중 스트림 HD 분석과 여러 중급 장비 대체에 적합합니다.
 - **RTX 4090 D**: Ada 고연산 밀도; 10 FPS RTSP 단일 스트림 60초에서 YOLOv8n 600프레임 추론, 드롭·오류 0 실측 — 고해상도, 다중 스트림, 저지연 캠퍼스·생산라인 분석에 적합하며 한 대로 여러 저가형 장비를 대체할 수 있습니다.
 - **RTX 5060 Ti**: 차세대 주류 카드로 전력과 구매 비용의 균형; 640×480, 10 FPS 단일 스트림 65초에서 624프레임 디코딩·추론, 드롭·오류 없음 실측 — 신규 프로젝트와 대량 복제, 다지점 확장에 적합합니다.
 - **단독 모드**: RTSP 접속, NVDEC 디코딩, CUDA 전처리, TensorRT 추론, 알림 콜백이 한 대에서 완결되고 원본 영상은 현장에 남으며 중앙 플랫폼 없이도 동작 — 단일 매장, 단일 현장, 단일 생산라인의 빠른 납품에 적합합니다.
@@ -408,6 +423,18 @@ sudo EASYAIOT_DEPLOY_PROFILE=standard bash .scripts/docker/install_linux.sh inst
 각 GPU 노드는 경량 로컬 제어면만 설치하며, 로컬 VIDEO가 NVDEC + CUDA + TensorRT로 작업을 실행합니다. engine은 각 노드의 실제 GPU에 맞춰 해당 노드에서 빌드해야 합니다:
 
 **RTX 2080 Ti 노드**
+
+```bash
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+./install_linux.sh build
+cd ..
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=nvidia bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh status
+```
+
+**RTX 3090 노드**
 
 ```bash
 cd RUNTIME-NVIDIA
@@ -447,7 +474,7 @@ NVIDIA engine은 대상 GPU와 TensorRT 버전에 묶이므로 현재 범용 iot
 
 **비즈니스 가치**
 
-- **이기종 카드 통합 관리**: 하나의 중앙이 2080 Ti, 4090 D, 5060 Ti 노드를 같은 영상·알고리즘 작업 체계에 통합합니다. 2080 Ti는 기존 또는 저비트레이트 카메라, 4090 D는 고가치 고밀도 영상, 5060 Ti는 신규 확장을 담당 — 부하에 맞게 카드를 배치하고 기존 투자를 보호합니다.
+- **이기종 카드 통합 관리**: 하나의 중앙이 2080 Ti, 3090, 4090 D, 5060 Ti 노드를 같은 영상·알고리즘 작업 체계에 통합합니다. 2080 Ti는 기존 또는 저비트레이트 카메라, 3090은 다중 스트림 HD 분석, 4090 D는 고가치 고밀도 영상, 5060 Ti는 신규 확장을 담당 — 부하에 맞게 카드를 배치하고 기존 투자를 보호합니다.
 - **대역폭과 연산의 현장 처리**: 디코딩, 전처리, 추론은 GPU 노드에서 처리되고 알림, 하트비트, 상태만 중앙으로 집계 — 원본 영상 상향 트래픽과 중앙 트랜스코딩·추론 부담을 줄입니다.
 - **수평 확장과 통합 운영**: 동일한 명령으로 노드를 추가할 수 있고, 각 노드가 자신의 GPU에 맞는 engine을 빌드하므로 GPU 간 engine 복사로 인한 시작 실패를 방지합니다. 카메라, 모델, 작업, 알림 정책은 중앙에서 일괄 설정합니다.
 
@@ -747,7 +774,7 @@ sudo EASYAIOT_RUNTIME_TARGET=ascend300iduo bash VIDEO/install_linux.sh install
 
 ![NVIDIA GPU 엣지 AI 모듈 아키텍처](.image/nvidia/nvidia-architecture.png)
 
-TensorRT engine은 대상 GPU와 TensorRT 버전에 맞춰 실제 박스에서 빌드해야 합니다. 카메라마다 감독 작업 하나를 두고 `model_path_1`, `model_path_2`로 한 스트림에 여러 engine을 연결할 수 있습니다. RTX 2080 Ti, RTX 4090 D, RTX 5060 Ti의 단독·클러스터 배포 명령과 비즈니스 가치는 위 edge 배포 섹션에 모았습니다.
+TensorRT engine은 대상 GPU와 TensorRT 버전에 맞춰 실제 박스에서 빌드해야 합니다. 카메라마다 감독 작업 하나를 두고 `model_path_1`, `model_path_2`로 한 스트림에 여러 engine을 연결할 수 있습니다. RTX 2080 Ti, RTX 3090, RTX 4090 D, RTX 5060 Ti의 단독·클러스터 배포 명령과 비즈니스 가치는 위 edge 배포 섹션에 모았습니다.
 
 ### 🎛️ PANEL: 일체기 도착 당일 설치·인수, 당직은 원격 개발자를 기다리지 않음
 
@@ -2009,7 +2036,7 @@ EasyAIoT는 오픈소스 학습 프로젝트이며 상업적 행위와 무관합
 </tr>
 <tr style="background-color: #f8f9fa;">
 <td style="padding: 15px; border: 1px solid #e0e0e0; font-weight: 600; color: #2c3e50; width: 32%; min-width: 9rem;"><nobr>墨者</nobr></td>
-<td style="padding: 15px; border: 1px solid #e0e0e0; color: #444; line-height: 1.8;">국산 엣지 컴퓨팅 플랫폼 방향의 EasyAIoT 발전을 위해 BM1684, 어센드 310B, 어센드 310B1 실기기 테스트 환경을 제공하고 지속적으로 실기기 검증을 수행했습니다. BM1684의 경우 모델 변환·추론 실행·플랫폼 배포 전 구간 연동에 깊이 참여하고 실제 환경 문제를 적극적으로 피드백하며 원인 분석과 문제 해결을 도와, 환경 배포·영상 입력부터 추론 알림까지의 엔드 투 엔드 실기기 경로를 열고 BM1684 엣지 솔루션이 기술 검증을 넘어 실제 비즈니스 시나리오에 적용되도록 추진했습니다. 어센드의 경우 Ascend 310B와 310B1 RUNTIME의 실기기 배포 및 설치를 지원하여 두 경로 모두 DVPP 하드웨어 디코딩 → NPU 추론 → HTTP 콜백 전 구간을 통과했고 디코딩 및 콜백 오류는 모두 0건이었으며, 실기기에서 발생한 알림과 하트비트도 VIDEO 인터페이스 리플레이로 검증되어 어센드 엣지 솔루션이 실제 환경에 안정적으로 적용되었음을 확인했습니다. 탄탄한 현장 실측과 지속적인 피드백으로 국산 컴퓨팅 플랫폼의 엣지 인텔리전스가 「실행 가능」에서 「안정적으로 사용 가능」한 단계로 나아가도록 도왔으며, 프로젝트 엣지 컴퓨팅 역량의 엔지니어링 적용, 산업 시나리오 적응 및 비즈니스 납품에 귀중한 실천 기반을 제공했습니다.</td>
+<td style="padding: 15px; border: 1px solid #e0e0e0; color: #444; line-height: 1.8;">국산 엣지 컴퓨팅 플랫폼 방향의 EasyAIoT 발전을 위해 BM1684, 어센드 310B, 어센드 310B1 실기기 테스트 환경을 제공하고 지속적으로 실기기 검증을 수행했습니다. BM1684의 경우 모델 변환·추론 실행·플랫폼 배포 전 구간 연동에 깊이 참여하고 실제 환경 문제를 적극적으로 피드백하며 원인 분석과 문제 해결을 도와, 환경 배포·영상 입력부터 추론 알림까지의 엔드 투 엔드 실기기 경로를 열고 BM1684 엣지 솔루션이 기술 검증을 넘어 실제 비즈니스 시나리오에 적용되도록 추진했습니다. 어센드의 경우 Ascend 310B와 310B1 RUNTIME의 실기기 배포 및 설치를 지원하여 두 경로 모두 DVPP 하드웨어 디코딩 → NPU 추론 → HTTP 콜백 전 구간을 통과했고 디코딩 및 콜백 오류는 모두 0건이었으며, 실기기에서 발생한 알림과 하트비트도 VIDEO 인터페이스 리플레이로 검증되어 어센드 엣지 솔루션이 실제 환경에 안정적으로 적용되었음을 확인했습니다. 탄탄한 현장 실측과 지속적인 피드백으로 국산 컴퓨팅 플랫폼의 엣지 인텔리전스가 「실행 가능」에서 「안정적으로 사용 가능」한 단계로 나아가도록 도왔으며, 프로젝트 엣지 컴퓨팅 역량의 엔지니어링 적용, 산업 시나리오 적응 및 비즈니스 납품에 귀중한 실천 기반을 제공했습니다. 또한 NVIDIA GeForce RTX 3090 24GB 실기기 테스트 환경을 흔쾌히 제공하여 팀이 RTX 3090(Ampere · SM 8.6)에서 RUNTIME-NVIDIA의 엔드 투 엔드 구축·검증을 완료하도록 지원했습니다: CUDA 12.9, TensorRT 10.16, FFmpeg NVDEC 환경 구축과 런타임 컴파일, FP16 engine 빌드를 완료했고, 단일 720p30 및 1080p30(H.264 + H.265) 듀얼 동시 RTSP 스트림에서 큐 드롭과 오류 0을 확인했습니다. 듀얼 스트림 30초 테스트에서 1,835프레임 디코딩·1,834프레임 추론을 달성했으며 systemd 서비스 설치와 /metrics, /stop 제어 경로도 검증하여 24GB Ampere 데스크톱/서버급 GPU에서 RUNTIME-NVIDIA의 재현 가능하고 인도 가능한 실기기 인수 기준을 마련했습니다.</td>
 </tr>
 <tr>
 <td style="padding: 15px; border: 1px solid #e0e0e0; font-weight: 600; color: #2c3e50; width: 32%; min-width: 9rem;"><nobr>Nukez</nobr></td>
@@ -2039,7 +2066,7 @@ EasyAIoT는 오픈소스 학습 프로젝트이며 상업적 행위와 무관합
 </table>
 
 <p style="font-size: 14px; line-height: 1.8; color: #2c3e50; font-weight: 500; margin: 20px 0; padding: 15px; background-color: #e8f4f8; border-left: 4px solid #3498db; border-radius: 4px;">
-<strong>특별 감사</strong>: 위 기여자들의 노력은 크로스 플랫폼 배포 문서·스크립트, macOS 원클릭 배포 스크립트 기반 구축과 경로 탐색, 국가 표준 영상(GB28181) 역량 구현, AI 연동 검증, 멀티 GPU 학습 가용성 및 체크포인트 이어학습 역량 구현, 다중 브랜드 카메라 직접 연결 발견 및 일괄 온보딩, 천지도 공간 시각화 완전 구현, 이기종 스트리밍 미디어 클러스터 배포 및 스케줄링 아키텍처, 번호판 인식 알고리즘 및 완전한 코드 구현, EasyAIoT-Edge 종단 간 연동(카메라·AI), 교내 개발자 커뮤니티 조직 및 청년 협업 생태계 구축, IoT 장치 상·하행 폐루프와 DJI FlightHub 공중 시야 접속, Modbus-TCP / Modbus-RTU / OPC UA 산업 프로토콜 접속, 카메라 직접 연결의 발견부터 로그인/동기화/설정/다중 브랜드 출류까지의 현장 폐루프, 드래그 대시보드(Board) 구상 및 IoT 측정점 실시간/이력 값 직접 연동, 센서 부동 데이터 예측과 임계값 알람·규칙 및 중심 장치 연관 하위 장치 운행 상태 한 화면 표시, AI 영상 감시 분석 플랫폼 도문 소개 자료, 엣지 카메라 접속 및 알고리즘 노드 어피니티 스케줄링, 동일 카메라 멀티 작업·멀티 모델 단일 경로 문제의 격리 수정, 엣지 녹화 계층화 저장 및 통합 이벤트 리플레이, RK3588 실기기 테스트·문제 피드백 및 실기기 배포 경로 확보, BM1684 실기기 테스트 및 비즈니스 시나리오 적용 검증, BM1688 실기기 서버 핵심 하드웨어 지원 및 엔드 투 엔드 배포 검증 지원, 어센드 310B/310B1 실기기 배포 및 엔드 투 엔드 검증, 어센드 310B 실기기 환경 지원 및 안정성 개선 검증, RK3588 엣지 컴퓨팅 박스 핵심 하드웨어 지원, RTX 5060 Ti 및 RTX 4090 D 그래픽 카드 제공을 통한 RUNTIME-NVIDIA 실기기 통합 검증, core가 제공한 Jetson AGX Orin과 RTX 2080 Ti 그래픽 카드에서의 두 영상 스트림 동시 디코딩 및 추론 검증, core가 제공한 Atlas 300V 엣지 박스(Phytium D2000, Kylin V10 ARM64, Ascend310P4)에서의 공용 310P 런타임 실기기 검증, core가 제공한 RK3576 엣지 AI 박스에서의 독립 RUNTIME-RK3576 모듈 실기기 검증, core가 제공한 Atlas 300I Duo 박스(Hygon 3350, Kylin V10 x86, 듀얼 Ascend310P3)에서의 듀얼 칩 동시 구동을 포함한 RUNTIME-ASCEND-300I-DUO 엔드 투 엔드 실기기 검증, simon이 제공한 Ascend 310B4 실기기와 여러 310B4 적응·실기기 검증 커밋, 智能化弱电-叶生이 제공한 RK3568 엣지 컴퓨팅 박스와 RUNTIME-RK3568 독립 모듈의 듀얼 스트림 실기기 배포 검증 등 여러 측면에서 EasyAIoT의 발전에 기여했습니다. 그들의 전문성과 헌신은 우리가 배우고 존경할 만합니다. 다시 한 번 이 탁월한 기여자들에게 진심으로 감사드립니다! 🙏
+<strong>특별 감사</strong>: 위 기여자들의 노력은 크로스 플랫폼 배포 문서·스크립트, macOS 원클릭 배포 스크립트 기반 구축과 경로 탐색, 국가 표준 영상(GB28181) 역량 구현, AI 연동 검증, 멀티 GPU 학습 가용성 및 체크포인트 이어학습 역량 구현, 다중 브랜드 카메라 직접 연결 발견 및 일괄 온보딩, 천지도 공간 시각화 완전 구현, 이기종 스트리밍 미디어 클러스터 배포 및 스케줄링 아키텍처, 번호판 인식 알고리즘 및 완전한 코드 구현, EasyAIoT-Edge 종단 간 연동(카메라·AI), 교내 개발자 커뮤니티 조직 및 청년 협업 생태계 구축, IoT 장치 상·하행 폐루프와 DJI FlightHub 공중 시야 접속, Modbus-TCP / Modbus-RTU / OPC UA 산업 프로토콜 접속, 카메라 직접 연결의 발견부터 로그인/동기화/설정/다중 브랜드 출류까지의 현장 폐루프, 드래그 대시보드(Board) 구상 및 IoT 측정점 실시간/이력 값 직접 연동, 센서 부동 데이터 예측과 임계값 알람·규칙 및 중심 장치 연관 하위 장치 운행 상태 한 화면 표시, AI 영상 감시 분석 플랫폼 도문 소개 자료, 엣지 카메라 접속 및 알고리즘 노드 어피니티 스케줄링, 동일 카메라 멀티 작업·멀티 모델 단일 경로 문제의 격리 수정, 엣지 녹화 계층화 저장 및 통합 이벤트 리플레이, RK3588 실기기 테스트·문제 피드백 및 실기기 배포 경로 확보, BM1684 실기기 테스트 및 비즈니스 시나리오 적용 검증, BM1688 실기기 서버 핵심 하드웨어 지원 및 엔드 투 엔드 배포 검증 지원, 어센드 310B/310B1 실기기 배포 및 엔드 투 엔드 검증, 어센드 310B 실기기 환경 지원 및 안정성 개선 검증, RK3588 엣지 컴퓨팅 박스 핵심 하드웨어 지원, RTX 5060 Ti 및 RTX 4090 D 그래픽 카드 제공을 통한 RUNTIME-NVIDIA 실기기 통합 검증, core가 제공한 Jetson AGX Orin과 RTX 2080 Ti 그래픽 카드에서의 두 영상 스트림 동시 디코딩 및 추론 검증, core가 제공한 Atlas 300V 엣지 박스(Phytium D2000, Kylin V10 ARM64, Ascend310P4)에서의 공용 310P 런타임 실기기 검증, core가 제공한 RK3576 엣지 AI 박스에서의 독립 RUNTIME-RK3576 모듈 실기기 검증, core가 제공한 Atlas 300I Duo 박스(Hygon 3350, Kylin V10 x86, 듀얼 Ascend310P3)에서의 듀얼 칩 동시 구동을 포함한 RUNTIME-ASCEND-300I-DUO 엔드 투 엔드 실기기 검증, simon이 제공한 Ascend 310B4 실기기와 여러 310B4 적응·실기기 검증 커밋, 智能化弱电-叶生이 제공한 RK3568 엣지 컴퓨팅 박스와 RUNTIME-RK3568 독립 모듈의 듀얼 스트림 실기기 배포 검증, 墨者가 제공한 NVIDIA GeForce RTX 3090 그래픽 카드와 실기기 서버에서의 RUNTIME-NVIDIA RTX 3090(SM 8.6) 엔드 투 엔드 실기기 검증 등 여러 측면에서 EasyAIoT의 발전에 기여했습니다. 그들의 전문성과 헌신은 우리가 배우고 존경할 만합니다. 다시 한 번 이 탁월한 기여자들에게 진심으로 감사드립니다! 🙏
 </p>
 
 ## 💝 오픈소스 수호자

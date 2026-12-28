@@ -92,7 +92,7 @@ The platform comprises core modules including <strong>WEB, APP, DEVICE, EDGE, SE
 | **Ascend 310P** | `RUNTIME-ASCEND-310P`; `.om` | DVPP hardware decode, VDEC probing with FFmpeg software fallback, multiple OM per stream | Localized inference cards and edge servers; multi-stream real-time analysis in campuses and manufacturing |
 | **Atlas 300V** (Ascend310P4) | `RUNTIME-ASCEND-310P`; dedicated `ascend300v` target + `.om` | Adapts Phytium D2000 / Kylin V10 ARM64; runtime-only standalone, single-box platform, and cluster | Localization and compliance-driven projects; government, energy, industry, isolated-network sites; validated on real hardware with 984 frames and zero errors |
 | **Atlas 300I Duo** (dual Ascend310P3) | `RUNTIME-ASCEND-300I-DUO`; `.om` | Single card, dual chips with round-robin assignment; one process per chip; reuses Ascend310P3 OM | Uses both chips on one card; high-density deployments across campuses, factories, stores, and gas stations |
-| **NVIDIA GPU** (RTX 2080 Ti / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA`; TensorRT `.engine` | NVDEC hardware decode, fused CUDA preprocessing, TensorRT + CUDA Graph | Upgrade existing GPU servers/workstations; high-compute, high-accuracy multi-stream inference and on-premises deployment |
+| **NVIDIA GPU** (RTX 2080 Ti / 3090 / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA`; TensorRT `.engine` | NVDEC hardware decode, fused CUDA preprocessing, TensorRT + CUDA Graph | Upgrade existing GPU servers/workstations; high-compute, high-accuracy multi-stream inference and on-premises deployment |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack; on-box TensorRT `.engine` | On-device `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` pipeline | Robotics, drones, mobile inspection, and weak-network sites; data stays on-box, low latency, network-resilient |
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
@@ -348,7 +348,7 @@ TensorRT engines are strictly bound to the target GPU architecture and TensorRT 
 
 ```bash
 nvidia-smi --query-gpu=name,compute_cap --format=csv,noheader
-# RTX 2080 Ti -> 7.5; RTX 4090 D -> 8.9; RTX 5060 Ti -> 12.0
+# RTX 2080 Ti -> 7.5; RTX 3090 -> 8.6; RTX 4090 D -> 8.9; RTX 5060 Ti -> 12.0
 ```
 
 **RTX 2080 Ti (Turing · SM 7.5) · standalone**
@@ -362,6 +362,20 @@ cd ..
 cp RUNTIME-NVIDIA/config/config.example.ini ./nvidia-2080ti-gate-a.ini
 # Set rtsp_url, model_path (<repo>/RUNTIME-NVIDIA/models/yolov8n-nvidia-fp16.engine) and classes_path to absolute paths
 sudo bash .scripts/docker/install_linux.sh nvidia install ./nvidia-2080ti-gate-a.ini gate-a
+bash .scripts/docker/install_linux.sh nvidia status gate-a
+```
+
+**RTX 3090 (Ampere · SM 8.6) · standalone**
+
+```bash
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+./install_linux.sh build
+cd ..
+cp RUNTIME-NVIDIA/config/config.example.ini ./nvidia-3090-gate-a.ini
+# Set rtsp_url, model_path (<repo>/RUNTIME-NVIDIA/models/yolov8n-nvidia-fp16.engine) and classes_path to absolute paths
+sudo bash .scripts/docker/install_linux.sh nvidia install ./nvidia-3090-gate-a.ini gate-a
 bash .scripts/docker/install_linux.sh nvidia status gate-a
 ```
 
@@ -398,6 +412,7 @@ RTX 5060 Ti uses Blackwell (SM 12.0) and requires a driver, CUDA and TensorRT 10
 **Business value**
 
 - **RTX 2080 Ti:** reuse existing or spare cards (11 GB VRAM); verified two-stream 720p H.264 + 480p H.265 inference with zero queue drops or runtime errors—suited to budget-sensitive upgrades of existing sites without buying new cards.
+- **RTX 3090:** Ampere flagship with 24 GB VRAM; verified dual concurrent 1080p30 RTSP streams (H.264 + H.265) over 30 seconds with 1,835 frames decoded, 1,834 inferred, and zero queue drops or runtime errors—suited to multi-stream HD analytics and replacing several mid-range hosts.
 - **RTX 4090 D:** high Ada compute density; verified one 10 FPS RTSP stream over 60 seconds completed 600 YOLOv8n inference frames with zero drops and errors—suited to high-resolution, multi-stream or low-latency campus and production analysis, replacing several low-end boxes with one host.
 - **RTX 5060 Ti:** current mainstream card balancing power and purchase cost; verified one 640×480 10 FPS stream over 65 seconds completed 624 decode and inference frames with no drops or errors—suited to new projects and batch replication.
 - **Standalone mode:** RTSP ingestion, NVDEC decode, CUDA preprocessing, TensorRT inference and alert callbacks close the loop on one machine; raw video stays on site and no central platform is required—fast delivery for a single store, site or production line.
@@ -412,6 +427,18 @@ sudo EASYAIOT_DEPLOY_PROFILE=standard bash .scripts/docker/install_linux.sh inst
 Each GPU node installs only the lightweight local control plane; its local VIDEO runs tasks on NVDEC + CUDA + TensorRT. Build the engine on each node for its actual GPU:
 
 **RTX 2080 Ti node**
+
+```bash
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+./install_linux.sh build
+cd ..
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=nvidia bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh status
+```
+
+**RTX 3090 node**
 
 ```bash
 cd RUNTIME-NVIDIA
@@ -451,7 +478,7 @@ NVIDIA engines are tied to the target GPU and TensorRT version, so they are not 
 
 **Business value**
 
-- **Unified management for heterogeneous cards:** one center brings 2080 Ti, 4090 D and 5060 Ti nodes into the same video and algorithm-task system; 2080 Ti serves existing or low-bitrate cameras, 4090 D handles high-value high-density video, and 5060 Ti takes new expansion—matching cards to workloads while protecting existing investment.
+- **Unified management for heterogeneous cards:** one center brings 2080 Ti, 3090, 4090 D and 5060 Ti nodes into the same video and algorithm-task system; 2080 Ti serves existing or low-bitrate cameras, 3090 handles multi-stream HD analytics, 4090 D handles high-value high-density video, and 5060 Ti takes new expansion—matching cards to workloads while protecting existing investment.
 - **Bandwidth and compute stay local:** decode, preprocessing and inference remain on the GPU node; only alerts, heartbeats and status converge to the center, cutting raw-video uplink and central transcoding/inference load.
 - **Horizontal scaling with unified operations:** add nodes using the same commands; each node builds an engine matching its own GPU, avoiding startup failures from copying engines across GPUs; cameras, models, tasks and alert policies are configured centrally.
 
@@ -752,7 +779,7 @@ sudo EASYAIOT_RUNTIME_TARGET=ascend300iduo bash VIDEO/install_linux.sh install
 
 ![NVIDIA GPU edge AI module architecture](.image/nvidia/nvidia-architecture.png)
 
-TensorRT engines must be built on the target box for its GPU architecture and TensorRT version. Each camera uses a supervised task, while `model_path_1`, `model_path_2`, and so on attach multiple engines to one stream. Standalone and cluster commands plus business value for RTX 2080 Ti, RTX 4090 D and RTX 5060 Ti are centralized in the deployment section above.
+TensorRT engines must be built on the target box for its GPU architecture and TensorRT version. Each camera uses a supervised task, while `model_path_1`, `model_path_2`, and so on attach multiple engines to one stream. Standalone and cluster commands plus business value for RTX 2080 Ti, RTX 3090, RTX 4090 D and RTX 5060 Ti are centralized in the deployment section above.
 
 ### 🎛️ PANEL: Install & Accept on Arrival Day—Watch Duty Without Waiting for Remote Devs
 
@@ -2048,7 +2075,7 @@ The following are outstanding contributors who have made major contributions to 
 </tr>
 <tr style="background-color: #f8f9fa;">
 <td style="padding: 15px; border: 1px solid #e0e0e0; font-weight: 600; color: #2c3e50; width: 32%; min-width: 9rem;"><nobr>墨者</nobr></td>
-<td style="padding: 15px; border: 1px solid #e0e0e0; color: #444; line-height: 1.8;">To advance EasyAIoT on domestic edge computing platforms, provided real-device test environments for BM1684, Ascend 310B, and Ascend 310B1 and continuously carried out on-device validation. For BM1684, deeply participated in end-to-end integration across model conversion, inference execution, and platform deployment, actively reported real-environment issues, and helped locate and troubleshoot them—opening the end-to-end on-device path from environment deployment and video ingestion to inference alerts and moving the BM1684 edge solution from technical validation to real business-scenario deployment. For Ascend, helped bring up and install the Ascend 310B and 310B1 RUNTIME on real devices; both paths completed the full DVPP hardware decoding → NPU inference → HTTP callback chain with zero decoding and callback errors, and on-device alerts and heartbeats were verified through VIDEO interface replay, marking the Ascend edge solution as stably deployed in production on real hardware. Their solid frontline testing and continuous feedback have taken edge intelligence on domestic computing platforms from “it can run” to “stable and usable,” providing valuable practical support for the project's engineering deployment, industry-scenario adaptation, and business delivery of edge computing capabilities.</td>
+<td style="padding: 15px; border: 1px solid #e0e0e0; color: #444; line-height: 1.8;">To advance EasyAIoT on domestic edge computing platforms, provided real-device test environments for BM1684, Ascend 310B, and Ascend 310B1 and continuously carried out on-device validation. For BM1684, deeply participated in end-to-end integration across model conversion, inference execution, and platform deployment, actively reported real-environment issues, and helped locate and troubleshoot them—opening the end-to-end on-device path from environment deployment and video ingestion to inference alerts and moving the BM1684 edge solution from technical validation to real business-scenario deployment. For Ascend, helped bring up and install the Ascend 310B and 310B1 RUNTIME on real devices; both paths completed the full DVPP hardware decoding → NPU inference → HTTP callback chain with zero decoding and callback errors, and on-device alerts and heartbeats were verified through VIDEO interface replay, marking the Ascend edge solution as stably deployed in production on real hardware. Their solid frontline testing and continuous feedback have taken edge intelligence on domestic computing platforms from “it can run” to “stable and usable,” providing valuable practical support for the project's engineering deployment, industry-scenario adaptation, and business delivery of edge computing capabilities. Additionally, generously provided an NVIDIA GeForce RTX 3090 24 GB real-device test environment, enabling the team to complete end-to-end bring-up and validation of RUNTIME-NVIDIA on the RTX 3090 (Ampere · SM 8.6): set up CUDA 12.9, TensorRT 10.16, and FFmpeg NVDEC; built the runtime and FP16 engine; verified single-stream 720p30 and dual concurrent 1080p30 (H.264 + H.265) RTSP streams with zero queue drops and zero errors, with the dual-stream 30-second test decoding 1,835 frames and inferring 1,834 frames; and validated systemd service installation plus the /metrics and /stop control endpoints—establishing a reproducible, deliverable real-device acceptance baseline for RUNTIME-NVIDIA on 24 GB Ampere desktop/server-class GPUs.</td>
 </tr>
 <tr>
 <td style="padding: 15px; border: 1px solid #e0e0e0; font-weight: 600; color: #2c3e50; width: 32%; min-width: 9rem;"><nobr>Nukez</nobr></td>
@@ -2078,7 +2105,7 @@ The following are outstanding contributors who have made major contributions to 
 </table>
 
 <p style="font-size: 14px; line-height: 1.8; color: #2c3e50; font-weight: 500; margin: 20px 0; padding: 15px; background-color: #e8f4f8; border-left: 4px solid #3498db; border-radius: 4px;">
-<strong>Special Thanks</strong>: The above contributors have advanced EasyAIoT in cross-platform deployment documentation and scripts, foundational macOS one-click deployment scripting and path exploration, national-standard video capability delivery and AI integration verification, multi-GPU training and checkpoint resume, multi-vendor camera direct discovery and batch onboarding, Tianditu spatial visualization, road-snapped trajectory reconstruction reference implementation, heterogeneous streaming media cluster deployment and scheduling, license plate recognition algorithm and complete implementation, EasyAIoT-Edge end-to-end edge-side integration, campus developer community organization and youth collaborative ecosystem building, IoT device uplink/downlink closed loop and DJI FlightHub aerial view integration, Modbus-TCP / Modbus-RTU / OPC UA industrial protocol access, the production-ready closed loop of camera direct-connect from discovery through login/sync/config/multi-brand streaming, the drag-and-drop Board vision with IoT metric real-time/historical value integration, sensor float data prediction with threshold alarm rules plus one-screen running-status views for central-device associated sub-devices, and illustrated introduction materials for the AI video surveillance analytics platform, edge camera ingress with algorithm-node affinity, isolation of multi-task/multi-model inference on the same camera, and tiered edge recording storage with unified event replay, plus real-device RK3588 testing and issue feedback that helped deliver end-to-end on-device deployment, BM1684 real-device testing and business-scenario deployment validation, the key hardware support of a contributed BM1688 real-device server and its contribution to end-to-end deployment validation, Ascend 310B/310B1 real-device deployment and end-to-end validation, Ascend 310B real-device environment support and stability improvement validation, hardware support for the RK3588 edge box, the RTX 5060 Ti and RTX 4090 D graphics cards that enabled end-to-end testing of RUNTIME-NVIDIA, the Jetson AGX Orin device and RTX 2080 Ti graphics card that core provided for dual-stream decoding and inference tests, the Atlas 300V edge box (Phytium D2000, Kylin V10 ARM64, Ascend310P4) that core provided for real-device validation of the shared Ascend 310P / Atlas 300V runtime, the RK3576 edge AI box that core provided for real-device validation of the independent RUNTIME-RK3576 module, the Atlas 300I Duo box (Hygon 3350, Kylin V10 x86, dual Ascend310P3) that core provided for end-to-end validation of RUNTIME-ASCEND-300I-DUO including dual-chip operation, and the Ascend 310B4 device and multiple 310B4 adaptation and validation commits that simon provided, and the RK3568 edge box that 智能化弱电-叶生 provided for end-to-end real-device validation of the standalone RUNTIME-RK3568 runtime. Their professionalism and selfless dedication are worthy of our learning and respect. Once again, we express our most sincere gratitude to these outstanding contributors! 🙏
+<strong>Special Thanks</strong>: The above contributors have advanced EasyAIoT in cross-platform deployment documentation and scripts, foundational macOS one-click deployment scripting and path exploration, national-standard video capability delivery and AI integration verification, multi-GPU training and checkpoint resume, multi-vendor camera direct discovery and batch onboarding, Tianditu spatial visualization, road-snapped trajectory reconstruction reference implementation, heterogeneous streaming media cluster deployment and scheduling, license plate recognition algorithm and complete implementation, EasyAIoT-Edge end-to-end edge-side integration, campus developer community organization and youth collaborative ecosystem building, IoT device uplink/downlink closed loop and DJI FlightHub aerial view integration, Modbus-TCP / Modbus-RTU / OPC UA industrial protocol access, the production-ready closed loop of camera direct-connect from discovery through login/sync/config/multi-brand streaming, the drag-and-drop Board vision with IoT metric real-time/historical value integration, sensor float data prediction with threshold alarm rules plus one-screen running-status views for central-device associated sub-devices, and illustrated introduction materials for the AI video surveillance analytics platform, edge camera ingress with algorithm-node affinity, isolation of multi-task/multi-model inference on the same camera, and tiered edge recording storage with unified event replay, plus real-device RK3588 testing and issue feedback that helped deliver end-to-end on-device deployment, BM1684 real-device testing and business-scenario deployment validation, the key hardware support of a contributed BM1688 real-device server and its contribution to end-to-end deployment validation, Ascend 310B/310B1 real-device deployment and end-to-end validation, Ascend 310B real-device environment support and stability improvement validation, hardware support for the RK3588 edge box, the RTX 5060 Ti and RTX 4090 D graphics cards that enabled end-to-end testing of RUNTIME-NVIDIA, the Jetson AGX Orin device and RTX 2080 Ti graphics card that core provided for dual-stream decoding and inference tests, the Atlas 300V edge box (Phytium D2000, Kylin V10 ARM64, Ascend310P4) that core provided for real-device validation of the shared Ascend 310P / Atlas 300V runtime, the RK3576 edge AI box that core provided for real-device validation of the independent RUNTIME-RK3576 module, the Atlas 300I Duo box (Hygon 3350, Kylin V10 x86, dual Ascend310P3) that core provided for end-to-end validation of RUNTIME-ASCEND-300I-DUO including dual-chip operation, and the Ascend 310B4 device and multiple 310B4 adaptation and validation commits that simon provided, and the RK3568 edge box that 智能化弱电-叶生 provided for end-to-end real-device validation of the standalone RUNTIME-RK3568 runtime, and the NVIDIA GeForce RTX 3090 graphics card and real-device server that 墨者 provided for end-to-end validation of RUNTIME-NVIDIA on RTX 3090 (SM 8.6). Their professionalism and selfless dedication are worthy of our learning and respect. Once again, we express our most sincere gratitude to these outstanding contributors! 🙏
 </p>
 
 ## 💝 Open Source Guardians

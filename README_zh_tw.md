@@ -92,7 +92,7 @@ EasyAIoT 以統一數據與事件底座貫通現場設備、邊緣執行、平�
 | **昇騰 310P** | `RUNTIME-ASCEND-310P`；`.om` | DVPP 硬解、VDEC 探測與 FFmpeg 軟解回退，每路支援多 OM | 國產化推理卡/邊緣伺服器；園區、製造多路即時分析 |
 | **Atlas 300V**（Ascend310P4） | `RUNTIME-ASCEND-310P`；`ascend300v` 獨立目標 + `.om` | 適配飛騰 D2000 / 銀河麒麟 V10 ARM64，支援單機執行環境、單盒平臺與叢集 | 信創與國產化剛需場景；政企、能源、工業、隔離網路點位，實機驗證 984 幀零錯誤 |
 | **Atlas 300I Duo**（雙 Ascend310P3） | `RUNTIME-ASCEND-300I-DUO`；`.om` | 單卡雙晶片輪詢分配、每晶片獨立行程、複用 310P3 OM | 充分利用單卡雙芯算力；園區、工廠、門店、加油站等高密度部署 |
-| **NVIDIA GPU**（RTX 2080 Ti / 4090 D / 5060 Ti） | `RUNTIME-NVIDIA`；TensorRT `.engine` | NVDEC 硬解、CUDA 融合預處理、TensorRT + CUDA Graph | 既有 GPU 伺服器/工作站升級；高算力、高精度多路推論與私有化部署 |
+| **NVIDIA GPU**（RTX 2080 Ti / 3090 / 4090 D / 5060 Ti） | `RUNTIME-NVIDIA`；TensorRT `.engine` | NVDEC 硬解、CUDA 融合預處理、TensorRT + CUDA Graph | 既有 GPU 伺服器/工作站升級；高算力、高精度多路推論與私有化部署 |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack；盒端建置 TensorRT `.engine` | `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` 本機管線 | 機器人、無人機、移動巡檢與弱網現場；資料不出盒、低延遲、耐斷網 |
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
@@ -344,7 +344,7 @@ TensorRT engine 與目標顯卡架構、TensorRT 版本嚴格綁定，必須在�
 
 ```bash
 nvidia-smi --query-gpu=name,compute_cap --format=csv,noheader
-# RTX 2080 Ti -> 7.5；RTX 4090 D -> 8.9；RTX 5060 Ti -> 12.0
+# RTX 2080 Ti -> 7.5；RTX 3090 -> 8.6；RTX 4090 D -> 8.9；RTX 5060 Ti -> 12.0
 ```
 
 **RTX 2080 Ti（Turing · SM 7.5）· 單體模式**
@@ -358,6 +358,20 @@ cd ..
 cp RUNTIME-NVIDIA/config/config.example.ini ./nvidia-2080ti-gate-a.ini
 # 將 rtsp_url、model_path（<倉庫路徑>/RUNTIME-NVIDIA/models/yolov8n-nvidia-fp16.engine）與 classes_path 改為絕對路徑
 sudo bash .scripts/docker/install_linux.sh nvidia install ./nvidia-2080ti-gate-a.ini gate-a
+bash .scripts/docker/install_linux.sh nvidia status gate-a
+```
+
+**RTX 3090（Ampere · SM 8.6）· 單體模式**
+
+```bash
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+./install_linux.sh build
+cd ..
+cp RUNTIME-NVIDIA/config/config.example.ini ./nvidia-3090-gate-a.ini
+# 將 rtsp_url、model_path（<倉庫路徑>/RUNTIME-NVIDIA/models/yolov8n-nvidia-fp16.engine）與 classes_path 改為絕對路徑
+sudo bash .scripts/docker/install_linux.sh nvidia install ./nvidia-3090-gate-a.ini gate-a
 bash .scripts/docker/install_linux.sh nvidia status gate-a
 ```
 
@@ -394,6 +408,7 @@ RTX 5060 Ti 採用 Blackwell（SM 12.0），需驅動、CUDA 與 TensorRT 10+ �
 **業務價值**
 
 - **RTX 2080 Ti**：利舊既有或庫存顯卡（11 GB 顯存）；實測雙路 720p H.264 + 480p H.265 推論無佇列丟幀與執行錯誤，適合預算敏感的存量點位改造，不必一次性換新卡。
+- **RTX 3090**：Ampere 旗艦 24 GB 顯存；實測雙路 1080p30 RTSP（H.264 + H.265）並發 30 秒解碼 1,835 幀、推論 1,834 幀，零佇列丟幀與執行錯誤，適合多路高清分析並以一台設備替代多台中階設備。
 - **RTX 4090 D**：Ada 架構高算力密度；實測單路 10 FPS RTSP 60 秒完成 600 幀 YOLOv8n 推論、零丟幀零錯誤，適合高解析度、多路並發或低時延的園區與產線分析，用一台設備替代多台低階設備。
 - **RTX 5060 Ti**：新一代主流卡，兼顧功耗與採購成本；實測單路 640×480、10 FPS 65 秒完成 624 幀解碼與推論且無丟幀或錯誤，適合新專案批量複製和多點位鋪開。
 - **單體模式**：RTSP 接入、NVDEC 硬解、CUDA 預處理、TensorRT 推論與告警回調在一台機器閉環，原始視頻不出場；不依賴中心平臺，適合單門店、單工地、單產線快速交付。
@@ -408,6 +423,18 @@ sudo EASYAIOT_DEPLOY_PROFILE=standard bash .scripts/docker/install_linux.sh inst
 每台 GPU 節點只安裝輕量本機管控面，任務由本機 VIDEO 選擇 NVDEC + CUDA + TensorRT。engine 必須在各自節點按實際顯卡構建：
 
 **RTX 2080 Ti 節點**
+
+```bash
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+./install_linux.sh build
+cd ..
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=nvidia bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh status
+```
+
+**RTX 3090 節點**
 
 ```bash
 cd RUNTIME-NVIDIA
@@ -447,7 +474,7 @@ NVIDIA 專用 engine 與目標 GPU、TensorRT 版本綁定，因此當前也不�
 
 **業務價值**
 
-- **異構卡統一納管**：一套中心把 2080 Ti、4090 D、5060 Ti 節點納入同一視頻與算法任務體系；2080 Ti 承接存量或低碼流點位，4090 D 承接高價值高密度視頻，5060 Ti 承接新擴容，按卡型分工並保護既有投資。
+- **異構卡統一納管**：一套中心把 2080 Ti、3090、4090 D、5060 Ti 節點納入同一視頻與算法任務體系；2080 Ti 承接存量或低碼流點位，3090 承接多路高清分析，4090 D 承接高價值高密度視頻，5060 Ti 承接新擴容，按卡型分工並保護既有投資。
 - **頻寬與算力就地消化**：解碼、預處理和推論留在 GPU 節點本地，只把告警、心跳與狀態彙聚中心，減少原始視頻上行和中心轉碼、推論壓力。
 - **橫向擴容與統一運維**：新增節點執行同一套命令即可接入；每台節點構建與自身 GPU 匹配的 engine，避免跨卡複製 engine 導致啟動失敗；攝影機、模型、任務與告警策略在中心統一配置。
 
@@ -747,7 +774,7 @@ sudo EASYAIOT_RUNTIME_TARGET=ascend300iduo bash VIDEO/install_linux.sh install
 
 ![NVIDIA GPU 邊緣 AI 模組架構圖](.image/nvidia/nvidia-architecture.png)
 
-TensorRT engine 必須依目標 GPU 架構與 TensorRT 版本在實際盒子上固化；每一路攝影機對應一個受監管任務，同一路可用 `model_path_1`、`model_path_2` 綁定多個 engine。RTX 2080 Ti、RTX 4090 D、RTX 5060 Ti 的單體與集群部署命令及業務價值已集中在上方 edge 部署章節。
+TensorRT engine 必須依目標 GPU 架構與 TensorRT 版本在實際盒子上固化；每一路攝影機對應一個受監管任務，同一路可用 `model_path_1`、`model_path_2` 綁定多個 engine。RTX 2080 Ti、RTX 3090、RTX 4090 D、RTX 5060 Ti 的單體與集群部署命令及業務價值已集中在上方 edge 部署章節。
 
 ### 🎛️ PANEL：一體機到場當天可裝可驗，值守不必等開發遠程
 
@@ -2019,7 +2046,7 @@ EasyAIoT是一個開源學習項目，與商業行爲無關。用戶在使用該
 </tr>
 <tr style="background-color: #f8f9fa;">
 <td style="padding: 15px; border: 1px solid #e0e0e0; font-weight: 600; color: #2c3e50; width: 32%; min-width: 9rem;"><nobr>墨者</nobr></td>
-<td style="padding: 15px; border: 1px solid #e0e0e0; color: #444; line-height: 1.8;">爲推動 EasyAIoT 項目在國產邊緣算力平臺方向的發展，先後提供 BM1684、昇騰 310B 與昇騰 310B1 實機測試環境並持續開展真機驗證：一方面深度參與 BM1684 模型轉換、推理運行與平臺部署全鏈路聯調，積極反饋真實環境問題並協助定位排查，幫助打通從環境部署、視頻接入到推理告警的端到端實機鏈路，推動 BM1684 邊緣方案從技術驗證走向真實業務場景落地；另一方面助力昇騰 310B 與 310B1 的 RUNTIME 在真機完成部署打通與安裝，兩路均跑通 DVPP 硬解 → NPU 推理 → HTTP 回調全鏈路，解碼與回調錯誤均爲 0，真機發出的告警與心跳亦通過 VIDEO 接口回放驗證，標誌着昇騰邊緣方案已在真實設備上穩定落地運行。其紮實的一線實測與持續反饋，讓項目在國產算力平臺上的邊緣智能從「能跑起來」走向「穩定可用」，爲 EasyAIoT 邊緣計算能力的工程化落地、行業場景適配與業務交付提供了寶貴實踐支撐。</td>
+<td style="padding: 15px; border: 1px solid #e0e0e0; color: #444; line-height: 1.8;">爲推動 EasyAIoT 項目在國產邊緣算力平臺方向的發展，先後提供 BM1684、昇騰 310B 與昇騰 310B1 實機測試環境並持續開展真機驗證：一方面深度參與 BM1684 模型轉換、推理運行與平臺部署全鏈路聯調，積極反饋真實環境問題並協助定位排查，幫助打通從環境部署、視頻接入到推理告警的端到端實機鏈路，推動 BM1684 邊緣方案從技術驗證走向真實業務場景落地；另一方面助力昇騰 310B 與 310B1 的 RUNTIME 在真機完成部署打通與安裝，兩路均跑通 DVPP 硬解 → NPU 推理 → HTTP 回調全鏈路，解碼與回調錯誤均爲 0，真機發出的告警與心跳亦通過 VIDEO 接口回放驗證，標誌着昇騰邊緣方案已在真實設備上穩定落地運行。其紮實的一線實測與持續反饋，讓項目在國產算力平臺上的邊緣智能從「能跑起來」走向「穩定可用」，爲 EasyAIoT 邊緣計算能力的工程化落地、行業場景適配與業務交付提供了寶貴實踐支撐。此外，還慷慨提供 NVIDIA GeForce RTX 3090 24 GB 實機測試環境，支持團隊完成 RUNTIME-NVIDIA 在 RTX 3090（Ampere · SM 8.6）上的端到端落地驗證：完成 CUDA 12.9、TensorRT 10.16 與 FFmpeg NVDEC 環境搭建、執行環境編譯與 FP16 engine 構建；單路 720p30 與雙路 1080p30（H.264 + H.265）並發 RTSP 實測均零佇列丟幀、零錯誤，雙路 30 秒完成 1,835 幀解碼與 1,834 幀推論，並打通 systemd 服務安裝及 /metrics、/stop 控制鏈路，使 RUNTIME-NVIDIA 在 Ampere 24 GB 桌面/伺服器級顯示卡上形成可重現、可交付的實機驗收基準。</td>
 </tr>
 <tr>
 <td style="padding: 15px; border: 1px solid #e0e0e0; font-weight: 600; color: #2c3e50; width: 32%; min-width: 9rem;"><nobr>Nukez</nobr></td>
@@ -2049,7 +2076,7 @@ EasyAIoT是一個開源學習項目，與商業行爲無關。用戶在使用該
 </table>
 
 <p style="font-size: 14px; line-height: 1.8; color: #2c3e50; font-weight: 500; margin: 20px 0; padding: 15px; background-color: #e8f4f8; border-left: 4px solid #3498db; border-radius: 4px;">
-<strong>特別緻謝</strong>：以上貢獻者在跨平臺部署文件與腳本、macOS 一鍵部署腳本奠基與鏈路探索、國標視頻能力落地與 AI 聯調驗證、多卡訓練與斷點續訓、多品牌攝像頭直連發現與批量接入、天地圖空間可視化、異構流媒體集羣部署與調度、車牌識別算法與完整代碼、EasyAIoT-Edge 邊緣側端到端串聯、校園開發者社羣組織與青年協作生態構建、物聯網設備上下行閉環與大疆司空空中視角接入、Modbus-TCP / Modbus-RTU / OPC UA 工業協議接入、攝像頭直連從發現到登入/同步/配置/多品牌出流的閉環、拖拽看板（Board）構想與 IoT 測點即時/歷史值直取集成、傳感器浮點數據預測與閾值告警規則及中心設備關聯子設備運行狀態一屏展示、AI 視頻監控分析平臺圖文介紹材料、邊緣攝像頭接入與算法節點親和調度、同攝像頭多任務及多模型僅單路生效的隔離修復、邊緣錄影分層存儲與統一事件回放、RK3588 實機測試與問題反饋及實機部署打通、BM1684 實機測試與業務場景落地驗證、BM1688 實機服務器關鍵硬件支撐與端到端落地驗證助力、昇騰 310B/310B1 實機部署與端到端驗證、昇騰 310B 實機環境支撐與穩定性改進驗證、RK3588 邊緣計算盒子關鍵硬體支撐、RTX 5060 Ti 與 RTX 4090 D 顯示卡支援及 RUNTIME-NVIDIA 端到端實機驗證、core 提供 Jetson AGX Orin 運算盒與 RTX 2080 Ti 顯示卡支援雙路影像硬體解碼與推論驗證、core 提供 Atlas 300V 盒子（飛騰 D2000、銀河麒麟 V10 ARM64、Ascend310P4）完成共享 310P 執行環境實機驗證、core 提供 RK3576 盒子完成獨立 RUNTIME-RK3576 執行環境實機驗證、core 提供 Atlas 300I Duo 盒子（海光 3350、銀河麒麟 V10 x86、雙 Ascend310P3）完成 300I DUO 雙晶片端到端實機驗證、simon 提供昇騰 310B4 實機盒子並提交多個 310B4 適配與實機驗證 commit、智能化弱电-叶生 提供 RK3568 邊緣計算盒子並完成 RUNTIME-RK3568 獨立模組雙路實機部署驗收等不同方面推動了 EasyAIoT 的發展，他們的專業精神與無私奉獻值得我們學習與尊敬。再次向這些傑出的貢獻者表示最誠摯的感謝！🙏
+<strong>特別緻謝</strong>：以上貢獻者在跨平臺部署文件與腳本、macOS 一鍵部署腳本奠基與鏈路探索、國標視頻能力落地與 AI 聯調驗證、多卡訓練與斷點續訓、多品牌攝像頭直連發現與批量接入、天地圖空間可視化、異構流媒體集羣部署與調度、車牌識別算法與完整代碼、EasyAIoT-Edge 邊緣側端到端串聯、校園開發者社羣組織與青年協作生態構建、物聯網設備上下行閉環與大疆司空空中視角接入、Modbus-TCP / Modbus-RTU / OPC UA 工業協議接入、攝像頭直連從發現到登入/同步/配置/多品牌出流的閉環、拖拽看板（Board）構想與 IoT 測點即時/歷史值直取集成、傳感器浮點數據預測與閾值告警規則及中心設備關聯子設備運行狀態一屏展示、AI 視頻監控分析平臺圖文介紹材料、邊緣攝像頭接入與算法節點親和調度、同攝像頭多任務及多模型僅單路生效的隔離修復、邊緣錄影分層存儲與統一事件回放、RK3588 實機測試與問題反饋及實機部署打通、BM1684 實機測試與業務場景落地驗證、BM1688 實機服務器關鍵硬件支撐與端到端落地驗證助力、昇騰 310B/310B1 實機部署與端到端驗證、昇騰 310B 實機環境支撐與穩定性改進驗證、RK3588 邊緣計算盒子關鍵硬體支撐、RTX 5060 Ti 與 RTX 4090 D 顯示卡支援及 RUNTIME-NVIDIA 端到端實機驗證、core 提供 Jetson AGX Orin 運算盒與 RTX 2080 Ti 顯示卡支援雙路影像硬體解碼與推論驗證、core 提供 Atlas 300V 盒子（飛騰 D2000、銀河麒麟 V10 ARM64、Ascend310P4）完成共享 310P 執行環境實機驗證、core 提供 RK3576 盒子完成獨立 RUNTIME-RK3576 執行環境實機驗證、core 提供 Atlas 300I Duo 盒子（海光 3350、銀河麒麟 V10 x86、雙 Ascend310P3）完成 300I DUO 雙晶片端到端實機驗證、simon 提供昇騰 310B4 實機盒子並提交多個 310B4 適配與實機驗證 commit、智能化弱电-叶生 提供 RK3568 邊緣計算盒子並完成 RUNTIME-RK3568 獨立模組雙路實機部署驗收、墨者 提供 NVIDIA GeForce RTX 3090 顯示卡與實機伺服器並完成 RUNTIME-NVIDIA 在 RTX 3090（SM 8.6）上的端到端實機驗證等不同方面推動了 EasyAIoT 的發展，他們的專業精神與無私奉獻值得我們學習與尊敬。再次向這些傑出的貢獻者表示最誠摯的感謝！🙏
 </p>
 
 ## 💝 開源守望者

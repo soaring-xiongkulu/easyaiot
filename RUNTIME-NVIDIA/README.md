@@ -71,7 +71,60 @@ Jetson 接受 H.264/H.265 RTSP（TCP）和本地 MP4 路径。运行 `cp config/
 python3 tests/jetson_smoke.py ./models/yolov8n-nvidia-fp16.engine /path/to/sample.mp4
 ```
 
+## 单体与集群部署
+
+### 单体模式：只装运行时
+
+Jetson 为 ARM64 + JetPack，先按上文安装编译依赖；`install_linux_arm.sh` 没有 `nvidia` 子命令，因此单机纯运行时直接在本目录执行：
+
+```bash
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./install_linux.sh build
+./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+cp config/config.example.ini ./jetson-gate-a.ini
+# 填写 rtsp_url；model_path 指向上面 .engine 的绝对路径，classes_path 使用绝对路径；保持 enable_rtmp=false
+sudo ./install_linux.sh install ./jetson-gate-a.ini gate-a
+./install_linux.sh status gate-a
+curl -fsS http://127.0.0.1:8001/metrics   # decode_ep=jetson-nvv4l2decoder-nvmm-egl、compute_capability=8.7、errors=0
+```
+
+### 单体模式：一台盒子跑 WEB + VIDEO + RUNTIME-NVIDIA
+
+先按上面命令在盒子上构建 TensorRT engine，再执行：
+
+```bash
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=nvidia \
+  bash .scripts/docker/install_linux_arm.sh install
+bash .scripts/docker/install_linux_arm.sh status
+```
+
+### 集群模式：中心平台 + 盒子本机 VIDEO 编排
+
+先在每台 Jetson 上完成上面的运行时编译与 TensorRT engine 构建，再执行：
+
+```bash
+# 中心平台：standard / full 均可（ARM 中心把脚本换成 install_linux_arm.sh）
+sudo EASYAIOT_DEPLOY_PROFILE=standard bash .scripts/docker/install_linux.sh install
+
+# Jetson 盒子：本机轻量管控面 + VIDEO 编排，固定 NVIDIA 运行时
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=nvidia \
+  bash .scripts/docker/install_linux_arm.sh install
+bash .scripts/docker/install_linux_arm.sh status
+```
+
+TensorRT engine 与目标盒子 GPU 架构、TensorRT 版本强绑定，当前不通过通用 iot-node 远程分发；任务在盒子本机 WEB 创建，由本机 VIDEO 选择 **NVIDIA · NVDEC + CUDA Graph + TensorRT**。中心平台承载共享业务服务，盒子保留本机 VIDEO 编排与 NVDEC → CUDA → TensorRT 推理。
+
+### 业务价值
+
+- **数据留在现场、时延更低**：NVDEC 硬解、CUDA 预处理与 TensorRT 推理全部在 Jetson 本机 GPU 完成，原始视频不回传，只上报告警、心跳与状态；降低上行带宽与告警时延，满足隐私合规要求，上行中断时仍可继续本地检测。
+- **单体交付最轻**：只装运行时适合无人值守点位；WEB + VIDEO + RUNTIME-NVIDIA 一体机适合需要本地界面和任务编排的单个门店、工地或产线，不依赖中心平台，部署与复制成本最低。
+- **集群横向扩展**：中心平台提供共享业务服务，每台 Jetson 盒子保留本机 VIDEO 编排和就近推理；按点位增加盒子即可扩容，不放大中心 GPU 负载，单台盒子或单路故障不影响其他站点。
+- **实测有据**：已实机验证的 AGX Orin（L4T R36.4.3 / CUDA 12.6 / TensorRT 10.3 / SM 8.7）并发两路 1080p 30 FPS RTSP（H.264 + H.265），30 秒各解码并推理 907 帧，队列丢帧与错误均为 0；实际容量以目标盒子的 `/metrics` 为准。缺少 NVDEC、CUDA、TensorRT 或 GStreamer 插件时启动直接失败，不回退 CPU 或软件解码。
+
 ## 通用部署流程
+
+独显主机需要 NVIDIA 驱动、CUDA Toolkit（含 `nvcc`）、TensorRT 10+（头文件、动态库与 `trtexec`）、CMake、C++17 编译器、`pkg-config`、libcurl、JsonCpp 开发包，以及暴露 `cuda` 硬件加速和 `*_cuvid` 解码器的 FFmpeg（编译依赖 `libavformat-dev`、`libavcodec-dev`、`libavutil-dev`）。RTX 3090 实机验证组合为 Ubuntu 22.04、Driver 580.196.07、CUDA 12.9、TensorRT 10.16.1.11、FFmpeg 4.4.2。`preflight` 会检查上述动态库、FFmpeg NVDEC/CUDA 能力和编译工具。
 
 先把 ONNX 在实际盒子上固化成 TensorRT engine。engine 与 GPU 架构和 TensorRT 版本相关，不应从另一台机器盲目复制：
 
@@ -115,3 +168,148 @@ curl -X POST http://127.0.0.1:8001/stop
 ```
 
 健康数据会明确给出 GPU 名称、Compute Capability、NVDEC/CUDA/TensorRT 端点、CUDA Graph 状态、推理通道数和各环形队列丢帧数。
+
+独显主机可用冒烟脚本验证硬件链路。脚本会关闭告警、启动临时任务，检查 `decode_ep=nvdec-cuda-surface`、解码与推理计数持续增长和 `errors=0`；加 `--require-no-drops` 还会要求全部环形队列零丢帧。实时 RTSP 流建议至少持续 10 秒：
+
+```bash
+python3 tests/nvidia_smoke.py ./models/yolov8n-nvidia-fp16.engine rtsp://user:password@camera/stream --seconds 10 --require-no-drops
+```
+
+## RTX 2080 Ti / 3090 / 4090 D / 5060 Ti 单机与集群部署
+
+四档已实机验证的独显覆盖不同预算和算力需求。TensorRT engine 与 GPU 架构和 TensorRT 版本严格绑定，必须在实际卡上构建：
+
+```bash
+nvidia-smi --query-gpu=name,compute_cap --format=csv,noheader
+# RTX 2080 Ti -> 7.5; RTX 3090 -> 8.6; RTX 4090 D -> 8.9; RTX 5060 Ti -> 12.0
+```
+
+### 单机部署（只安装 RUNTIME-NVIDIA）
+
+**RTX 2080 Ti（Turing · SM 7.5）**
+
+```bash
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+./install_linux.sh build
+cp config/config.example.ini ./nvidia-2080ti-gate-a.ini
+# 将 rtsp_url、model_path（/绝对路径/RUNTIME-NVIDIA/models/yolov8n-nvidia-fp16.engine）和 classes_path 改为绝对路径
+./install_linux.sh install ./nvidia-2080ti-gate-a.ini gate-a
+./install_linux.sh status gate-a
+```
+
+**RTX 3090（Ampere · SM 8.6）**
+
+```bash
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+./install_linux.sh build
+cp config/config.example.ini ./nvidia-3090-gate-a.ini
+# 将 rtsp_url、model_path（/绝对路径/RUNTIME-NVIDIA/models/yolov8n-nvidia-fp16.engine）和 classes_path 改为绝对路径
+./install_linux.sh install ./nvidia-3090-gate-a.ini gate-a
+./install_linux.sh status gate-a
+curl -fsS http://127.0.0.1:8001/metrics   # decode_ep=nvdec-cuda-surface、compute_capability=8.6、errors=0
+```
+
+**RTX 4090 D（Ada Lovelace · SM 8.9）**
+
+```bash
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+./install_linux.sh build
+cp config/config.example.ini ./nvidia-4090d-gate-a.ini
+# 将 rtsp_url、model_path（/绝对路径/RUNTIME-NVIDIA/models/yolov8n-nvidia-fp16.engine）和 classes_path 改为绝对路径
+./install_linux.sh install ./nvidia-4090d-gate-a.ini gate-a
+./install_linux.sh status gate-a
+```
+
+**RTX 5060 Ti（Blackwell · SM 12.0）**
+
+```bash
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+./install_linux.sh build
+cp config/config.example.ini ./nvidia-5060ti-gate-a.ini
+# 将 rtsp_url、model_path（/绝对路径/RUNTIME-NVIDIA/models/yolov8n-nvidia-fp16.engine）和 classes_path 改为绝对路径
+./install_linux.sh install ./nvidia-5060ti-gate-a.ini gate-a
+./install_linux.sh status gate-a
+```
+
+RTX 5060 Ti 属于 Blackwell（SM 12.0），需要支持该架构的驱动、CUDA 和 TensorRT 10+；不支持时 preflight 或 engine 构建会明确失败，不会回退到 CPU 或软件解码。多卡主机用 `CUDA_VISIBLE_DEVICES` 选择构建卡，用配置 `[nvidia]` 的 `cuda_device` 选择运行卡。
+
+RTX 3090 实机基线（Ubuntu 22.04 / Driver 580.196.07 / CUDA 12.9 / TensorRT 10.16.1.11 / FFmpeg 4.4.2 / SM 8.6）：YOLOv8n FP16 engine 在 3090 上构建（trtexec 实测 GPU 延迟约 0.50 ms/帧）；双进程并发两路 1080p 30 FPS RTSP（H.264 + H.265）30 秒，分别解码 910 / 推理 909 帧（停止瞬间 1 帧在途）与解码/推理 925 帧，所有环形队列丢帧与错误计数均为 0，`nvidia-smi` 显示 GPU 利用率约 6%、显存约 1.5GB；单路 720p 30 FPS 15 秒解码与推理均为 453 帧、零丢帧零错误。
+
+**业务价值**
+
+- **RTX 2080 Ti**：盘活存量或库存显卡（11GB 显存），在 720p H.264 + 480p H.265 双路实测中队列零丢帧、运行零错误，适合不采购新卡、预算敏感的存量点位改造。
+- **RTX 3090**：24GB 显存与 Ampere 算力适合高分辨率、多路、多模型并行；实测两路 1080p 30 FPS（H.264 + H.265）并发零丢帧零错误且单卡负载仅约 6%，可作为园区、产线、加油站等现成 GPU 服务器的低成本落地方案。
+- **RTX 4090 D**：Ada 高算力密度，10 FPS RTSP 单路 60 秒实测 YOLOv8n 推理 600 帧、零丢帧零错误，适合高分辨率、多路、低时延的园区和产线视频分析，一台可替代多台低端设备。
+- **RTX 5060 Ti**：新一代主流卡，功耗与采购成本平衡，640×480 10 FPS 单路 65 秒实测解码/推理 624 帧、零丢帧零错误，适合新项目批量复制和多点位扩张。
+- **单机部署**：RTSP 接入、NVDEC 解码、CUDA 预处理、TensorRT 推理和告警回调在同一台设备闭环，原始视频留在现场，不依赖中心平台即可运行，适合单店、单现场、单产线快速交付。
+
+### 集群部署（中心平台 + GPU 节点本地 VIDEO 编排）
+
+```bash
+# 中心平台：standard 或 full，统一管理摄像头、任务、模型和告警
+sudo EASYAIOT_DEPLOY_PROFILE=standard bash .scripts/docker/install_linux.sh install
+```
+
+各 GPU 节点只安装轻量本地控制面，由本地 VIDEO 执行 NVDEC + CUDA + TensorRT 任务。engine 需在各节点按实际 GPU 构建：
+
+**RTX 2080 Ti 节点**
+
+```bash
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+./install_linux.sh build
+cd ..
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=nvidia bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh status
+```
+
+**RTX 3090 节点**
+
+```bash
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+./install_linux.sh build
+cd ..
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=nvidia bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh status
+```
+
+**RTX 4090 D 节点**
+
+```bash
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+./install_linux.sh build
+cd ..
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=nvidia bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh status
+```
+
+**RTX 5060 Ti 节点**
+
+```bash
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+./install_linux.sh build
+cd ..
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=nvidia bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh status
+```
+
+**业务价值**
+
+- **异构显卡统一管理**：一个中心把 2080 Ti、3090、4090 D、5060 Ti 节点纳入同一套视频与算法任务体系；2080 Ti 承接存量或低码流摄像头，3090 承接现成高显存 GPU 服务器，4090 D 承担高价值高密度视频，5060 Ti 负责新增扩容，按负载排布并保护既有投资。
+- **带宽与算力下沉**：解码、预处理和推理在 GPU 节点完成，中心只聚合告警、心跳和状态，减少原始视频上行流量及中心的转码与推理负担。
+- **水平扩展与统一运维**：节点用同一命令扩容，各节点按自身 GPU 构建 engine，避免跨卡复制 engine 导致启动失败；摄像头、模型、任务和告警策略在中心统一配置。
