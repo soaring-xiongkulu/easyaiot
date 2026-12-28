@@ -11,7 +11,7 @@ namespace easyaiot::ascend {
 MediaProfile mediaProfileForSoc(std::string_view soc) {
     if (soc.substr(0, kSocPrefix.size()) == kSocPrefix) {
         const auto suffix = soc.substr(kSocPrefix.size());
-        if (suffix.find_first_not_of("0123456789") == std::string_view::npos) {
+        if (!suffix.empty() && suffix.find_first_not_of("0123456789") == std::string_view::npos) {
             return {kVpcWidthAlignment, kDecoderChannels};
         }
     }

@@ -1,5 +1,5 @@
 [Unit]
-Description=EasyAIoT Ascend 310P runtime (%i)
+Description=EasyAIoT Ascend 310P / Atlas 300V runtime (%i)
 Wants=network-online.target
 After=network-online.target
 

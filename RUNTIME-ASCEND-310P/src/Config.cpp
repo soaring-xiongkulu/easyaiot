@@ -125,8 +125,11 @@ std::string httpUrl(const Ini& ini, const char* key) {
 Config Config::load(const std::string& path) {
     const Ini ini(path);
     const auto target = ini.get("task.target");
-    if (!target.empty() && target != "ascend" && target != kRuntimeTarget) {
-        throw std::runtime_error("INI targets " + target + "; expected " + kRuntimeTarget);
+    // Atlas 300V shares this runtime module (SoC Ascend310P3) and keeps its
+    // product-specific task target for VIDEO selection and model resolution.
+    if (!target.empty() && target != "ascend" && target != kRuntimeTarget && target != "ascend300v") {
+        throw std::runtime_error("INI targets " + target + "; expected " +
+                                 std::string(kRuntimeTarget) + " or ascend300v");
     }
     const auto directory = std::filesystem::canonical(path).parent_path();
     Config config;
