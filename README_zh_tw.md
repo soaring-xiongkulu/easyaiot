@@ -145,21 +145,11 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 綠燈齊了就收工——比你想的輕鬆，今天可以提前喝杯咖啡了。
 </p>
 
-### 🧩 edge：單體 / 集群 × 通用主機 / RK3588 / BM1684 / BM1688 / 昇騰 310B / 310P / NVIDIA
+### 🧩 edge：單體 / 集群 × 通用主機 / RK3568 / RK3576 / RK3588 / BM1684 / BM1688（CV186X）/ 昇騰 310B / 310P / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-上面三步裝的是最輕的<strong>單體模式</strong>。可選通用主機，或使用 RK3588、BM1684、BM1688、昇騰 310B / 310P、NVIDIA 的專用執行環境。下表列出各模組在本機執行和接入中心的方式。
+上面三步裝的是最輕的<strong>單體模式</strong>。可選通用主機，或使用 RK3568、RK3576、RK3588、BM1684、BM1688（CV186X）、昇騰 310B / 310P、Atlas 300V / 300I DUO、NVIDIA、NVIDIA Jetson 的專用執行環境。下面按主機與晶片執行環境分別列出單體及集群部署命令與業務價值。
 </p>
-
-| | 單體模式（選單項 `standalone`，純邊緣形態） | 集群模式（選單項 `integrated`，雲邊一體形態） |
-| :-- | :-- | :-- |
-| **通用主機**（x86_64 / 通用 ARM，不含專用晶片執行環境） | WEB + VIDEO + 通用 `RUNTIME` 裝在同一台機器，本地閉環 | 本機只裝通用 `RUNTIME` 算力節點，接入中心平台（standard / full），任務由中心下發 |
-| **RK3588** | 只裝 `RUNTIME-RK3588`，任務寫在盒子本地清單，不依賴中心 | 同一執行環境 + MQTT Agent，盒子出現在中心 WEB「邊緣計算」選單 |
-| **BM1684** | 獨立執行 `RUNTIME-BM1684`，或由本機 VIDEO 執行即時任務，使用為 BM1684 編譯的 `.bmodel`。 | VIDEO 選擇 `bm1684` 並在 BM1684 主機上啟動任務。 |
-| **BM1688 / CV186X** | 只裝 `RUNTIME-BM1688`，或與本機 WEB + VIDEO 組成一體機；任務固定本機執行 | 在中心「演算法任務」選擇 `bm1688`，並指定已安裝 SENTINEL 與對應執行環境的節點。 |
-| **昇騰 310B** | `RUNTIME-ASCEND-310B` 支援獨立執行或由本機 VIDEO 執行即時低延遲任務，使用 DVPP 硬體解碼，每路可載入多個 OM 模型。 | VIDEO 在昇騰節點啟停任務，告警和心跳透過 HTTP 回傳。 |
-| **昇騰 310P** | `RUNTIME-ASCEND-310P` 支援獨立執行或由本機 VIDEO 執行即時低延遲任務，使用 DVPP 硬體解碼，每路可載入多個 OM 模型。 | VIDEO 在昇騰節點啟停任務，告警和心跳透過 HTTP 回傳。 |
-| **NVIDIA** | 只裝 `RUNTIME-NVIDIA`，或使用 WEB + VIDEO + `RUNTIME-NVIDIA` 組成一體機 | VIDEO 選擇本機 NVDEC + CUDA + TensorRT 即時目標；靜態 engine 與目標 GPU、TensorRT 版本綁定 |
 
 **① 通用主機 · 單體模式**（即上面三步）
 
@@ -329,7 +319,7 @@ EasyAIoT是一個雲邊端一體化的智能物聯網平臺，專注於AI與IoT�
 
 RK3588 模組決定設備能否在本地即時推理並長期穩定運行；緊隨其後的 PANEL 決定設備能否在現場完成安裝、驗收與維運。兩者共同構成邊緣 AI 的可交付方案。
 
-任務清單沿用 `RUNTIME` 的約定：`models` 是可重用的 RKNN 模型庫，`tasks` 中每一項就是一路 RTSP，並可自由綁定一個或多個模型；十路影片對應十個任務，不存在「只能一路、只能一個模型」的限制。安裝器會統一校驗路徑、模型引用與控制埠，為每路生成獨立配置與受監管程序，並透過 `/health` 驗收 MPP、RGA、RKNN 硬體鏈路。單體與集群命令已統一放在上方部署矩陣。
+任務清單沿用 `RUNTIME` 的約定：`models` 是可重用的 RKNN 模型庫，`tasks` 中每一項就是一路 RTSP，並可自由綁定一個或多個模型；十路影片對應十個任務，不存在「只能一路、只能一個模型」的限制。安裝器會統一校驗路徑、模型引用與控制埠，為每路生成獨立配置與受監管程序，並透過 `/health` 驗收 MPP、RGA、RKNN 硬體鏈路。單體與集群命令已統一放在上方 edge 部署章節。
 
 接入中心後，盒子會出現在 WEB 獨立一級選單「邊緣計算」中，晶片/NPU、推理管線、負載、溫度與可選服務/SSH 入口集中呈現。遙測固定走 `RK3588 → EMQX → iot-sink → VIDEO / WEB`，不經 Kafka 或 NODE；FRP 只是獨立可選的人工存取通道。
 
@@ -347,7 +337,7 @@ RK3588 模組決定設備能否在本地即時推理並長期穩定運行；緊�
 
 ![BM1684 與 BM1688 邊緣 AI 推論架構圖](.image/bm1688/bm1688-architecture.png)
 
-每一路攝影機對應一個受監管任務；同一配置可用 `model_path_1`、`model_path_2` 綁定多個 BModel。BM1688 的單體與集群命令已集中在上方部署矩陣。
+每一路攝影機對應一個受監管任務；同一配置可用 `model_path_1`、`model_path_2` 綁定多個 BModel。BM1688 的單體與集群命令已集中在上方 edge 部署章節。
 
 ### 🧠 昇騰 310B 與 310P 邊緣 AI 執行環境
 
@@ -459,7 +449,7 @@ sudo EASYAIOT_RUNTIME_TARGET=ascend310p bash VIDEO/install_linux.sh install
 
 ![NVIDIA GPU 邊緣 AI 模組架構圖](.image/nvidia/nvidia-architecture.png)
 
-TensorRT engine 必須依目標 GPU 架構與 TensorRT 版本在實際盒子上固化；每一路攝影機對應一個受監管任務，同一路可用 `model_path_1`、`model_path_2` 綁定多個 engine。NVIDIA 的單體與集群命令已集中在上方部署矩陣。
+TensorRT engine 必須依目標 GPU 架構與 TensorRT 版本在實際盒子上固化；每一路攝影機對應一個受監管任務，同一路可用 `model_path_1`、`model_path_2` 綁定多個 engine。NVIDIA 的單體與集群命令已集中在上方 edge 部署章節。
 
 ### 🎛️ PANEL：一體機到場當天可裝可驗，值守不必等開發遠程
 
@@ -676,7 +666,7 @@ TensorRT engine 必須依目標 GPU 架構與 TensorRT 版本在實際盒子上�
 | **full** 完整版（預設） | <strong>AIoT 智能全棧一體機</strong>（企業級全棧智控一體機、行業物聯網全棧主機、雲邊端一體智能平臺一體機） | ≥ 20 GB | <strong>一箱配齊 IoT + 視頻 + AI</strong>：設備納管、海量接入、智能分析、指揮研判一體化，全量能力長期穩跑；含 <strong>POST 定製研判</strong>與對外業務流轉 | 約 14 GB，全能力開啓仍留足餘量 |
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0 8px 0;">
-<strong>edge 部署入口</strong>請見上方硬體矩陣和各執行環境章節，其中列出單體及集群部署命令。
+<strong>edge 部署入口</strong>請見上方 edge 部署章節和各執行環境章節，其中列出單體及集群部署命令。
 </p>
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">

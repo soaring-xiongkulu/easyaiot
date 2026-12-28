@@ -145,21 +145,11 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 초록불이 떴다면 퇴근입니다 — 생각보다 쉽죠. 오늘 커피는 일찍 마셔도 됩니다.
 </p>
 
-### 🧩 edge: 단독 / 클러스터 × 범용 / RK3588 / BM1684 / BM1688 / Ascend 310B / 310P / NVIDIA
+### 🧩 edge: 단독 / 클러스터 × 범용 / RK3568 / RK3576 / RK3588 / BM1684 / BM1688(CV186X) / Ascend 310B / 310P / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-위 세 단계는 가장 가벼운 <strong>단독 모드</strong>입니다. 범용 호스트 또는 RK3588, BM1684, BM1688, Ascend 310B / 310P, NVIDIA 전용 런타임을 선택할 수 있습니다. 아래 표는 각 런타임의 로컬 실행 방식과 중앙 플랫폼 연결 방식을 보여 줍니다.
+위 세 단계는 가장 가벼운 <strong>단독 모드</strong>입니다. 범용 호스트 또는 RK3568, RK3576, RK3588, BM1684, BM1688(CV186X), Ascend 310B / 310P, Atlas 300V / 300I DUO, NVIDIA, NVIDIA Jetson 전용 런타임을 선택할 수 있습니다. 아래에서는 호스트와 칩 런타임별로 단독·클러스터 배포 명령과 비즈니스 가치를 정리합니다.
 </p>
-
-| | 단독 모드 (메뉴 항목 `standalone`, 순수 엣지 형태) | 클러스터 모드 (메뉴 항목 `integrated`, 클라우드-엣지 일체형) |
-| :-- | :-- | :-- |
-| **범용 호스트** (x86_64 / 범용 ARM, 전용 런타임 대상 제외) | 한 대의 머신에 WEB + VIDEO + 범용 `RUNTIME`을 설치해 로컬에서 폐루프 | 이 머신에는 범용 `RUNTIME` 연산 노드만 설치하고 중앙 플랫폼(standard / full)에 연결하며, 작업은 중앙에서 내려옵니다 |
-| **RK3588** | `RUNTIME-RK3588`만 설치하고 작업은 박스 로컬 매니페스트에 기록, 중앙 불필요 | 동일한 런타임 + MQTT Agent, 박스가 중앙 WEB **Edge Computing** 메뉴에 표시됩니다 |
-| **BM1684** | `RUNTIME-BM1684`를 단독으로 실행하거나 로컬 VIDEO에서 실시간 작업을 실행합니다. BM1684용 `.bmodel`을 사용합니다. | VIDEO가 `bm1684`를 선택하고 BM1684 호스트에서 작업을 시작합니다. |
-| **BM1688 / CV186X** | `RUNTIME-BM1688`만 설치하거나 로컬 WEB + VIDEO와 결합; 작업은 칩 로컬 고정 | 중앙 알고리즘 작업에서 `bm1688`과 SENTINEL 및 해당 런타임이 설치된 노드를 지정합니다. |
-| **Ascend 310B** | `RUNTIME-ASCEND-310B` 독립 실행 또는 VIDEO의 로컬 실시간 작업으로 DVPP 디코딩과 스트림별 다중 OM 모델을 지원합니다. | VIDEO가 Ascend 노드에서 런타임을 시작하고 중지합니다. 알람과 하트비트는 HTTP로 전송합니다. |
-| **Ascend 310P** | `RUNTIME-ASCEND-310P` 독립 실행 또는 VIDEO의 로컬 실시간 작업으로 DVPP 디코딩과 스트림별 다중 OM 모델을 지원합니다. | VIDEO가 Ascend 노드에서 런타임을 시작하고 중지합니다. 알람과 하트비트는 HTTP로 전송합니다. |
-| **NVIDIA** | `RUNTIME-NVIDIA`만 설치하거나 WEB + VIDEO와 한 장비로 구성 | VIDEO에서 로컬 NVDEC + CUDA + TensorRT 실시간 대상을 선택하며 정적 engine은 대상 GPU와 TensorRT 버전에 고정됩니다 |
 
 **① 범용 호스트 · 단독 모드** (위 세 단계와 동일)
 
@@ -329,7 +319,7 @@ EasyAIoT는 AI와 IoT의 심층적 융합에 초점을 맞춘 클라우드-엣�
 
 RK3588 모듈은 장비가 로컬에서 실시간 추론을 수행하고 장기간 안정적으로 동작할 수 있는지를 결정합니다. 이어지는 PANEL은 장비를 현장에서 설치, 인수, 운영할 수 있는지를 결정합니다. 두 모듈이 함께 엣지 AI를 실제로 납품 가능한 솔루션으로 만듭니다.
 
-매니페스트는 `RUNTIME`과 같은 규칙을 사용합니다. `models`는 재사용 가능한 RKNN 모델 저장소이고 `tasks`의 각 항목은 하나 이상의 모델을 선택하는 RTSP 한 스트림입니다. 10개 스트림이면 작업 10개이며 단일 스트림·단일 모델 제한이 없습니다. 설치기는 경로, 모델 참조, 포트를 검증하고 스트림별 감독 프로세스를 만든 뒤 `/health`로 MPP, RGA, RKNN 경로를 확인합니다. 단독·클러스터 명령은 위 배포 매트릭스에 모았습니다.
+매니페스트는 `RUNTIME`과 같은 규칙을 사용합니다. `models`는 재사용 가능한 RKNN 모델 저장소이고 `tasks`의 각 항목은 하나 이상의 모델을 선택하는 RTSP 한 스트림입니다. 10개 스트림이면 작업 10개이며 단일 스트림·단일 모델 제한이 없습니다. 설치기는 경로, 모델 참조, 포트를 검증하고 스트림별 감독 프로세스를 만든 뒤 `/health`로 MPP, RGA, RKNN 경로를 확인합니다. 단독·클러스터 명령은 위 edge 배포 섹션에 모았습니다.
 
 중앙에 연결되면 박스는 독립 **Edge Computing** 메뉴에 나타나 칩/NPU, 파이프라인, 부하, 온도, 선택적 서비스/SSH 진입점을 보여 줍니다. 텔레메트리는 `RK3588 → EMQX → iot-sink → VIDEO / WEB`으로 흐르며 Kafka와 NODE를 거치지 않습니다. FRP는 선택적 사용자 접근 통로일 뿐입니다.
 
@@ -347,7 +337,7 @@ RK3588 모듈은 장비가 로컬에서 실시간 추론을 수행하고 장기�
 
 ![BM1684 및 BM1688 엣지 AI 추론 아키텍처](.image/bm1688/bm1688-architecture.png)
 
-카메라마다 감독 작업 하나를 두며 `model_path_1`, `model_path_2`로 한 스트림에 여러 BModel을 연결할 수 있습니다. BM1688 단독·클러스터 명령은 위 배포 매트릭스에 모았습니다.
+카메라마다 감독 작업 하나를 두며 `model_path_1`, `model_path_2`로 한 스트림에 여러 BModel을 연결할 수 있습니다. BM1688 단독·클러스터 명령은 위 edge 배포 섹션에 모았습니다.
 
 ### 🧠 Ascend 310B 및 310P 엣지 런타임
 
@@ -459,7 +449,7 @@ sudo EASYAIOT_RUNTIME_TARGET=ascend310p bash VIDEO/install_linux.sh install
 
 ![NVIDIA GPU 엣지 AI 모듈 아키텍처](.image/nvidia/nvidia-architecture.png)
 
-TensorRT engine은 대상 GPU와 TensorRT 버전에 맞춰 실제 박스에서 빌드해야 합니다. 카메라마다 감독 작업 하나를 두고 `model_path_1`, `model_path_2`로 한 스트림에 여러 engine을 연결할 수 있습니다. NVIDIA 단독·클러스터 명령은 위 배포 매트릭스에 모았습니다.
+TensorRT engine은 대상 GPU와 TensorRT 버전에 맞춰 실제 박스에서 빌드해야 합니다. 카메라마다 감독 작업 하나를 두고 `model_path_1`, `model_path_2`로 한 스트림에 여러 engine을 연결할 수 있습니다. NVIDIA 단독·클러스터 명령은 위 edge 배포 섹션에 모았습니다.
 
 ### 🎛️ PANEL: 일체기 도착 당일 설치·인수, 당직은 원격 개발자를 기다리지 않음
 

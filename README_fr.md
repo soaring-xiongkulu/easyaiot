@@ -145,21 +145,11 @@ Puis ouvrez <code>https://&lt;IP-serveur&gt;:8888</code> — compte par défaut 
 Tout vert ? C’est plié — plus simple que vous ne le craigniez. Allez prendre un café plus tôt.
 </p>
 
-### 🧩 edge : autonome / cluster × générique / RK3588 / BM1684 / BM1688 / Ascend 310B / 310P / NVIDIA
+### 🧩 edge : autonome / cluster × générique / RK3568 / RK3576 / RK3588 / BM1684 / BM1688 (CV186X) / Ascend 310B / 310P / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-Ces trois étapes installent le <strong>mode autonome</strong>, le plus léger. Vous pouvez utiliser un hôte générique ou un runtime dédié à RK3588, BM1684, BM1688, Ascend 310B / 310P ou NVIDIA. Le tableau indique comment chaque option se raccorde à la plateforme centrale.
+Ces trois étapes installent le <strong>mode autonome</strong>, le plus léger. Vous pouvez utiliser un hôte générique ou un runtime dédié à RK3568, RK3576, RK3588, BM1684, BM1688 (CV186X), Ascend 310B / 310P, Atlas 300V / 300I DUO, NVIDIA ou NVIDIA Jetson. Les sections ci-dessous présentent les commandes de déploiement autonome et cluster ainsi que la valeur métier pour chaque hôte et runtime de puce.
 </p>
-
-| | Mode autonome (entrée de menu `standalone`, edge pur) | Mode cluster (entrée de menu `integrated`, cloud-edge) |
-| :-- | :-- | :-- |
-| **Hôte générique** (x86_64 / ARM générique, hors plateformes à runtime dédié) | WEB + VIDEO + `RUNTIME` générique sur une seule machine, boucle fermée en local | La machine n'héberge que le nœud de calcul `RUNTIME` générique ; elle rejoint une plateforme centrale (standard / full) et ses tâches viennent du centre |
-| **RK3588** | Seul `RUNTIME-RK3588` est installé ; les tâches vivent dans le manifeste local du boîtier, sans centre | Même runtime + Agent MQTT ; le boîtier apparaît dans le menu **Edge Computing** du WEB central |
-| **BM1684** | `RUNTIME-BM1684` s’exécute en mode autonome ou avec VIDEO en local. Il utilise un `.bmodel` compilé pour BM1684. | VIDEO sélectionne `bm1684` et démarre les tâches sur l’hôte BM1684. |
-| **BM1688 / CV186X** | `RUNTIME-BM1688` seul ou associé à WEB + VIDEO local ; les tâches restent sur la puce | Dans les tâches algorithmiques, sélectionnez `bm1688` et le nœud équipé de SENTINEL et du runtime correspondant. |
-| **Ascend 310B** | `RUNTIME-ASCEND-310B` Décodage DVPP et plusieurs modèles OM par flux, en mode autonome ou comme tâche VIDEO locale en temps réel. | VIDEO démarre et arrête le Runtime sur le nœud Ascend. Les alertes et les signaux de présence passent par HTTP. |
-| **Ascend 310P** | `RUNTIME-ASCEND-310P` Décodage DVPP et plusieurs modèles OM par flux, en mode autonome ou comme tâche VIDEO locale en temps réel. | VIDEO démarre et arrête le Runtime sur le nœud Ascend. Les alertes et les signaux de présence passent par HTTP. |
-| **NVIDIA** | `RUNTIME-NVIDIA` seul, ou WEB + VIDEO + `RUNTIME-NVIDIA` sur la même appliance | VIDEO sélectionne la cible locale NVDEC + CUDA + TensorRT ; l'engine statique reste lié au GPU et à la version TensorRT |
 
 **① Hôte générique · mode autonome** (les trois étapes ci-dessus)
 
@@ -329,7 +319,7 @@ Ce chemin matériel est implémenté par le boîtier RK3588 présenté ci-dessou
 
 Le module RK3588 détermine si l'appliance peut inférer localement en temps réel et rester stable dans la durée ; PANEL, juste après, détermine si elle peut être installée, réceptionnée et exploitée sur le terrain. Ensemble, ils font de l'IA edge une solution livrable.
 
-Le manifeste suit la convention de `RUNTIME` : `models` est un registre RKNN réutilisable et chaque entrée de `tasks` représente un flux RTSP pouvant sélectionner un ou plusieurs modèles. Dix flux correspondent à dix tâches, sans limite artificielle à un flux ou un modèle. L'installateur valide chemins, références et ports, crée un processus supervisé par flux et vérifie le chemin MPP, RGA et RKNN via `/health`. Les commandes autonome et cluster sont centralisées dans la matrice de déploiement ci-dessus.
+Le manifeste suit la convention de `RUNTIME` : `models` est un registre RKNN réutilisable et chaque entrée de `tasks` représente un flux RTSP pouvant sélectionner un ou plusieurs modèles. Dix flux correspondent à dix tâches, sans limite artificielle à un flux ou un modèle. L'installateur valide chemins, références et ports, crée un processus supervisé par flux et vérifie le chemin MPP, RGA et RKNN via `/health`. Les commandes autonome et cluster sont centralisées dans la section de déploiement edge ci-dessus.
 
 Rattaché au centre, le boîtier apparaît dans le menu indépendant **Edge Computing** avec puce/NPU, pipelines, charge, température et accès service/SSH optionnels. La télémétrie suit `RK3588 → EMQX → iot-sink → VIDEO / WEB`, sans Kafka ni NODE ; FRP reste un canal d'accès humain facultatif.
 
@@ -347,7 +337,7 @@ Rattaché au centre, le boîtier apparaît dans le menu indépendant **Edge Comp
 
 ![Architecture d’inférence Edge AI des BM1684 et BM1688](.image/bm1688/bm1688-architecture.png)
 
-Chaque caméra dispose d'une tâche supervisée ; `model_path_1`, `model_path_2`, etc. associent plusieurs BModels à un flux. Les commandes BM1688 autonome et cluster sont centralisées dans la matrice ci-dessus.
+Chaque caméra dispose d'une tâche supervisée ; `model_path_1`, `model_path_2`, etc. associent plusieurs BModels à un flux. Les commandes BM1688 autonome et cluster sont centralisées dans la section de déploiement edge ci-dessus.
 
 ### 🧠 Runtimes edge Ascend 310B et 310P
 
@@ -459,7 +449,7 @@ sudo EASYAIOT_RUNTIME_TARGET=ascend310p bash VIDEO/install_linux.sh install
 
 ![Architecture du module Edge AI NVIDIA GPU](.image/nvidia/nvidia-architecture.png)
 
-Les engines TensorRT doivent être construits sur le boîtier cible pour son GPU et sa version TensorRT. Une caméra correspond à une tâche supervisée ; `model_path_1`, `model_path_2`, etc. ajoutent plusieurs engines au même flux. Les commandes NVIDIA autonome et cluster sont centralisées dans la matrice ci-dessus.
+Les engines TensorRT doivent être construits sur le boîtier cible pour son GPU et sa version TensorRT. Une caméra correspond à une tâche supervisée ; `model_path_1`, `model_path_2`, etc. ajoutent plusieurs engines au même flux. Les commandes NVIDIA autonome et cluster sont centralisées dans la section de déploiement edge ci-dessus.
 
 ### 🎛️ PANEL : installer et réceptionner dès l'arrivée — permanence sans attendre le remote
 
@@ -667,7 +657,7 @@ Beaucoup de projets IoT intelligents butent au déploiement : <strong>les foncti
 | **full** Complet (défaut) | <strong>Tout-en-un full-stack AIoT</strong> (tout-en-un pilotage full-stack entreprise, hôte IoT full-stack sectoriel, plateforme intelligente cloud-bord-périphérique) | ≥ 20 GB | <strong>IoT + vidéo + IA en une boîte</strong> : gestion des appareils, accès massif, analyse intelligente, commandement unifié — capacités complètes à long terme ; inclut <strong>jugement personnalisé POST</strong> et flux métier externe | ~14 GB, pleine capacité avec marge |
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0 8px 0;">
-Pour les commandes de déploiement autonome et en cluster, consultez la matrice matérielle ci-dessus et les sections de chaque runtime.
+Pour les commandes de déploiement autonome et en cluster, consultez la section de déploiement edge ci-dessus et les sections de chaque runtime.
 </p>
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">

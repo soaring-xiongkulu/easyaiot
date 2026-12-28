@@ -145,21 +145,11 @@ Then open <code>https://&lt;server-ip&gt;:8888</code> — default <code>admin</c
 All green? You’re done—easier than you feared. Go grab that coffee early.
 </p>
 
-### 🧩 edge: standalone / cluster × generic / RK3588 / BM1684 / BM1688 / Ascend 310B / 310P / NVIDIA
+### 🧩 edge: standalone / cluster × generic / RK3568 / RK3576 / RK3588 / BM1684 / BM1688 (CV186X) / Ascend 310B / 310P / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-Those three steps give you the lightest <strong>standalone mode</strong>. Choose a generic host or a dedicated runtime for RK3588, BM1684, BM1688, Ascend 310B / 310P, or NVIDIA. The table shows how each option connects to the central platform.
+Those three steps give you the lightest <strong>standalone mode</strong>. Choose a generic host or a dedicated runtime for RK3568, RK3576, RK3588, BM1684, BM1688 (CV186X), Ascend 310B / 310P, Atlas 300V / 300I DUO, NVIDIA, or NVIDIA Jetson. The sections below give the standalone and cluster deployment commands and business value for each host and chip runtime.
 </p>
-
-| | Standalone mode (menu item `standalone`, pure edge) | Cluster mode (menu item `integrated`, cloud-edge) |
-| :-- | :-- | :-- |
-| **Generic host** (x86_64 / generic ARM, excluding dedicated chip runtimes) | WEB + VIDEO + generic `RUNTIME` on one machine, closing the loop locally | This machine only runs the generic `RUNTIME` compute node; it joins a central platform (standard / full) and its tasks come from the center |
-| **RK3588** | Only `RUNTIME-RK3588` is installed; tasks live in the box's local manifest, no center needed | Same runtime + MQTT Agent; the box shows up in the central WEB **Edge Computing** menu |
-| **BM1684** | Run `RUNTIME-BM1684` standalone or use local VIDEO for real-time tasks with a BM1684 `.bmodel`. | VIDEO selects `bm1684` and starts tasks on the BM1684 host. |
-| **BM1688 / CV186X** | Install only `RUNTIME-BM1688`, or pair it with local WEB + VIDEO; tasks stay on this chip | In the central algorithm task form, select `bm1688` and pin the task to a node with SENTINEL and the matching runtime installed. |
-| **Ascend 310B** | `RUNTIME-ASCEND-310B` runs DVPP decoding and multiple OM models per stream, either standalone or as a local VIDEO real-time task. | VIDEO starts and stops the Runtime on the Ascend node. Alerts and heartbeats use HTTP. |
-| **Ascend 310P** | `RUNTIME-ASCEND-310P` runs DVPP decoding and multiple OM models per stream, either standalone or as a local VIDEO real-time task. | VIDEO starts and stops the Runtime on the Ascend node. Alerts and heartbeats use HTTP. |
-| **NVIDIA** | Install only `RUNTIME-NVIDIA`, or use WEB + VIDEO + `RUNTIME-NVIDIA` as one appliance | VIDEO selects the local NVDEC + CUDA + TensorRT realtime target; static engines stay bound to the target GPU and TensorRT version |
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
 <strong>Alerts, but no notifications:</strong> SMS, email, IM robots and Webhooks are sent by the platform's <code>iot-message</code> service, which the edge tier does not deploy. Standalone mode raises, persists and shows alerts in its own WEB only. Cluster-mode nodes hand alerts to the center, and the center notifies only when it runs <strong>standard / full</strong>—mini does not deploy <code>iot-message</code> either. Where notifications are unavailable (edge standalone and a mini center), the algorithm-task form hides the notification settings and shows a one-line note instead.
@@ -333,7 +323,7 @@ The hardware path above runs on the RK3588 box shown below: front panel with wir
 
 The RK3588 module determines whether the appliance can infer locally in real time and remain stable over long periods; PANEL, immediately below, determines whether it can be installed, accepted and operated in the field. Together they make edge AI a deliverable solution rather than a one-off benchmark.
 
-The manifest follows the same convention as `RUNTIME`: `models` is a reusable RKNN model registry and each item in `tasks` is one RTSP stream that may bind one or more models. Ten streams are ten task entries—there is no one-stream or one-model limit. The installer validates paths, model references and ports, creates one supervised process per stream and verifies the MPP, RGA and RKNN path through `/health`. All standalone and cluster commands now live in the **edge: standalone / cluster** deployment matrix above.
+The manifest follows the same convention as `RUNTIME`: `models` is a reusable RKNN model registry and each item in `tasks` is one RTSP stream that may bind one or more models. Ten streams are ten task entries—there is no one-stream or one-model limit. The installer validates paths, model references and ports, creates one supervised process per stream and verifies the MPP, RGA and RKNN path through `/health`. All standalone and cluster commands now live in the **edge: standalone / cluster** deployment section above.
 
 When attached to a center, the box appears under the independent **Edge Computing** menu with chip/NPU identity, pipelines, load, temperature and optional service/SSH entrances. Telemetry follows `RK3588 → EMQX → iot-sink (authentication, HMAC verification, normalization, direct persistence) → VIDEO / WEB`; it does not pass through Kafka or NODE. FRP is an optional access channel and does not carry MQTT management telemetry.
 
@@ -351,7 +341,7 @@ When attached to a center, the box appears under the independent **Edge Computin
 
 ![BM1684 and BM1688 edge AI inference architecture](.image/bm1688/bm1688-architecture.png)
 
-Each camera has one supervised task, while `model_path_1`, `model_path_2`, and so on bind multiple BModels to one stream. The dedicated runtime does not start unrelated modules; BM1688 standalone and cluster commands are centralized in the deployment matrix above.
+Each camera has one supervised task, while `model_path_1`, `model_path_2`, and so on bind multiple BModels to one stream. The dedicated runtime does not start unrelated modules; BM1688 standalone and cluster commands are centralized in the deployment section above.
 
 ### 🧠 Ascend 310B and 310P Edge AI Runtimes
 
@@ -464,7 +454,7 @@ sudo EASYAIOT_RUNTIME_TARGET=ascend310p bash VIDEO/install_linux.sh install
 
 ![NVIDIA GPU edge AI module architecture](.image/nvidia/nvidia-architecture.png)
 
-TensorRT engines must be built on the target box for its GPU architecture and TensorRT version. Each camera uses a supervised task, while `model_path_1`, `model_path_2`, and so on attach multiple engines to one stream. NVIDIA standalone and cluster commands are centralized in the deployment matrix above.
+TensorRT engines must be built on the target box for its GPU architecture and TensorRT version. Each camera uses a supervised task, while `model_path_1`, `model_path_2`, and so on attach multiple engines to one stream. NVIDIA standalone and cluster commands are centralized in the deployment section above.
 
 ### 🎛️ PANEL: Install & Accept on Arrival Day—Watch Duty Without Waiting for Remote Devs
 
@@ -687,7 +677,7 @@ Many intelligent IoT projects stall at deployment: <strong>full features won't f
 | **full** Full (default) | <strong>AIoT full-stack all-in-one</strong> (enterprise full-stack control all-in-one, industry IoT full-stack host, cloud-edge-device smart platform all-in-one) | ≥ 20 GB | <strong>IoT + video + AI in one box</strong>: device management, massive access, intelligent analysis, command and judgment unified—full capabilities long-term; includes <strong>POST custom judgment</strong> and outbound business flow | ~14 GB, full features with headroom |
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0 8px 0;">
-<strong>Edge deployment:</strong> see the hardware matrix above and the runtime sections for standalone and cluster commands.
+<strong>Edge deployment:</strong> see the edge deployment section above and the runtime sections for standalone and cluster commands.
 </p>
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
