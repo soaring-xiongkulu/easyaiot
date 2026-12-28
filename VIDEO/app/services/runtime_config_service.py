@@ -46,13 +46,16 @@ SOPHON_RUNTIME_TARGETS = (RUNTIME_TARGET_BM1684, RUNTIME_TARGET_BM1688)
 RUNTIME_TARGET_NVIDIA = 'nvidia'
 RUNTIME_TARGET_ASCEND_310B = 'ascend310b'
 RUNTIME_TARGET_ASCEND_310P = 'ascend310p'
-ASCEND_RUNTIME_TARGETS = (RUNTIME_TARGET_ASCEND_310B, RUNTIME_TARGET_ASCEND_310P)
+RUNTIME_TARGET_ASCEND_300V = 'ascend300v'
+ASCEND_RUNTIME_TARGETS = (RUNTIME_TARGET_ASCEND_310B, RUNTIME_TARGET_ASCEND_310P, RUNTIME_TARGET_ASCEND_300V)
 _LEGACY_ASCEND_TARGET = 'ascend'
 HARDWARE_RUNTIME_TARGETS = (
     RUNTIME_TARGET_RK3588, *SOPHON_RUNTIME_TARGETS, RUNTIME_TARGET_NVIDIA, *ASCEND_RUNTIME_TARGETS,
 )
 REALTIME_ONLY_RUNTIME_TARGETS = (*SOPHON_RUNTIME_TARGETS, RUNTIME_TARGET_NVIDIA, *ASCEND_RUNTIME_TARGETS)
 _ASCEND_SOC = re.compile(r'\b(?:ascend[\s_-]*)?(310[bp])[0-9]*\b', re.IGNORECASE)
+_ASCEND_ATLAS_300V = re.compile(r'\bAtlas\s*300V\b', re.IGNORECASE)
+_ASCEND_NPU_ID = re.compile(r'\bNPU\s*ID\s*:\s*(\d+)\b', re.IGNORECASE)
 
 # RK3588 的 /proc/device-tree 是 sysfs 的符号链接；容器里通常只能看到 sysfs，
 # 因此设备树探测必须同时覆盖两种布局。
@@ -82,6 +85,12 @@ _RUNTIME_TARGET_ALIASES = {
     'nvdec': RUNTIME_TARGET_NVIDIA,
     'ascend': _LEGACY_ASCEND_TARGET,
     'runtime-ascend': _LEGACY_ASCEND_TARGET,
+    '300v': RUNTIME_TARGET_ASCEND_300V,
+    'ascend300v': RUNTIME_TARGET_ASCEND_300V,
+    'ascend-300v': RUNTIME_TARGET_ASCEND_300V,
+    'runtime-ascend-300v': RUNTIME_TARGET_ASCEND_300V,
+    'atlas300v': RUNTIME_TARGET_ASCEND_300V,
+    'atlas-300v': RUNTIME_TARGET_ASCEND_300V,
     'generic': RUNTIME_TARGET_GENERIC,
     'runtime': RUNTIME_TARGET_GENERIC,
     'onnx': RUNTIME_TARGET_GENERIC,
@@ -154,6 +163,41 @@ def _host_is_nvidia() -> bool:
     )
 
 
+def _host_ascend_atlas_300v(smi: str) -> bool:
+    """300V 与普通 310P 的 SoC 同为 Ascend310P3，需按 NPU 产品类型区分，且 NPU ID 不一定是 0。"""
+    try:
+        listing = subprocess.run(
+            [smi, 'info', '-l'], capture_output=True, text=True, timeout=3, check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    npu_ids = list(dict.fromkeys(_ASCEND_NPU_ID.findall(listing.stdout)))
+    if not npu_ids:
+        try:
+            mapped = subprocess.run(
+                [smi, 'info', '-m'], capture_output=True, text=True, timeout=3, check=True,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return False
+        npu_ids = list(dict.fromkeys(
+            match.group(1)
+            for match in re.finditer(
+                r'^\s*(\d+)\s+\d+\s+\d+\s+.*310p', mapped.stdout, re.IGNORECASE | re.MULTILINE,
+            )
+        ))
+    for npu_id in npu_ids:
+        try:
+            product = subprocess.run(
+                [smi, 'info', '-t', 'product', '-i', npu_id],
+                capture_output=True, text=True, timeout=3, check=True,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if _ASCEND_ATLAS_300V.search(product.stdout):
+            return True
+    return False
+
+
 @lru_cache(maxsize=1)
 def _host_ascend_targets() -> FrozenSet[str]:
     smi = shutil.which('npu-smi')
@@ -163,7 +207,13 @@ def _host_ascend_targets() -> FrozenSet[str]:
         result = subprocess.run([smi, 'info'], capture_output=True, text=True, timeout=3, check=True)
     except (OSError, subprocess.SubprocessError):
         return frozenset()
-    return frozenset(f'ascend{chip.lower()}' for chip in _ASCEND_SOC.findall(result.stdout))
+    chips = {f'ascend{chip.lower()}' for chip in _ASCEND_SOC.findall(result.stdout)}
+    if 'ascend310p' in chips and (
+        _ASCEND_ATLAS_300V.search(result.stdout) or _host_ascend_atlas_300v(smi)
+    ):
+        chips.discard('ascend310p')
+        chips.add(RUNTIME_TARGET_ASCEND_300V)
+    return frozenset(chips)
 
 
 def _runtime_target_alias(raw: str) -> Optional[str]:
@@ -181,7 +231,7 @@ def parse_runtime_target(value) -> str:
     target = _runtime_target_alias(raw)
     if target is None:
         raise ValueError(
-            f'不支持的芯片算法运行时: {value}。可选: auto / rk3588 / bm1684 / bm1688 / nvidia / ascend310b / ascend310p / generic'
+            f'不支持的芯片算法运行时: {value}。可选: auto / rk3588 / bm1684 / bm1688 / nvidia / ascend310b / ascend310p / ascend300v / generic'
         )
     return target
 
@@ -218,7 +268,7 @@ def resolve_runtime_target(task: Optional[AlgorithmTask] = None, requested: Opti
         if len(detected) == 1:
             return next(iter(detected))
         if detected or target == _LEGACY_ASCEND_TARGET:
-            raise ValueError('请明确选择昇腾运行时 ascend310b 或 ascend310p')
+            raise ValueError('请明确选择昇腾运行时 ascend310b、ascend310p 或 ascend300v')
         return RUNTIME_TARGET_GENERIC
     return target
 
@@ -228,7 +278,7 @@ def resolve_placement_runtime_target(requested: Optional[str], schedule_policy: 
     if (schedule_policy or 'local') == 'local':
         return resolve_runtime_target(requested=target)
     if target == _LEGACY_ASCEND_TARGET:
-        raise ValueError('请为远程节点明确选择昇腾运行时 ascend310b 或 ascend310p')
+        raise ValueError('请为远程节点明确选择昇腾运行时 ascend310b、ascend310p 或 ascend300v')
     # 自动调度的节点池采用通用 RUNTIME。芯片任务需要明确选择目标节点。
     return RUNTIME_TARGET_GENERIC if target == RUNTIME_TARGET_AUTO else target
 
@@ -285,6 +335,9 @@ def runtime_module_name(target: Optional[str] = None) -> str:
     if resolved == RUNTIME_TARGET_NVIDIA:
         return 'RUNTIME-NVIDIA'
     if resolved in ASCEND_RUNTIME_TARGETS:
+        if resolved == RUNTIME_TARGET_ASCEND_300V:
+            # Atlas 300V 与 310P 共用同一 SoC 和运行时模块。
+            return 'RUNTIME-ASCEND-310P'
         return f'RUNTIME-ASCEND-{resolved[-4:].upper()}'
     return 'RUNTIME'
 
@@ -303,6 +356,9 @@ def validate_runtime_task_policy(target: str, task_type: str, schedule_policy: O
 
 
 def _ascend_env_prefix(target: str) -> str:
+    if target == RUNTIME_TARGET_ASCEND_300V:
+        # 300V 复用 310P 模块的环境变量前缀。
+        return 'RUNTIME_ASCEND_310P'
     return f'RUNTIME_ASCEND_{target[-4:].upper()}'
 
 

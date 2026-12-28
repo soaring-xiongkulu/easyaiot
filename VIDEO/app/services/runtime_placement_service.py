@@ -33,6 +33,7 @@ HARDWARE_MODELS = {
     'nvidia': HardwareModel(('.engine', '.plan'), ('tensorrt_model_path', 'model_path')),
     'ascend310b': HardwareModel(('.om',), ('model_path',)),
     'ascend310p': HardwareModel(('.om',), ('model_path',)),
+    'ascend300v': HardwareModel(('.om',), ('model_path',)),
 }
 
 

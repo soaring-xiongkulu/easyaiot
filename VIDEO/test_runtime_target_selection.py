@@ -533,6 +533,21 @@ class AscendRuntimeTaskTest(unittest.TestCase):
             self.assertEqual(rcs.resolve_runtime_target(requested='auto'), 'ascend310p')
             self.assertEqual(rcs.resolve_runtime_target(requested='ascend'), 'ascend310p')
 
+    def test_detects_atlas_300v_product_with_nonzero_npu_id(self):
+        def reply(args, **kwargs):
+            command = tuple(args[1:])
+            outputs = {
+                ('info',): '| Ascend310P3 |',
+                ('info', '-l'): 'NPU ID                         : 24',
+                ('info', '-t', 'product', '-i', '24'): 'Product Type : Atlas 300V',
+            }
+            return SimpleNamespace(stdout=outputs[command])
+
+        with patch.object(rcs.shutil, 'which', return_value='/bin/npu-smi'), \
+                patch.object(Path, 'glob', return_value=[Path('/dev/davinci24')]), \
+                patch.object(rcs.subprocess, 'run', side_effect=reply):
+            self.assertEqual(rcs._host_ascend_targets.__wrapped__(), {'ascend300v'})
+
     def test_legacy_ascend_requires_an_unambiguous_family(self):
         task = SimpleNamespace(runtime_target='ascend')
         with patch.dict(os.environ, {}, clear=True), patch.object(
@@ -546,11 +561,16 @@ class AscendRuntimeTaskTest(unittest.TestCase):
             rcs.resolve_remote_runtime_target(task)
 
     def test_task_scope_and_model_limit(self):
-        for alias, target, family in (('ascend-310b', 'ascend310b', '310B'), ('Ascend310P3', 'ascend310p', '310P')):
+        for alias, target, module_family, env_family in (
+            ('ascend-310b', 'ascend310b', '310B', '310B'),
+            ('Ascend310P3', 'ascend310p', '310P', '310P'),
+            ('ascend-300v', 'ascend300v', '310P', '310P'),
+            ('atlas-300v', 'ascend300v', '310P', '310P'),
+        ):
             with self.subTest(alias=alias):
                 self.assertEqual(rcs.parse_runtime_target(alias), target)
-                self.assertEqual(rcs.runtime_module_name(target), f'RUNTIME-ASCEND-{family}')
-                self.assertEqual(rcs.runtime_bin_env_key(target), f'RUNTIME_ASCEND_{family}_BIN')
+                self.assertEqual(rcs.runtime_module_name(target), f'RUNTIME-ASCEND-{module_family}')
+                self.assertEqual(rcs.runtime_bin_env_key(target), f'RUNTIME_ASCEND_{env_family}_BIN')
                 self.assertEqual(rcs.resolve_remote_runtime_target(
                     SimpleNamespace(runtime_target=target, schedule_policy='node')
                 ), target)
@@ -594,6 +614,32 @@ class AscendRuntimeTaskTest(unittest.TestCase):
             self.assertNotIn('rtmp_url', config['video'])
             self.assertNotIn('mqtt', config)
 
+    def test_local_300v_ini_shares_310p_env_and_keeps_target(self):
+        task = RknnRuntimeIniTest()._task()
+        task.runtime_target = 'ascend300v'
+        task.task_type = 'realtime'
+        task.model_ids = '[-2]'
+        task.devices[0].ai_rtmp_stream = None
+        with tempfile.TemporaryDirectory() as tmp:
+            model_path = Path(tmp) / 'yolov8n.om'
+            model_path.write_bytes(b'om')
+            names = Path(tmp) / 'coco.names'
+            names.write_text('person\n', encoding='utf-8')
+            with patch.dict(os.environ, {
+                'RUNTIME_ASCEND_310P_CONFIG_DIR': tmp,
+                'RUNTIME_ASCEND_310P_MODEL_PATH': str(model_path),
+                'RUNTIME_ASCEND_310P_CLASSES_PATH': str(names),
+                'RUNTIME_ASCEND_310P_DEVICE_ID': '2',
+                'RUNTIME_ASCEND_300V_MODEL_PATH': str(Path(tmp) / 'legacy-300v.om'),
+                'RUNTIME_ASCEND_310B_MODEL_PATH': str(Path(tmp) / 'wrong-chip.om'),
+            }, clear=True):
+                paths = rcs.generate_runtime_inis(task, log_path=tmp)
+                config = configparser.ConfigParser()
+                config.read(paths[0], encoding='utf-8')
+            self.assertEqual(config['ai']['model_path'], str(model_path))
+            self.assertEqual(config['task']['target'], 'ascend300v')
+            self.assertEqual(config['ascend']['device_id'], '2')
+
     def test_cached_om_has_ordered_labels_when_model_service_is_unavailable(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
@@ -606,11 +652,15 @@ class AscendRuntimeTaskTest(unittest.TestCase):
     def test_launch_sources_cann_from_the_selected_module(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for chip in ('310B', '310P'):
-                module = root / f'RUNTIME-ASCEND-{chip}'
+            for module_chip, value, target in (
+                ('310B', '310B', 'ascend310b'),
+                ('310P', '310P', 'ascend310p'),
+                ('310P', '310P', 'ascend300v'),
+            ):
+                module = root / f'RUNTIME-ASCEND-{module_chip}'
                 script = module / 'scripts' / 'cann_env.sh'
-                script.parent.mkdir(parents=True)
-                script.write_text(f'load_cann_env() {{ export ASCEND_TEST_VALUE={chip}; }}\n', encoding='utf-8')
+                script.parent.mkdir(parents=True, exist_ok=True)
+                script.write_text(f'load_cann_env() {{ export ASCEND_TEST_VALUE={value}; }}\n', encoding='utf-8')
                 binary = _write_executable(module / 'build' / 'RUNTIME')
                 binary.write_text(
                     '#!/bin/sh\nprintf "%s\\n%s\\n" "$ASCEND_TEST_VALUE" "$1"\n',
@@ -618,9 +668,9 @@ class AscendRuntimeTaskTest(unittest.TestCase):
                 )
                 ini = module / 'local task.ini'
                 with patch.object(rcs, '_repo_root', return_value=root):
-                    cmd = rcs.runtime_launch_command(str(binary), str(ini), f'ascend{chip.lower()}')
+                    cmd = rcs.runtime_launch_command(str(binary), str(ini), target)
                 result = subprocess.run(cmd, capture_output=True, check=True, text=True)
-                self.assertEqual(result.stdout.splitlines(), [chip, str(ini)])
+                self.assertEqual(result.stdout.splitlines(), [value, str(ini)])
 
 
 if __name__ == '__main__':
