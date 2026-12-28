@@ -147,6 +147,10 @@ void configContract() {
     const auto automatic = Config::load(ini.string());
     require(automatic.vdecChannel == -1 && automatic.alertClassNames == "[\"person\"]",
             "VIDEO auto channel or alarm labels were not parsed");
+    std::ofstream(ini) << minimal << "[ascend]\ndecoder=ffmpeg\n";
+    require(Config::load(ini.string()).decoder == "ffmpeg", "FFmpeg decoder option rejected");
+    std::ofstream(ini) << minimal << "[ascend]\ndecoder=invalid\n";
+    reject([&] { Config::load(ini.string()); }, "invalid decoder accepted");
     std::ofstream(ini) << minimal << "frame_skip=1x\n";
     reject([&] { Config::load(ini.string()); }, "invalid frame skip accepted");
     std::ofstream(ini) << minimal << "classes_path_1=labels.txt\n";
