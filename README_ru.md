@@ -71,7 +71,7 @@ EasyAIoT объединяет полевые устройства, перифе�
 </p>
 
 <p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
-📄 Для более полного иллюстрированного описания см. <a href=".doc/项目介绍/EasyAIoT项目介绍 V3.0.pptx" style="color: #3498db; text-decoration: none; font-weight: 600;">Презентация проекта EasyAIoT V3.0 (PPT)</a>, а также <a href=".doc/项目介绍/AI视频监控分析平台.pdf" style="color: #3498db; text-decoration: none; font-weight: 600;">Платформа AI-анализа видеонаблюдения (PDF)</a>. Повседневные операции после развёртывания см. в <a href=".doc/操作手册/README.md" style="color: #3498db; text-decoration: none; font-weight: 600;">руководстве по эксплуатации платформы</a>.
+📄 Для более полного иллюстрированного описания см. <a href=".doc/项目介绍/EasyAIoT项目介绍 V3.0.pptx" style="color: #3498db; text-decoration: none; font-weight: 600;">Презентация проекта EasyAIoT V3.0 (PPT)</a>, а также <a href=".doc/项目介绍/AI视频监控分析平台.pdf" style="color: #3498db; text-decoration: none; font-weight: 600;">Платформа AI-анализа видеонаблюдения (PDF)</a>. Повседневные операции после развёртывания см. в руководстве по эксплуатации платформы.
 </p>
 
 ### 🧠 Поддержка основных чипов и бизнес-ценность
@@ -179,7 +179,7 @@ bash RUNTIME/install_linux.sh status               # Приёмка: бинар�
 # Алгоритмические задачи → Создать → «Высокая производительность» → Политика планирования «Указанный узел» или «Автопланирование на узел» → Запустить
 ```
 
-**Требования к вычислительному узлу**: ОС должна входить в матрицу поддержки RUNTIME (Ubuntu 24 / 26, семейство RHEL 7 / 8 / 9, openEuler 22 / 24; для Kylin arm64 сначала нужен специальный образ, см. [RUNTIME/README.md](RUNTIME/README.md)). Пока на узле нет офлайн-пакета, `runtime` компилирует RUNTIME на месте: нужны доступ в интернет, Docker (если его нет, скрипт попытается установить его сам) и Miniconda (надёжнее всего `/opt/miniconda3`: под `sudo` conda ищется по системным путям). Чтобы не компилировать на узле, сначала экспортируйте пакет на центре: `bash .scripts/docker/install_linux.sh export-runtime-cpp ubuntu24` (аргумент — os_family узла, например `ubuntu24`, `el9`). С этим пакетом можно либо скопировать его в `RUNTIME/.bundle-runtime/<os_family>/<arch>/` репозитория на узле и запустить `runtime`, либо — после добавления узла — установить удалённо из центрального WEB: «Управление кластером → Узлы серверов» → «Распространение сред выполнения» → «Распространить RUNTIME».
+**Требования к вычислительному узлу**: ОС должна входить в матрицу поддержки RUNTIME (Ubuntu 24 / 26, семейство RHEL 7 / 8 / 9, openEuler 22 / 24; для Kylin arm64 сначала нужен специальный образ). Пока на узле нет офлайн-пакета, `runtime` компилирует RUNTIME на месте: нужны доступ в интернет, Docker (если его нет, скрипт попытается установить его сам) и Miniconda (надёжнее всего `/opt/miniconda3`: под `sudo` conda ищется по системным путям). Чтобы не компилировать на узле, сначала экспортируйте пакет на центре: `bash .scripts/docker/install_linux.sh export-runtime-cpp ubuntu24` (аргумент — os_family узла, например `ubuntu24`, `el9`). С этим пакетом можно либо скопировать его в `RUNTIME/.bundle-runtime/<os_family>/<arch>/` репозитория на узле и запустить `runtime`, либо — после добавления узла — установить удалённо из центрального WEB: «Управление кластером → Узлы серверов» → «Распространение сред выполнения» → «Распространить RUNTIME».
 
 **③ RK3588 · автономный режим**
 
@@ -236,8 +236,6 @@ bash .scripts/docker/install_linux.sh bm1684 status gate-a
 sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=bm1684 bash .scripts/docker/install_linux.sh install
 ```
 
-[Сборка и развёртывание BM1684](RUNTIME-BM1684/README.md)
-
 **⑤ BM1688 / CV186X · автономный режим (только специализированный runtime)**
 
 ```bash
@@ -285,7 +283,7 @@ bash .scripts/docker/install_linux.sh status
 
 Engine NVIDIA привязан к целевому GPU и версии TensorRT, поэтому сейчас не распространяется универсальным iot-node. Создавайте задачи в локальном WEB блока; локальный VIDEO выбирает **NVIDIA · NVDEC + CUDA Graph + TensorRT**. Для блока только с runtime используйте ⑦.
 
-Интерактивный эквивалент: `sudo bash .scripts/docker/install_linux.sh install` → выберите `0) edge` → затем `1) standalone` или `2) integrated`. Если при установке вычислительного узла запрашиваются Gateway URL или MQTT broker, нажмите Enter (MQTT broker можно оставить пустым: при передаче формальной задачи центр сам переписывает адрес шины тревог на доступный узлу). Для ① и ② на ARM-хосте замените скрипт на `install_linux_arm.sh`, на Kylin — на `install_linux_kylin.sh`; подкоманды те же. Массовое распространение и диагностика — в [RUNTIME/README.md](RUNTIME/README.md), детали манифеста блока — в [RUNTIME-RK3588/README.md](RUNTIME-RK3588/README.md).
+Интерактивный эквивалент: `sudo bash .scripts/docker/install_linux.sh install` → выберите `0) edge` → затем `1) standalone` или `2) integrated`. Если при установке вычислительного узла запрашиваются Gateway URL или MQTT broker, нажмите Enter (MQTT broker можно оставить пустым: при передаче формальной задачи центр сам переписывает адрес шины тревог на доступный узлу). Для ① и ② на ARM-хосте замените скрипт на `install_linux_arm.sh`, на Kylin — на `install_linux_kylin.sh`; подкоманды те же.
 
 ## 🌟 Размышления о проекте
 
@@ -433,8 +431,6 @@ sudo EASYAIOT_RUNTIME_TARGET=ascend310b bash VIDEO/install_linux.sh install
 ```bash
 sudo EASYAIOT_RUNTIME_TARGET=ascend310p bash VIDEO/install_linux.sh install
 ```
-
-[RUNTIME-ASCEND-310B](RUNTIME-ASCEND-310B/README.md) · [RUNTIME-ASCEND-310P](RUNTIME-ASCEND-310P/README.md)
 
 ### 🚀 Периферийный AI-модуль NVIDIA GPU
 
@@ -937,8 +933,6 @@ AI асинхронно выполняет экспорт и регистрир�
 
 ![Поставка моделей для разных чипов](.image/easyaiot-model-delivery-architecture.png)
 
-[Поддерживаемые цели и настройка инструментов](MODEL-CONVERTER/README.md)
-
 <a name="architecture-deployment"></a>
 
 ### 🏗️ Особенности архитектуры проекта
@@ -1347,7 +1341,7 @@ EasyAIoT — это проект с открытым исходным кодом
 
 Для поставки, дежурства и бизнес-операций: организовано по **цепочкам операций** (цель → предпосылки → шаги → критерии приёмки). Предполагается, что платформа уже развёрнута и доступна. (Содержание пока на упрощённом китайском.)
 
-- [Руководство по эксплуатации (оглавление)](.doc/操作手册/README.md) — Как читать, краткий контур и индекс
+- Руководство по эксплуатации (оглавление) — Как читать, краткий контур и индекс
 - [Обзор цепочек операций](.doc/操作手册/00-操作链总览.md) — Карта, меню, чек-лист PoC
 - [Вход и базовая подготовка](.doc/操作手册/01-登录与基础准备.md) — Учётные записи, оргструктура, права, уведомления
 - [Подключение видеоустройств](.doc/操作手册/02-视频设备接入.md) — ONVIF / NVR / GB28181 / RTC / DJI → просмотр и push

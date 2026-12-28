@@ -71,7 +71,7 @@ EasyAIoT는 통합 데이터·이벤트 기반 위에서 현장 장치, 엣지 �
 </p>
 
 <p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
-📄 보다 완전한 그림·문자 소개는 <a href=".doc/项目介绍/EasyAIoT项目介绍 V3.0.pptx" style="color: #3498db; text-decoration: none; font-weight: 600;">EasyAIoT 프로젝트 소개 V3.0 (PPT)</a>, 그리고 <a href=".doc/项目介绍/AI视频监控分析平台.pdf" style="color: #3498db; text-decoration: none; font-weight: 600;">AI 영상 감시 분석 플랫폼 (PDF)</a>를 참조하세요. 배포 완료 후 업무 운영은 <a href=".doc/操作手册/README.md" style="color: #3498db; text-decoration: none; font-weight: 600;">플랫폼 운영 매뉴얼</a>을 참고하세요.
+📄 보다 완전한 그림·문자 소개는 <a href=".doc/项目介绍/EasyAIoT项目介绍 V3.0.pptx" style="color: #3498db; text-decoration: none; font-weight: 600;">EasyAIoT 프로젝트 소개 V3.0 (PPT)</a>, 그리고 <a href=".doc/项目介绍/AI视频监控分析平台.pdf" style="color: #3498db; text-decoration: none; font-weight: 600;">AI 영상 감시 분석 플랫폼 (PDF)</a>를 참조하세요. 배포 완료 후 업무 운영은 플랫폼 운영 매뉴얼을 참고하세요.
 </p>
 
 ### 🧠 주요 칩 지원과 비즈니스 가치
@@ -179,7 +179,7 @@ bash RUNTIME/install_linux.sh status               # 검수: 바이너리와 노
 # 알고리즘 작업 → 신규 → 「고성능」→ 스케줄 정책 「지정 노드」 또는 「자동 스케줄 노드」→ 시작
 ```
 
-**연산 노드 사전 조건**: OS가 RUNTIME 지원 행렬(Ubuntu 24 / 26, RHEL 계열 7 / 8 / 9, openEuler 22 / 24; Kylin arm64는 전용 이미지를 먼저 설정해야 하며 [RUNTIME/README.md](RUNTIME/README.md) 참고)에 포함되어야 합니다. 노드에 오프라인 패키지가 없으면 `runtime`이 RUNTIME을 로컬에서 컴파일하며, 외부 네트워크, Docker(없으면 스크립트가 자동 설치를 시도)와 Miniconda(`/opt/miniconda3`에 설치하는 것이 가장 안전하며, `sudo`에서는 시스템 경로로 conda를 찾음)가 필요합니다. 노드에서 컴파일하지 않으려면 먼저 중앙에서 오프라인 패키지를 내보내세요: `bash .scripts/docker/install_linux.sh export-runtime-cpp ubuntu24`(인자는 노드의 os_family, 예: `ubuntu24`, `el9`). 이 패키지를 노드 저장소의 `RUNTIME/.bundle-runtime/<os_family>/<arch>/`에 복사한 뒤 `runtime`을 실행해도 되고, 노드 등록 후 중앙 WEB 「클러스터 관리 → 서버 노드」→「업무 런타임 배포」→「RUNTIME 배포」로 원격 설치해도 됩니다.
+**연산 노드 사전 조건**: OS가 RUNTIME 지원 행렬(Ubuntu 24 / 26, RHEL 계열 7 / 8 / 9, openEuler 22 / 24; Kylin arm64는 전용 이미지를 먼저 설정해야 함)에 포함되어야 합니다. 노드에 오프라인 패키지가 없으면 `runtime`이 RUNTIME을 로컬에서 컴파일하며, 외부 네트워크, Docker(없으면 스크립트가 자동 설치를 시도)와 Miniconda(`/opt/miniconda3`에 설치하는 것이 가장 안전하며, `sudo`에서는 시스템 경로로 conda를 찾음)가 필요합니다. 노드에서 컴파일하지 않으려면 먼저 중앙에서 오프라인 패키지를 내보내세요: `bash .scripts/docker/install_linux.sh export-runtime-cpp ubuntu24`(인자는 노드의 os_family, 예: `ubuntu24`, `el9`). 이 패키지를 노드 저장소의 `RUNTIME/.bundle-runtime/<os_family>/<arch>/`에 복사한 뒤 `runtime`을 실행해도 되고, 노드 등록 후 중앙 WEB 「클러스터 관리 → 서버 노드」→「업무 런타임 배포」→「RUNTIME 배포」로 원격 설치해도 됩니다.
 
 **③ RK3588 · 단독 모드**
 
@@ -236,8 +236,6 @@ bash .scripts/docker/install_linux.sh bm1684 status gate-a
 sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=bm1684 bash .scripts/docker/install_linux.sh install
 ```
 
-[BM1684 빌드 및 배포 안내](RUNTIME-BM1684/README.md)
-
 **⑤ BM1688 / CV186X · 단독 모드 (전용 런타임만 설치)**
 
 ```bash
@@ -285,7 +283,7 @@ bash .scripts/docker/install_linux.sh status
 
 NVIDIA engine은 대상 GPU와 TensorRT 버전에 묶이므로 현재 범용 iot-node로 배포하지 않습니다. 박스 로컬 WEB에서 작업을 만들면 로컬 VIDEO가 **NVIDIA · NVDEC + CUDA Graph + TensorRT**를 선택합니다. 런타임 전용 박스에는 ⑦을 사용하세요.
 
-대화형으로 선택하는 방법: `sudo bash .scripts/docker/install_linux.sh install` → `0) edge` 선택 → `1) standalone` 또는 `2) integrated` 선택. 연산 노드 설치 중 Gateway URL이나 MQTT broker를 묻으면 Enter를 누르면 됩니다(MQTT broker는 비워 두어도 되며, 중앙이 정식 작업을 내려보낼 때 알람 버스 주소를 노드에서 접근 가능한 주소로 자동으로 바꿉니다). ①②의 명령은 ARM 호스트에서 스크립트를 `install_linux_arm.sh`로, Kylin에서는 `install_linux_kylin.sh`로 바꾸면 되며 하위 명령은 동일합니다. 다중 노드 일괄 배포와 문제 해결은 [RUNTIME/README.md](RUNTIME/README.md), 박스 매니페스트 세부 사항은 [RUNTIME-RK3588/README.md](RUNTIME-RK3588/README.md)를 참고하세요.
+대화형으로 선택하는 방법: `sudo bash .scripts/docker/install_linux.sh install` → `0) edge` 선택 → `1) standalone` 또는 `2) integrated` 선택. 연산 노드 설치 중 Gateway URL이나 MQTT broker를 묻으면 Enter를 누르면 됩니다(MQTT broker는 비워 두어도 되며, 중앙이 정식 작업을 내려보낼 때 알람 버스 주소를 노드에서 접근 가능한 주소로 자동으로 바꿉니다). ①②의 명령은 ARM 호스트에서 스크립트를 `install_linux_arm.sh`로, Kylin에서는 `install_linux_kylin.sh`로 바꾸면 되며 하위 명령은 동일합니다.
 
 ## 🌟 프로젝트에 대한 몇 가지 생각
 
@@ -433,8 +431,6 @@ sudo EASYAIOT_RUNTIME_TARGET=ascend310b bash VIDEO/install_linux.sh install
 ```bash
 sudo EASYAIOT_RUNTIME_TARGET=ascend310p bash VIDEO/install_linux.sh install
 ```
-
-[RUNTIME-ASCEND-310B](RUNTIME-ASCEND-310B/README.md) · [RUNTIME-ASCEND-310P](RUNTIME-ASCEND-310P/README.md)
 
 ### 🚀 NVIDIA GPU 엣지 AI 모듈
 
@@ -936,8 +932,6 @@ AI는 내보내기를 비동기로 처리하고 완료된 칩별 결과물을 �
 
 ![멀티칩 모델 배포](.image/easyaiot-model-delivery-architecture.png)
 
-[지원 대상 및 툴체인 설정](MODEL-CONVERTER/README.md)
-
 <a name="architecture-deployment"></a>
 
 ### 🏗️ 프로젝트 아키텍처 특징
@@ -1346,7 +1340,7 @@ EasyAIoT는 오픈소스 학습 프로젝트이며 상업적 행위와 무관합
 
 납품·당직·업무 운영용: **운영 체인**(목표 → 선행 조건 → 단계 → 검수)으로 구성. 플랫폼이 이미 배포·사용 가능한 상태를 전제로 합니다. (본문은 현재 간체 중문입니다.)
 
-- [플랫폼 운영 매뉴얼(목차)](.doc/操作手册/README.md) — 읽는 법, 최단 폐루프, 문서 색인
+- 플랫폼 운영 매뉴얼(목차) — 읽는 법, 최단 폐루프, 문서 색인
 - [운영 체인 개요](.doc/操作手册/00-操作链总览.md) — 전체 지도, 메뉴 빠른 참조, PoC 당일 검수 목록
 - [로그인 및 기본 준비](.doc/操作手册/01-登录与基础准备.md) — 계정, 조직, 권한, 알림 채널
 - [영상 장비 접속](.doc/操作手册/02-视频设备接入.md) — ONVIF / NVR / GB28181 / RTC / DJI → 미리보기·푸시

@@ -71,7 +71,7 @@ The platform comprises core modules including <strong>WEB, APP, DEVICE, EDGE, SE
 </p>
 
 <p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
-📄 For a more complete illustrated introduction, see <a href=".doc/项目介绍/EasyAIoT项目介绍 V3.0.pptx" style="color: #3498db; text-decoration: none; font-weight: 600;">EasyAIoT Project Introduction V3.0 (PPT)</a>, and <a href=".doc/项目介绍/AI视频监控分析平台.pdf" style="color: #3498db; text-decoration: none; font-weight: 600;">AI Video Surveillance Analytics Platform (PDF)</a>. For day-to-day platform operations after deployment, see the <a href=".doc/操作手册/README.md" style="color: #3498db; text-decoration: none; font-weight: 600;">Platform Operations Manual</a>.
+📄 For a more complete illustrated introduction, see <a href=".doc/项目介绍/EasyAIoT项目介绍 V3.0.pptx" style="color: #3498db; text-decoration: none; font-weight: 600;">EasyAIoT Project Introduction V3.0 (PPT)</a>, and <a href=".doc/项目介绍/AI视频监控分析平台.pdf" style="color: #3498db; text-decoration: none; font-weight: 600;">AI Video Surveillance Analytics Platform (PDF)</a>. For day-to-day platform operations after deployment, see the Platform Operations Manual.
 </p>
 
 ### 🧠 Mainstream chip support and business value
@@ -183,7 +183,7 @@ bash RUNTIME/install_linux.sh status               # Acceptance: binary and node
 # Algorithm tasks → New → "High-performance" → Schedule policy "Specific node" or "Auto-schedule node" → Start
 ```
 
-**Compute node prerequisites**: the OS must be in the RUNTIME support matrix (Ubuntu 24 / 26, RHEL-family 7 / 8 / 9, openEuler 22 / 24; Kylin arm64 needs a dedicated image first, see [RUNTIME/README.md](RUNTIME/README.md)). While the node has no offline package, `runtime` compiles RUNTIME locally: that needs internet access, Docker (the script tries to auto-install it if missing) and Miniconda (`/opt/miniconda3` is the safest location: under `sudo`, conda is looked up by system path). To avoid compiling on the node, export the package on the center first: `bash .scripts/docker/install_linux.sh export-runtime-cpp ubuntu24` (pass the node's os_family, e.g. `ubuntu24`, `el9`). With that package you can either copy it into the node's `RUNTIME/.bundle-runtime/<os_family>/<arch>/` and run `runtime`, or—once the node is enrolled—install remotely from the central WEB via "Cluster Management → Server Nodes" → "Business Runtime Distribution" → "Distribute RUNTIME".
+**Compute node prerequisites**: the OS must be in the RUNTIME support matrix (Ubuntu 24 / 26, RHEL-family 7 / 8 / 9, openEuler 22 / 24; Kylin arm64 needs a dedicated image first). While the node has no offline package, `runtime` compiles RUNTIME locally: that needs internet access, Docker (the script tries to auto-install it if missing) and Miniconda (`/opt/miniconda3` is the safest location: under `sudo`, conda is looked up by system path). To avoid compiling on the node, export the package on the center first: `bash .scripts/docker/install_linux.sh export-runtime-cpp ubuntu24` (pass the node's os_family, e.g. `ubuntu24`, `el9`). With that package you can either copy it into the node's `RUNTIME/.bundle-runtime/<os_family>/<arch>/` and run `runtime`, or—once the node is enrolled—install remotely from the central WEB via "Cluster Management → Server Nodes" → "Business Runtime Distribution" → "Distribute RUNTIME".
 
 **③ RK3588 · standalone mode**
 
@@ -240,8 +240,6 @@ To use the local WEB and VIDEO task interface, install the edge profile on the B
 sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=bm1684 bash .scripts/docker/install_linux.sh install
 ```
 
-[BM1684 build and deployment guide](RUNTIME-BM1684/README.md)
-
 **⑤ BM1688 / CV186X · standalone mode (dedicated runtime only)**
 
 ```bash
@@ -289,7 +287,7 @@ bash .scripts/docker/install_linux.sh status
 
 NVIDIA engines are tied to the target GPU and TensorRT version, so they are not distributed through generic iot-node today. Create tasks in the box-local WEB; its VIDEO explicitly selects **NVIDIA · NVDEC + CUDA Graph + TensorRT**. Use ⑦ for a runtime-only appliance.
 
-Interactive equivalent: `sudo bash .scripts/docker/install_linux.sh install` → pick `0) edge` → then `1) standalone` or `2) integrated`. If the compute-node install prompts for a Gateway URL or MQTT broker, press Enter (the MQTT broker may be left empty: when the center dispatches a formal task it rewrites the alarm-bus address to one the node can reach). For ① and ②, on ARM hosts swap the script for `install_linux_arm.sh`, on Kylin for `install_linux_kylin.sh`; subcommands are identical. Batch distribution and troubleshooting are in [RUNTIME/README.md](RUNTIME/README.md); manifest details are in [RUNTIME-RK3588/README.md](RUNTIME-RK3588/README.md).
+Interactive equivalent: `sudo bash .scripts/docker/install_linux.sh install` → pick `0) edge` → then `1) standalone` or `2) integrated`. If the compute-node install prompts for a Gateway URL or MQTT broker, press Enter (the MQTT broker may be left empty: when the center dispatches a formal task it rewrites the alarm-bus address to one the node can reach). For ① and ②, on ARM hosts swap the script for `install_linux_arm.sh`, on Kylin for `install_linux_kylin.sh`; subcommands are identical.
 
 ## 🌟 Some Thoughts on the Project
 
@@ -437,8 +435,6 @@ sudo EASYAIOT_RUNTIME_TARGET=ascend310b bash VIDEO/install_linux.sh install
 ```bash
 sudo EASYAIOT_RUNTIME_TARGET=ascend310p bash VIDEO/install_linux.sh install
 ```
-
-[RUNTIME-ASCEND-310B](RUNTIME-ASCEND-310B/README.md) · [RUNTIME-ASCEND-310P](RUNTIME-ASCEND-310P/README.md)
 
 ### 🚀 NVIDIA GPU Edge AI Module
 
@@ -956,8 +952,6 @@ AI manages asynchronous exports and registers completed chip artifacts by source
 
 ![Multi-chip model delivery](.image/easyaiot-model-delivery-architecture.png)
 
-[Supported targets and toolchain setup](MODEL-CONVERTER/README.md)
-
 <a name="architecture-deployment"></a>
 
 ### 🏗️ Project Architecture Features
@@ -1385,7 +1379,7 @@ compensate third parties for damages caused by usage. All EasyAIoT-related resou
 
 For delivery, watchkeeping, and business operations: organized by **operation chains** (goal → prerequisites → steps → acceptance). Assumes the platform is already deployed and available. (Content is currently in Simplified Chinese.)
 
-- [Platform Operations Manual (Index)](.doc/操作手册/README.md) — How to read, shortest closed loop, and doc index
+- Platform Operations Manual (Index) — How to read, shortest closed loop, and doc index
 - [Operation Chain Overview](.doc/操作手册/00-操作链总览.md) — Global map, menu quick reference, same-day PoC checklist
 - [Login & Basic Setup](.doc/操作手册/01-登录与基础准备.md) — Accounts, org, permissions, notification channels
 - [Video Device Onboarding](.doc/操作手册/02-视频设备接入.md) — ONVIF / NVR / GB28181 / RTC / DJI → preview & stream forward

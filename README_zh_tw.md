@@ -71,7 +71,7 @@ EasyAIoT 以統一數據與事件底座貫通現場設備、邊緣執行、平�
 </p>
 
 <p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
-📄 如需更完整的圖文介紹，請參閱 <a href=".doc/项目介绍/EasyAIoT项目介绍 V3.0.pptx" style="color: #3498db; text-decoration: none; font-weight: 600;">EasyAIoT項目介紹 V3.0（PPT）</a>，以及 <a href=".doc/项目介绍/AI视频监控分析平台.pdf" style="color: #3498db; text-decoration: none; font-weight: 600;">AI視頻監控分析平臺（PDF）</a>。部署完成後的業務操作見 <a href=".doc/操作手册/README.md" style="color: #3498db; text-decoration: none; font-weight: 600;">平臺操作手冊</a>。
+📄 如需更完整的圖文介紹，請參閱 <a href=".doc/项目介绍/EasyAIoT项目介绍 V3.0.pptx" style="color: #3498db; text-decoration: none; font-weight: 600;">EasyAIoT項目介紹 V3.0（PPT）</a>，以及 <a href=".doc/项目介绍/AI视频监控分析平台.pdf" style="color: #3498db; text-decoration: none; font-weight: 600;">AI視頻監控分析平臺（PDF）</a>。部署完成後的業務操作見平臺操作手冊。
 </p>
 
 ### 🧠 全主流晶片適配與業務價值
@@ -179,7 +179,7 @@ bash RUNTIME/install_linux.sh status               # 驗收：二進制與節點
 # 算法任務 → 新建「高性能」→ 調度策略選「指定節點」或「自動調度節點」→ 啟動
 ```
 
-**算力節點的前置條件**：操作系統須在 RUNTIME 支持矩陣內（Ubuntu 24 / 26、RHEL 系 7 / 8 / 9、openEuler 22 / 24；麒麟 arm64 需先配專用鏡像，見 [RUNTIME/README.md](RUNTIME/README.md)）。節點上沒有離線包時，`runtime` 會在本機編譯 RUNTIME：需要外網、Docker（缺失時腳本會嘗試自動安裝）和 Miniconda（裝在 `/opt/miniconda3` 最穩，`sudo` 下按系統路徑查找 conda）。不想在節點上編譯，就先在中心導出離線包：`bash .scripts/docker/install_linux.sh export-runtime-cpp ubuntu24`（參數換成節點的 os_family，如 `ubuntu24`、`el9`）。有了離線包，既可以拷到節點倉庫的 `RUNTIME/.bundle-runtime/<os_family>/<arch>/` 再執行 `runtime`，也可以納管後在中心 WEB「集群管理 → 服務器節點」→「業務運行時分發」→「分發 RUNTIME」一鍵遠程安裝。
+**算力節點的前置條件**：操作系統須在 RUNTIME 支持矩陣內（Ubuntu 24 / 26、RHEL 系 7 / 8 / 9、openEuler 22 / 24；麒麟 arm64 需先配專用鏡像）。節點上沒有離線包時，`runtime` 會在本機編譯 RUNTIME：需要外網、Docker（缺失時腳本會嘗試自動安裝）和 Miniconda（裝在 `/opt/miniconda3` 最穩，`sudo` 下按系統路徑查找 conda）。不想在節點上編譯，就先在中心導出離線包：`bash .scripts/docker/install_linux.sh export-runtime-cpp ubuntu24`（參數換成節點的 os_family，如 `ubuntu24`、`el9`）。有了離線包，既可以拷到節點倉庫的 `RUNTIME/.bundle-runtime/<os_family>/<arch>/` 再執行 `runtime`，也可以納管後在中心 WEB「集群管理 → 服務器節點」→「業務運行時分發」→「分發 RUNTIME」一鍵遠程安裝。
 
 **③ RK3588 · 單體模式**
 
@@ -236,8 +236,6 @@ bash .scripts/docker/install_linux.sh bm1684 status gate-a
 sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=bm1684 bash .scripts/docker/install_linux.sh install
 ```
 
-[BM1684 建置與部署說明](RUNTIME-BM1684/README.md)
-
 **⑤ BM1688 / CV186X · 單體模式（只裝專用運行時）**
 
 ```bash
@@ -285,7 +283,7 @@ bash .scripts/docker/install_linux.sh status
 
 NVIDIA 專用 engine 與目標 GPU、TensorRT 版本綁定，因此當前也不經 iot-node 遠程分發；算法任務在盒子本機 WEB 建立，由本機 VIDEO 明確選擇 **NVIDIA · NVDEC + CUDA Graph + TensorRT**。只需要純運行時服務時使用⑦。
 
-交互式等價寫法：`sudo bash .scripts/docker/install_linux.sh install` → 選 `0) edge` → 再選 `1) standalone` 或 `2) integrated`。算力節點安裝時若提示 Gateway URL 或 MQTT broker，直接回車即可（MQTT broker 可留空，正式任務的告警總線地址由中心下發時自動改寫）。①② 的命令在 ARM 主機上把腳本換成 `install_linux_arm.sh`，麒麟換成 `install_linux_kylin.sh`，子命令一致。多節點批量分發與排障見 [RUNTIME/README.md](RUNTIME/README.md)，盒子清單細節見 [RUNTIME-RK3588/README.md](RUNTIME-RK3588/README.md)。
+交互式等價寫法：`sudo bash .scripts/docker/install_linux.sh install` → 選 `0) edge` → 再選 `1) standalone` 或 `2) integrated`。算力節點安裝時若提示 Gateway URL 或 MQTT broker，直接回車即可（MQTT broker 可留空，正式任務的告警總線地址由中心下發時自動改寫）。①② 的命令在 ARM 主機上把腳本換成 `install_linux_arm.sh`，麒麟換成 `install_linux_kylin.sh`，子命令一致。
 
 ## 🌟 關於項目的一些思考
 
@@ -433,8 +431,6 @@ sudo EASYAIOT_RUNTIME_TARGET=ascend310b bash VIDEO/install_linux.sh install
 ```bash
 sudo EASYAIOT_RUNTIME_TARGET=ascend310p bash VIDEO/install_linux.sh install
 ```
-
-[RUNTIME-ASCEND-310B](RUNTIME-ASCEND-310B/README.md) · [RUNTIME-ASCEND-310P](RUNTIME-ASCEND-310P/README.md)
 
 ### 🚀 NVIDIA GPU 邊緣 AI 模組
 
@@ -945,8 +941,6 @@ AI 非同步執行匯出任務，將成功產生的晶片產物依原模型與�
 
 ![多晶片模型交付](.image/easyaiot-model-delivery-architecture.png)
 
-[支援的目標與工具鏈部署](MODEL-CONVERTER/README.md)
-
 <a name="architecture-deployment"></a>
 
 ### 🏗️ 項目架構特點
@@ -1356,7 +1350,7 @@ EasyAIoT是一個開源學習項目，與商業行爲無關。用戶在使用該
 
 面向交付、值守與業務操作：按**操作鏈**組織（目標 → 前置 → 步驟 → 驗收），預設平臺已部署可用。
 
-- [平臺操作手冊（目錄）](.doc/操作手册/README.md) — 怎麼讀、最短閉環與文件索引
+- 平臺操作手冊（目錄） — 怎麼讀、最短閉環與文件索引
 - [操作鏈總覽](.doc/操作手册/00-操作链总览.md) — 全局地圖、選單速查、PoC 當天驗收清單
 - [登入與基礎準備](.doc/操作手册/01-登录与基础准备.md) — 帳號、組織、權限、通知渠道底座
 - [視頻設備接入](.doc/操作手册/02-视频设备接入.md) — ONVIF / NVR / 國標 / RTC / 大疆 → 預覽與推流

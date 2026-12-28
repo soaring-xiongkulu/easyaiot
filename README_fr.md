@@ -71,7 +71,7 @@ La plateforme comprend notamment les modules <strong>WEB, APP, DEVICE, EDGE, SEN
 </p>
 
 <p style="font-size: 14px; line-height: 1.8; color: #555; margin: 15px 0;">
-📄 Pour une présentation illustrée plus complète, consultez <a href=".doc/项目介绍/EasyAIoT项目介绍 V3.0.pptx" style="color: #3498db; text-decoration: none; font-weight: 600;">Présentation du projet EasyAIoT V3.0 (PPT)</a>, ainsi que <a href=".doc/项目介绍/AI视频监控分析平台.pdf" style="color: #3498db; text-decoration: none; font-weight: 600;">Plateforme d'analyse de vidéosurveillance IA (PDF)</a>. Pour les opérations métier après déploiement, voir le <a href=".doc/操作手册/README.md" style="color: #3498db; text-decoration: none; font-weight: 600;">manuel d'exploitation de la plateforme</a>.
+📄 Pour une présentation illustrée plus complète, consultez <a href=".doc/项目介绍/EasyAIoT项目介绍 V3.0.pptx" style="color: #3498db; text-decoration: none; font-weight: 600;">Présentation du projet EasyAIoT V3.0 (PPT)</a>, ainsi que <a href=".doc/项目介绍/AI视频监控分析平台.pdf" style="color: #3498db; text-decoration: none; font-weight: 600;">Plateforme d'analyse de vidéosurveillance IA (PDF)</a>. Pour les opérations métier après déploiement, voir le manuel d'exploitation de la plateforme.
 </p>
 
 ### 🧠 Compatibilité avec les principales puces et valeur métier
@@ -179,7 +179,7 @@ bash RUNTIME/install_linux.sh status               # Acceptation : binaire et co
 # Tâches d'algorithmes → Nouvelle → « Hautes performances » → Politique de planification « Nœud spécifique » ou « Planification automatique » → Démarrer
 ```
 
-**Prérequis du nœud de calcul** : l'OS doit figurer dans la matrice RUNTIME (Ubuntu 24 / 26, famille RHEL 7 / 8 / 9, openEuler 22 / 24 ; Kylin arm64 exige d'abord une image dédiée, voir [RUNTIME/README.md](RUNTIME/README.md)). Tant que le nœud n'a pas de paquet hors ligne, `runtime` compile RUNTIME sur place : il faut un accès Internet, Docker (le script tente de l'installer automatiquement s'il manque) et Miniconda (`/opt/miniconda3` est l'emplacement le plus sûr : sous `sudo`, conda est recherché par chemin système). Pour éviter de compiler sur le nœud, exportez d'abord le paquet sur le centre : `bash .scripts/docker/install_linux.sh export-runtime-cpp ubuntu24` (avec l'os_family du nœud, p. ex. `ubuntu24`, `el9`). Avec ce paquet, vous pouvez soit le copier dans `RUNTIME/.bundle-runtime/<os_family>/<arch>/` du nœud puis lancer `runtime`, soit — une fois le nœud rattaché — l'installer à distance depuis le WEB central via « Gestion de cluster → Nœuds serveur » → « Distribution des runtimes » → « Distribuer RUNTIME ».
+**Prérequis du nœud de calcul** : l'OS doit figurer dans la matrice RUNTIME (Ubuntu 24 / 26, famille RHEL 7 / 8 / 9, openEuler 22 / 24 ; Kylin arm64 exige d'abord une image dédiée). Tant que le nœud n'a pas de paquet hors ligne, `runtime` compile RUNTIME sur place : il faut un accès Internet, Docker (le script tente de l'installer automatiquement s'il manque) et Miniconda (`/opt/miniconda3` est l'emplacement le plus sûr : sous `sudo`, conda est recherché par chemin système). Pour éviter de compiler sur le nœud, exportez d'abord le paquet sur le centre : `bash .scripts/docker/install_linux.sh export-runtime-cpp ubuntu24` (avec l'os_family du nœud, p. ex. `ubuntu24`, `el9`). Avec ce paquet, vous pouvez soit le copier dans `RUNTIME/.bundle-runtime/<os_family>/<arch>/` du nœud puis lancer `runtime`, soit — une fois le nœud rattaché — l'installer à distance depuis le WEB central via « Gestion de cluster → Nœuds serveur » → « Distribution des runtimes » → « Distribuer RUNTIME ».
 
 **③ RK3588 · mode autonome**
 
@@ -236,8 +236,6 @@ Pour gérer les tâches dans le WEB local, installez le profil edge sur l’hôt
 sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=bm1684 bash .scripts/docker/install_linux.sh install
 ```
 
-[Guide de compilation et de déploiement BM1684](RUNTIME-BM1684/README.md)
-
 **⑤ BM1688 / CV186X · mode autonome (runtime dédié uniquement)**
 
 ```bash
@@ -285,7 +283,7 @@ bash .scripts/docker/install_linux.sh status
 
 Les engines NVIDIA sont liés au GPU cible et à la version TensorRT ; iot-node ne les distribue donc pas aujourd'hui. Créez les tâches dans le WEB local du boîtier ; son VIDEO choisit **NVIDIA · NVDEC + CUDA Graph + TensorRT**. Utilisez ⑦ pour un boîtier runtime seul.
 
-Équivalent interactif : `sudo bash .scripts/docker/install_linux.sh install` → choisir `0) edge` → puis `1) standalone` ou `2) integrated`. Si l'installation d'un nœud de calcul demande un Gateway URL ou un MQTT broker, validez par Entrée (le MQTT broker peut rester vide : lorsqu'elle distribue une tâche formelle, la plateforme centrale réécrit elle-même l'adresse du bus d'alarmes vers une adresse joignable par le nœud). Pour ① et ②, sur hôte ARM remplacer le script par `install_linux_arm.sh`, sur Kylin par `install_linux_kylin.sh` ; les sous-commandes sont identiques. Distribution par lot et dépannage : [RUNTIME/README.md](RUNTIME/README.md) ; détails du manifeste : [RUNTIME-RK3588/README.md](RUNTIME-RK3588/README.md).
+Équivalent interactif : `sudo bash .scripts/docker/install_linux.sh install` → choisir `0) edge` → puis `1) standalone` ou `2) integrated`. Si l'installation d'un nœud de calcul demande un Gateway URL ou un MQTT broker, validez par Entrée (le MQTT broker peut rester vide : lorsqu'elle distribue une tâche formelle, la plateforme centrale réécrit elle-même l'adresse du bus d'alarmes vers une adresse joignable par le nœud). Pour ① et ②, sur hôte ARM remplacer le script par `install_linux_arm.sh`, sur Kylin par `install_linux_kylin.sh` ; les sous-commandes sont identiques.
 
 ## 🌟 Réflexions sur le projet
 
@@ -433,8 +431,6 @@ sudo EASYAIOT_RUNTIME_TARGET=ascend310b bash VIDEO/install_linux.sh install
 ```bash
 sudo EASYAIOT_RUNTIME_TARGET=ascend310p bash VIDEO/install_linux.sh install
 ```
-
-[RUNTIME-ASCEND-310B](RUNTIME-ASCEND-310B/README.md) · [RUNTIME-ASCEND-310P](RUNTIME-ASCEND-310P/README.md)
 
 ### 🚀 Module Edge AI NVIDIA GPU
 
@@ -935,8 +931,6 @@ AI gère les exports asynchrones et rattache chaque fichier produit au modèle s
 
 ![Livraison de modèles pour plusieurs types de puces](.image/easyaiot-model-delivery-architecture.png)
 
-[Cibles prises en charge et installation des chaînes d’outils](MODEL-CONVERTER/README.md)
-
 <a name="architecture-deployment"></a>
 
 ### 🏗️ Caractéristiques de l'architecture du projet
@@ -1347,7 +1341,7 @@ EasyAIoT est un projet d'apprentissage open source, sans lien avec des activité
 
 Pour la livraison, la veille opérationnelle et les opérations métier : organisé par **chaînes d'opération** (objectif → prérequis → étapes → critères d'acceptation). La plateforme est supposée déjà déployée et disponible. (Contenu actuellement en chinois simplifié.)
 
-- [Manuel d'exploitation (sommaire)](.doc/操作手册/README.md) — Lecture, boucle courte et index
+- Manuel d'exploitation (sommaire) — Lecture, boucle courte et index
 - [Vue d'ensemble des chaînes](.doc/操作手册/00-操作链总览.md) — Carte globale, menus, checklist PoC
 - [Connexion et préparation](.doc/操作手册/01-登录与基础准备.md) — Comptes, organisation, droits, notifications
 - [Accès des équipements vidéo](.doc/操作手册/02-视频设备接入.md) — ONVIF / NVR / GB28181 / RTC / DJI → prévisualisation et push
