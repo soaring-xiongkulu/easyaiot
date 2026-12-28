@@ -265,6 +265,7 @@ public final class RuntimeCppDeployUtil {
                     "yolov8n-nvidia-fp16.engine", "nvidia_preflight.sh");
             case "ascend310b" -> new HardwareRuntime("RUNTIME-ASCEND-310B", "om", "yolov8n.om", "");
             case "ascend310p" -> new HardwareRuntime("RUNTIME-ASCEND-310P", "om", "yolov8n.om", "");
+            case "ascend300v" -> new HardwareRuntime("RUNTIME-ASCEND-310P", "om", "yolov8n.om", "");
             default -> throw new IllegalArgumentException("不支持的芯片运行时");
         };
     }
