@@ -1748,7 +1748,7 @@ EasyAIoT是一个开源学习项目，与商业行为无关。用户在使用该
 </tr>
 <tr style="background-color: #f8f9fa;">
 <td style="padding: 15px; border: 1px solid #e0e0e0; font-weight: 600; color: #2c3e50; width: 32%; min-width: 9rem;"><nobr>simon</nobr></td>
-<td style="padding: 15px; border: 1px solid #e0e0e0; color: #444; line-height: 1.8;">为 EasyAIoT 提供 NVIDIA GeForce RTX 4090 D 显卡，支持团队在多卡服务器的单卡容器中完成 RUNTIME-NVIDIA 实机验证。团队借此定位并解决了容器能识别显卡、却无法启动 NVDEC 硬解的问题。单路 10 FPS 的 RTSP 测试流在 60 秒内完成了 600 帧 YOLOv8n 推理，全程零丢帧、零错误，本地 HTTP 服务收到了 20 次告警和 22 次心跳。交付团队可以在进场前复测客户的容器配置，确认视频能解码、目标能识别、告警能送达，减少现场排障时间和项目延期风险。</td>
+<td style="padding: 15px; border: 1px solid #e0e0e0; color: #444; line-height: 1.8;">为 EasyAIoT 提供 NVIDIA GeForce RTX 4090 D 显卡，支持团队在多卡服务器的单卡容器中完成 RUNTIME-NVIDIA 实机验证。团队借此定位并解决了容器能识别显卡、却无法启动 NVDEC 硬解的问题。单路 10 FPS 的 RTSP 测试流在 60 秒内完成了 600 帧 YOLOv8n 推理，全程零丢帧、零错误，本地 HTTP 服务收到了 20 次告警和 22 次心跳。交付团队可以在进场前复测客户的容器配置，确认视频能解码、目标能识别、告警能送达，减少现场排障时间和项目延期风险。此外，simon 还提供了昇腾 310B4 实机盒子用于 RUNTIME-ASCEND-310B 适配测试，并提交多个 310B4 适配与验证 commit：在 Ascend310B4（Orange Pi AIpro，CANN 7.0.0）上完成预检（ASCEND_PREFLIGHT_OK Ascend310B4 VDEC_OK）、目标 SoC 的 YOLOv8n OM 转换、DVPP VDEC 硬解 → DVPP VPC/AIPP → AscendCL NPU 推理 → HTTP 控制端点全链路验证；1080p H.264 视频 269 帧全部完成解码与推理、解码错误为 0，平均单帧耗时约 13.9 ms，成功识别车辆；同时验证 VDEC 通道 127/auto、FFmpeg 软解回退和 systemd 安装启停流程，并修复 POST /stop 空请求体返回 400 的问题。这些实机验证让昇腾 310B4 从 SoC 识别、模型转换到部署验收形成可复现闭环，为交付前排查 310B4 专属兼容问题、减少现场调试返工提供了实测依据。</td>
 </tr>
 <tr>
 <td style="padding: 15px; border: 1px solid #e0e0e0; font-weight: 600; color: #2c3e50; width: 32%; min-width: 9rem;"><nobr>core</nobr></td>
@@ -1758,7 +1758,7 @@ EasyAIoT是一个开源学习项目，与商业行为无关。用户在使用该
 </table>
 
 <p style="font-size: 14px; line-height: 1.8; color: #2c3e50; font-weight: 500; margin: 20px 0; padding: 15px; background-color: #e8f4f8; border-left: 4px solid #3498db; border-radius: 4px;">
-<strong>特别致谢</strong>：以上贡献者在跨平台部署文档与脚本、macOS 一键部署脚本奠基与链路探索、国标视频能力与 AI 联调验证、多卡训练与断点续训、多品牌摄像头直连发现与批量接入、天地图空间可视化、沿实际道路的轨迹还原参考实现、异构流媒体集群部署与调度、车牌识别算法与完整代码、EasyAIoT-Edge 边缘侧端到端串联、校园开发者社群组织与青年协作生态构建、物联网设备上下行闭环与大疆司空空中视角接入、Modbus-TCP / Modbus-RTU / OPC UA 工业协议接入、摄像头直连从发现到登录/同步/配置/多品牌出流的闭环、拖拽看板（Board）构想与 IoT 测点实时/历史值直取集成、传感器浮点数据预测与阈值告警规则及中心设备关联子设备运行状态一屏展示、AI 视频监控分析平台图文介绍材料、边缘摄像头接入与算法节点亲和调度、同摄像头多任务及多模型仅单路生效的隔离修复、边缘录像分层存储与统一事件回放、RK3588 实机测试与问题反馈及实机部署打通、BM1684 实机测试与业务场景落地验证、BM1688 实机服务器关键硬件支撑与端到端落地验证助力、昇腾 310B/310B1 实机部署与端到端验证、昇腾 310B 实机环境支撑与稳定性改进验证、RK3588 边缘计算盒子关键硬件支撑、RTX 5060 Ti 和 RTX 4090 D 显卡支持与 RUNTIME-NVIDIA 端到端实机验证、core 提供 Jetson AGX Orin 盒子和 RTX 2080 Ti 显卡支持双路视频硬解与推理验证等不同方面推动了 EasyAIoT 的发展，他们的专业精神与无私奉献值得我们学习与尊敬。再次向这些杰出的贡献者表示最诚挚的感谢！🙏
+<strong>特别致谢</strong>：以上贡献者在跨平台部署文档与脚本、macOS 一键部署脚本奠基与链路探索、国标视频能力与 AI 联调验证、多卡训练与断点续训、多品牌摄像头直连发现与批量接入、天地图空间可视化、沿实际道路的轨迹还原参考实现、异构流媒体集群部署与调度、车牌识别算法与完整代码、EasyAIoT-Edge 边缘侧端到端串联、校园开发者社群组织与青年协作生态构建、物联网设备上下行闭环与大疆司空空中视角接入、Modbus-TCP / Modbus-RTU / OPC UA 工业协议接入、摄像头直连从发现到登录/同步/配置/多品牌出流的闭环、拖拽看板（Board）构想与 IoT 测点实时/历史值直取集成、传感器浮点数据预测与阈值告警规则及中心设备关联子设备运行状态一屏展示、AI 视频监控分析平台图文介绍材料、边缘摄像头接入与算法节点亲和调度、同摄像头多任务及多模型仅单路生效的隔离修复、边缘录像分层存储与统一事件回放、RK3588 实机测试与问题反馈及实机部署打通、BM1684 实机测试与业务场景落地验证、BM1688 实机服务器关键硬件支撑与端到端落地验证助力、昇腾 310B/310B1 实机部署与端到端验证、昇腾 310B 实机环境支撑与稳定性改进验证、RK3588 边缘计算盒子关键硬件支撑、RTX 5060 Ti 和 RTX 4090 D 显卡支持与 RUNTIME-NVIDIA 端到端实机验证、core 提供 Jetson AGX Orin 盒子和 RTX 2080 Ti 显卡支持双路视频硬解与推理验证、simon 提供昇腾 310B4 实机盒子并提交多个 310B4 适配与实机验证 commit 等不同方面推动了 EasyAIoT 的发展，他们的专业精神与无私奉献值得我们学习与尊敬。再次向这些杰出的贡献者表示最诚挚的感谢！🙏
 </p>
 
 ## 💝 开源守望者
