@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.18)
+cmake_minimum_required(VERSION 3.16)
 project(RUNTIME_ASCEND_310P LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -55,7 +55,7 @@ find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(ASCEND_FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil)
 pkg_check_modules(ASCEND_HTTP REQUIRED IMPORTED_TARGET libcurl jsoncpp)
-set(EASYAIOT_HTTPLIB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../RUNTIME-RK3588/3rdparty/cpp-httplib"
+set(EASYAIOT_HTTPLIB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/cpp-httplib"
     CACHE PATH "Directory containing a header-only copy of cpp-httplib")
 if(NOT EXISTS "${EASYAIOT_HTTPLIB_DIR}/httplib.h")
     pkg_check_modules(ASCEND_HTTPLIB REQUIRED IMPORTED_TARGET cpp-httplib)
