@@ -30,6 +30,14 @@ if(NVIDIA_HOST_TESTS_ONLY)
     return()
 endif()
 
+set(JETSON_DEFAULT OFF)
+if(EXISTS "/etc/nv_tegra_release" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+    set(JETSON_DEFAULT ON)
+endif()
+option(NVIDIA_JETSON "Use Jetson V4L2/NVMM hardware decoding" ${JETSON_DEFAULT})
+if(NVIDIA_JETSON AND NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+    set(CMAKE_CUDA_ARCHITECTURES 87)
+endif()
 enable_language(CUDA)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -40,9 +48,19 @@ find_package(CUDAToolkit REQUIRED)
 find_package(CURL REQUIRED)
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
-pkg_check_modules(AVFORMAT REQUIRED IMPORTED_TARGET libavformat)
-pkg_check_modules(AVCODEC REQUIRED IMPORTED_TARGET libavcodec)
-pkg_check_modules(AVUTIL REQUIRED IMPORTED_TARGET libavutil)
+if(NVIDIA_JETSON)
+    pkg_check_modules(GST REQUIRED IMPORTED_TARGET gstreamer-app-1.0)
+    find_path(NVBUF_INCLUDE nvbufsurface.h HINTS /usr/src/jetson_multimedia_api/include REQUIRED)
+    find_library(NVBUF_LIBRARY nvbufsurface HINTS /usr/lib/aarch64-linux-gnu/nvidia
+                 /usr/lib/aarch64-linux-gnu/tegra REQUIRED)
+    set(DECODER_SOURCE src/JetsonDecoder.cpp)
+    set(DECODER_LIBS PkgConfig::GST CUDA::cuda_driver ${NVBUF_LIBRARY})
+else()
+    pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil)
+    set(DECODER_SOURCE src/NvDecoder.cpp)
+    set(DECODER_LIBS PkgConfig::FFMPEG)
+endif()
+message(STATUS "NVIDIA decoder: ${DECODER_SOURCE}")
 find_library(JSONCPP_LIBRARY NAMES jsoncpp REQUIRED)
 find_path(JSONCPP_INCLUDE_DIR json/json.h PATH_SUFFIXES jsoncpp REQUIRED)
 
@@ -70,11 +88,15 @@ set(RUNTIME_SOURCES
     src/Config.cpp
     src/CudaPreprocess.cu
     src/EventBus.cpp
-    src/NvDecoder.cpp
+    ${DECODER_SOURCE}
     src/Pipeline.cpp
     src/TensorRtEngine.cpp
     src/main.cpp)
 add_executable(RUNTIME ${RUNTIME_SOURCES})
+if(NVIDIA_JETSON)
+    target_compile_definitions(RUNTIME PRIVATE NVIDIA_JETSON=1)
+    target_include_directories(RUNTIME PRIVATE ${NVBUF_INCLUDE})
+endif()
 target_include_directories(RUNTIME PRIVATE
     ${CMAKE_SOURCE_DIR}/src
     ${JSONCPP_INCLUDE_DIR}
@@ -90,7 +112,7 @@ set_target_properties(RUNTIME PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
 target_link_libraries(RUNTIME PRIVATE
     CUDA::cudart
     ${NVINFER_LIBRARY}
-    PkgConfig::AVFORMAT PkgConfig::AVCODEC PkgConfig::AVUTIL
+    ${DECODER_LIBS}
     ${JSONCPP_LIBRARY}
     CURL::libcurl Threads::Threads dl)
 

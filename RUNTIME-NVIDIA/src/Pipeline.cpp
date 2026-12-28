@@ -1,10 +1,5 @@
 #include "Pipeline.h"
 
-extern "C" {
-#include <libavcodec/avcodec.h>
-#include <libavutil/hwcontext.h>
-}
-
 #include <cuda_runtime_api.h>
 #include <json/json.h>
 
@@ -73,13 +68,7 @@ void Pipeline::validateHardware() {
     gpuName_ = properties.name;
     computeMajor_ = properties.major;
     computeMinor_ = properties.minor;
-    if (av_hwdevice_find_type_by_name("cuda") == AV_HWDEVICE_TYPE_NONE) {
-        throw std::runtime_error("FFmpeg CUDA hardware context is unavailable; software fallback is forbidden");
-    }
-    // The exact decoder is selected after probing the RTSP codec. Some NVIDIA
-    // FFmpeg builds expose *_cuvid names, others expose CUDA hw-config on the
-    // standard decoder; NvDecoder accepts either only when AV_PIX_FMT_CUDA is
-    // actually negotiated.
+    NvDecoder::validateHardware();
 }
 
 void Pipeline::start() {
@@ -117,6 +106,7 @@ void Pipeline::decodeLoop() {
         NvDecoder decoder(config_.source, config_.cudaDevice, config_.decoderSurfaces);
         while (running_.load()) {
             DeviceFrame frame = decoder.next();
+            if (!frame.owner) continue;  // Timed out while waiting for a live sample.
             metrics_.decoded.fetch_add(1);
             if ((frame.sequence - 1) % static_cast<std::uint64_t>(config_.frameSkip) != 0) continue;
             bool dropped = false;
@@ -168,7 +158,7 @@ void Pipeline::inferLoop(Lane& lane) {
             FrameResult result{frame.sequence, std::move(detections), lane.id, elapsed};
             // Release the NVDEC surface before the result/event queue. No frame pixels
             // cross the GPU hot-path boundary.
-            frame.frame.reset();
+            frame.owner.reset();
             bool dropped = false;
             if (resultRing_.pushDropOldest(std::move(result), &dropped) && dropped) {
                 metrics_.resultDrops.fetch_add(1);
@@ -266,7 +256,7 @@ std::string Pipeline::healthJson() const {
     root["target"] = "nvidia";
     root["gpu"] = gpuName_;
     root["compute_capability"] = std::to_string(computeMajor_) + "." + std::to_string(computeMinor_);
-    root["decode_ep"] = "nvdec-cuda-surface";
+    root["decode_ep"] = NvDecoder::endpoint;
     root["preprocess_ep"] = "cuda-nv12-letterbox";
     root["infer_ep"] = "tensorrt-enqueue-v3";
     root["cuda_graph"] = config_.cudaGraph;

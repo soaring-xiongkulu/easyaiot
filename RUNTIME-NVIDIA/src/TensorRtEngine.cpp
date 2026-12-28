@@ -250,12 +250,12 @@ void TensorRtSession::initializeGraph() {
 }
 
 std::vector<Detection> TensorRtSession::infer(const DeviceFrame& frame) {
-    if (!frame.frame || frame.frame->format != AV_PIX_FMT_CUDA) {
-        throw std::runtime_error("TensorRT received a non-CUDA frame");
+    if (!frame.owner || !frame.y || !frame.uv ||
+        frame.yPitch < frame.width || frame.uvPitch < frame.width) {
+        throw std::runtime_error("TensorRT requires a CUDA NV12 surface");
     }
     const Letterbox transform = launchNv12Letterbox(
-        frame.frame->data[0], frame.frame->linesize[0],
-        frame.frame->data[1], frame.frame->linesize[1],
+        frame.y, frame.yPitch, frame.uv, frame.uvPitch,
         frame.width, frame.height, inputDevice_, model_.input_.type,
         model_.inputWidth_, model_.inputHeight_, stream_);
     if (cudaGraphEnabled_) {

@@ -10,15 +10,18 @@ VERSION="${RUNTIME_NVIDIA_VERSION:-$(git -C "$ROOT" describe --always --dirty 2>
 bash "$ROOT/scripts/nvidia_preflight.sh" --build
 
 cuda_arch="${EASYAIOT_NVIDIA_CUDA_ARCH:-}"
-if [[ -z "$cuda_arch" ]] && command -v nvidia-smi >/dev/null 2>&1; then
-  cuda_arch="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -n1 | tr -d '.[:space:]')"
-fi
-if [[ -z "$cuda_arch" && -r /proc/device-tree/compatible ]]; then
-  if tr '\0' ' ' < /proc/device-tree/compatible | grep -qi 'tegra234'; then cuda_arch=87; fi
-  if tr '\0' ' ' < /proc/device-tree/compatible | grep -qi 'tegra194'; then cuda_arch=72; fi
+export PATH="$PATH:/usr/local/cuda/bin"
+jetson=OFF
+if [[ -r /etc/nv_tegra_release ]] || grep -ai 'nvidia,tegra' /proc/device-tree/compatible &>/dev/null; then
+  jetson=ON
+  if [[ -z "$cuda_arch" ]] && grep -ai 'tegra234' /proc/device-tree/compatible &>/dev/null; then cuda_arch=87; fi
+  if [[ -z "$cuda_arch" ]] && grep -ai 'tegra194' /proc/device-tree/compatible &>/dev/null; then cuda_arch=72; fi
+elif [[ -z "$cuda_arch" ]] && command -v nvidia-smi >/dev/null 2>&1; then
+  cuda_arch="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | sed -n '1p' | tr -d '.[:space:]' || true)"
 fi
 
 cmake_args=(
+  -DNVIDIA_JETSON="$jetson"
   -DCMAKE_BUILD_TYPE="$BUILD_TYPE"
   -DTENSORRT_ROOT="${TENSORRT_ROOT:-}"
   -DRUNTIME_VERSION_STR="$VERSION"
@@ -37,6 +40,7 @@ ctest --test-dir "$BUILD_DIR" --output-on-failure
   echo "source=RUNTIME-NVIDIA"
   echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "sdk=cuda-tensorrt-nvcodec"
+  echo "jetson=$jetson"
 } > "$BUILD_DIR/VERSION"
 
 {

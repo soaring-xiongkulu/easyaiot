@@ -135,6 +135,7 @@ DeviceFrame NvDecoder::receive() {
         throw std::runtime_error("reference NVDEC surface failed");
     }
     DeviceFrame output{++sequence_, std::shared_ptr<AVFrame>(owned, frameDeleter),
+                       owned->data[0], owned->data[1], owned->linesize[0], owned->linesize[1],
                        receiveFrame_->width, receiveFrame_->height};
     av_frame_unref(receiveFrame_);
     return output;
@@ -142,7 +143,7 @@ DeviceFrame NvDecoder::receive() {
 
 DeviceFrame NvDecoder::next() {
     for (;;) {
-        if (DeviceFrame output = receive(); output.frame) return output;
+        if (DeviceFrame output = receive(); output.owner) return output;
         if (inputEnded_) {
             const int sent = avcodec_send_packet(codec_, nullptr);
             if (sent < 0 && sent != AVERROR_EOF) {
@@ -168,8 +169,10 @@ DeviceFrame NvDecoder::next() {
     }
 }
 
-std::string NvDecoder::codecName() const {
-    return codec_ && codec_->codec ? codec_->codec->name : "nvdec";
+void NvDecoder::validateHardware() {
+    if (av_hwdevice_find_type_by_name("cuda") == AV_HWDEVICE_TYPE_NONE) {
+        throw std::runtime_error("FFmpeg CUDA hardware context is unavailable; software fallback is forbidden");
+    }
 }
 
 }  // namespace easyaiot::nvidia

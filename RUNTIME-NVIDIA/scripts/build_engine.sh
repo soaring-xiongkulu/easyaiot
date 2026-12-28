@@ -10,6 +10,7 @@ ENGINE="$2"
 PRECISION="${3:-fp16}"
 CALIBRATION_CACHE="${4:-}"
 [[ -s "$ONNX" ]] || { echo "ONNX 不存在或为空: $ONNX" >&2; exit 1; }
+export PATH="$PATH:${TENSORRT_ROOT:-/usr/src/tensorrt}/bin"
 command -v trtexec >/dev/null 2>&1 || { echo "缺少 TensorRT trtexec" >&2; exit 1; }
 case "$ENGINE" in *.engine|*.plan) ;; *) echo "输出必须是 .engine 或 .plan" >&2; exit 1 ;; esac
 precision_flags=()
