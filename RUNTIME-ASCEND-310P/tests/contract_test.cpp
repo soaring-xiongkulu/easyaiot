@@ -65,14 +65,23 @@ void detectionContract() {
 void mediaContract() {
     const MediaProfile p310{16, 256};
     const MediaProfile b310{2, 128};
-    const auto actual = mediaProfileForSoc(std::string(kSocPrefix) + "1");
-    const bool is310P = std::string_view(kRuntimeTarget) == "ascend310p";
-    const auto expected = is310P ? p310 : b310;
-    require(actual.widthAlignment == expected.widthAlignment &&
-            actual.decoderChannels == expected.decoderChannels, "incorrect selected DVPP profile");
-    reject([&] { mediaProfileForSoc(is310P ? "Ascend310B1" : "Ascend310P1"); },
-           "sibling Ascend family accepted");
+    require(std::string_view(kRuntimeTarget) == "ascend310p", "incorrect runtime target");
+    require(std::string_view(kRuntimeModule) == "RUNTIME-ASCEND-310P", "incorrect runtime module");
+    require(std::string_view(kSocPrefix) == "Ascend310P", "incorrect SoC prefix");
+    require(kVpcWidthAlignment == p310.widthAlignment && kDecoderChannels == p310.decoderChannels,
+            "310P/Atlas 300V must use the 310P DVPP profile");
+
+    const auto actual = mediaProfileForSoc("Ascend310P3");
+    require(actual.widthAlignment == p310.widthAlignment &&
+            actual.decoderChannels == p310.decoderChannels, "incorrect selected DVPP profile");
+    const auto p1 = mediaProfileForSoc("Ascend310P1");
+    require(p1.widthAlignment == p310.widthAlignment &&
+            p1.decoderChannels == p310.decoderChannels, "incorrect Ascend310P1 DVPP profile");
+    reject([] { mediaProfileForSoc("Ascend310B1"); }, "sibling Ascend310B family accepted");
+    reject([] { mediaProfileForSoc("Ascend310B4"); }, "sibling Ascend310B4 family accepted");
+    reject([] { mediaProfileForSoc("Ascend310P"); }, "Ascend310P without numeric suffix accepted");
     reject([] { mediaProfileForSoc("Ascend310"); }, "original Ascend 310 accepted");
+    reject([] { mediaProfileForSoc("Ascend300V"); }, "product name accepted as SoC");
 
     const auto padded = nv12Layout(1922, 1080, p310);
     const auto packed = nv12Layout(1922, 1080, b310);
@@ -121,13 +130,21 @@ void configContract() {
     std::ofstream(fixture.root / "labels.txt") << "person\r\n\ncar\r\n";
     const std::string minimal = "[video]\nrtsp_url=rtsp://camera/stream\n[ai]\n"
                                 "model_path=one.om\nclasses_path=labels.txt\n";
-    const bool is310P = std::string_view(kRuntimeTarget) == "ascend310p";
-    const char* siblingTarget = is310P ? "ascend310b" : "ascend310p";
-    std::ofstream(ini) << minimal << "[task]\ntarget=" << siblingTarget << '\n';
-    reject([&] { Config::load(ini.string()); }, "sibling module INI accepted");
+    for (const char* siblingTarget : {"ascend310b", "ascend300iduo"}) {
+        std::ofstream(ini) << minimal << "[task]\ntarget=" << siblingTarget << '\n';
+        reject([&] { Config::load(ini.string()); }, "sibling module INI accepted");
+    }
     std::ofstream(ini) << minimal << "[task]\ntarget=" << kRuntimeTarget
                        << "\n[ascend]\nvdec_channel=" << kDecoderChannels << '\n';
     reject([&] { Config::load(ini.string()); }, "out-of-range VDEC channel accepted");
+    std::ofstream(ini) << minimal << "[task]\ntarget=" << kRuntimeTarget << '\n';
+    require(Config::load(ini.string()).models.size() == 1, "310P INI target rejected");
+    std::ofstream(ini) << minimal << "[task]\ntarget=ascend300v\n";
+    require(Config::load(ini.string()).models.size() == 1, "shared Atlas 300V INI target rejected");
+    std::ofstream(ini) << minimal << "[ascend]\ndecoder=ffmpeg\n";
+    require(Config::load(ini.string()).decoder == "ffmpeg", "FFmpeg decoder option rejected");
+    std::ofstream(ini) << minimal << "[ascend]\ndecoder=invalid\n";
+    reject([&] { Config::load(ini.string()); }, "invalid decoder accepted");
     std::ofstream(ini) << minimal << "model_path_2=two.om\nclasses_path_2=labels.txt\nmodel_id_2=12\n";
     std::filesystem::create_directory(fixture.root / "services");
     const auto link = fixture.root / "services" / "enabled.ini";
