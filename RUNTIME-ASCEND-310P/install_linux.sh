@@ -13,11 +13,12 @@ entry="$base/install_linux.sh"
 usage() {
     cat <<USAGE
 $module
-  preflight [设备ID]               检查 CANN 与 310P 设备
+  preflight [设备ID]               检查 CANN 与 Ascend 310P / Atlas 300V 设备
   build                            编译 RUNTIME
   config-check <任务.ini>          校验模型和配置路径
   run <任务.ini>                   前台运行单路实时任务
   install <任务.ini> [任务名]      编译并安装 systemd 任务
+  install-runtime                  仅安装运行时到 /opt/easyaiot/RUNTIME-ASCEND-310P（集群节点）
   add <任务名> <任务.ini>          增加 systemd 任务
   start|stop|restart|status <任务名>
   logs|verify|remove <任务名>
@@ -41,7 +42,12 @@ preflight() {
     source "$base/scripts/cann_env.sh"
     load_cann_env
     if [[ -x "$build_dir/RUNTIME" || -x "$installed/bin/RUNTIME" ]]; then
-        run_runtime --check-device "${1:-0}"
+        local output
+        output="$(run_runtime --check-device "${1:-0}")" || return 1
+        printf '%s\n' "$output"
+        if [[ "$output" == *VDEC_UNAVAILABLE* ]]; then
+            echo "Warning: DVPP VDEC is unavailable on this device. Set [ascend] decoder=ffmpeg to skip the failed VDEC attempt, or keep decoder=auto to fall back to FFmpeg software decode." >&2
+        fi
     else
         command -v npu-smi >/dev/null || { echo "npu-smi is missing from the Ascend driver" >&2; return 1; }
         local report
@@ -70,6 +76,30 @@ require_root() {
     (( EUID == 0 )) || { echo "Run this systemd deployment command with sudo" >&2; exit 1; }
 }
 
+install_runtime_files() {
+    if [[ ! -x "$build_dir/RUNTIME" ]]; then bash "$base/scripts/build_linux.sh"; fi
+    install -d "$installed/bin" "$installed/models"
+    install -m 0755 "$build_dir/RUNTIME" "$installed/bin/RUNTIME.new"
+    mv -f -- "$installed/bin/RUNTIME.new" "$installed/bin/RUNTIME"
+    if [[ -f "$build_dir/VERSION" ]]; then
+        install -m 0644 "$build_dir/VERSION" "$installed/bin/VERSION"
+    fi
+    install -m 0755 "$base/scripts/run.sh" "$installed/bin/run.sh"
+    install -m 0644 "$base/scripts/cann_env.sh" "$installed/bin/cann_env.sh"
+    shopt -s nullglob
+    local model
+    for model in "$base"/models/*.om "$base"/models/*.names; do
+        install -m 0644 "$model" "$installed/models/"
+    done
+    shopt -u nullglob
+}
+
+install_runtime() {
+    require_root
+    install_runtime_files
+    printf 'Installed %s runtime at %s\n' "$module" "$installed"
+}
+
 deploy() {
     local name="$1" config="$2"
     task_name "$name"
@@ -79,15 +109,8 @@ deploy() {
     [[ "$config" != "$configs/$name.ini" ]] || { echo "Use the source INI path" >&2; return 1; }
     if [[ ! -x "$build_dir/RUNTIME" ]]; then bash "$base/scripts/build_linux.sh"; fi
     run_runtime --check-config "$config"
-    install -d "$installed/bin"
+    install_runtime_files
     install -d -m 0700 "$configs"
-    install -m 0755 "$build_dir/RUNTIME" "$installed/bin/RUNTIME.new"
-    mv -f -- "$installed/bin/RUNTIME.new" "$installed/bin/RUNTIME"
-    if [[ -f "$build_dir/VERSION" ]]; then
-        install -m 0644 "$build_dir/VERSION" "$installed/bin/VERSION"
-    fi
-    install -m 0755 "$base/scripts/run.sh" "$installed/bin/run.sh"
-    install -m 0644 "$base/scripts/cann_env.sh" "$installed/bin/cann_env.sh"
     install -m 0644 "$base/systemd/$template" "$service_dir/$template"
     ln -sfnT -- "$config" "$configs/$name.ini"
     systemctl daemon-reload
@@ -102,6 +125,7 @@ case "${1:-help}" in
     config-check) run_runtime --check-config "${2:?Missing task INI}" ;;
     run) run_runtime "${2:?Missing task INI}" ;;
     install) deploy "${3:-default}" "${2:?Missing task INI}" ;;
+    install-runtime) install_runtime ;;
     add) deploy "${2:?Missing task name}" "${3:?Missing task INI}" ;;
     start|stop|restart|status|remove|logs|verify)
         operation="$1"
