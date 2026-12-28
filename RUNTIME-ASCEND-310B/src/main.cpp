@@ -104,10 +104,15 @@ public:
             std::lock_guard lock(status.mutex);
             res.set_content(status.latest, "application/json");
         });
-        server_.Post("/stop", [&status](const auto&, auto& res) {
-            status.stop.store(true);
-            res.set_content("{\"ok\":true}", "application/json");
-        });
+        server_.set_pre_routing_handler(
+            [&status](const httplib::Request& request, httplib::Response& response) {
+                if (request.method == "POST" && request.path == "/stop") {
+                    status.stop.store(true);
+                    response.set_content("{\"ok\":true}", "application/json");
+                    return httplib::Server::HandlerResponse::Handled;
+                }
+                return httplib::Server::HandlerResponse::Unhandled;
+            });
         if (!server_.bind_to_port("127.0.0.1", config.controlPort)) {
             throw std::runtime_error("Cannot bind control port " + std::to_string(config.controlPort));
         }
