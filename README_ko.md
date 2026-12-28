@@ -1673,7 +1673,7 @@ EasyAIoT는 오픈소스 학습 프로젝트이며 상업적 행위와 무관합
 </tr>
 <tr>
 <td style="padding: 15px; border: 1px solid #e0e0e0; font-weight: 600; color: #2c3e50; width: 32%; min-width: 9rem;"><nobr>core</nobr></td>
-<td style="padding: 15px; border: 1px solid #e0e0e0; color: #444; line-height: 1.8;">EasyAIoT 팀이 RUNTIME-NVIDIA를 Jetson에 맞게 개발하고 실제 장비에서 검증할 수 있도록 NVIDIA Jetson AGX Orin 엣지 컴퓨팅 박스를 제공했습니다. 팀은 이 장비에서 H.264와 H.265 형식의 1080p RTSP 영상 두 개를 각각 초당 30프레임으로 동시에 처리하며 NVDEC 하드웨어 디코딩, CUDA 전처리, TensorRT FP16 추론을 검증했습니다. 30초 동안 런타임에 기록된 큐 프레임 손실과 오류는 모두 0건이었습니다.</td>
+<td style="padding: 15px; border: 1px solid #e0e0e0; color: #444; line-height: 1.8;">EasyAIoT 팀이 RUNTIME-NVIDIA를 Jetson에 맞게 개발하고 실제 장비에서 검증할 수 있도록 NVIDIA Jetson AGX Orin 엣지 컴퓨팅 박스를 제공했습니다. 팀은 이 장비에서 H.264와 H.265 형식의 1080p RTSP 영상 두 개를 각각 초당 30프레임으로 동시에 처리하며 NVDEC 하드웨어 디코딩, CUDA 전처리, TensorRT FP16 추론을 검증했습니다. 30초 동안 런타임에 기록된 큐 프레임 손실과 오류는 모두 0건이었습니다. 또한 NVIDIA GeForce RTX 2080 Ti 그래픽 카드를 제공해 팀이 이 카드에서 YOLOv8n FP16 엔진을 빌드하고 두 RTSP 스트림을 동시에 처리할 수 있는지 검증하도록 도왔습니다. 25초간 두 영상을 동시에 재생했을 때 평균 추론 속도는 H.264(1280×720)에서 29.96 FPS, H.265(640×480)에서 10 FPS였습니다. 두 스트림 모두 큐에서 누락된 프레임과 실행 오류가 없었으며, 로컬 HTTP 테스트 서버는 알림 25건과 하트비트 19건을 수신했습니다.</td>
 </tr>
 </tbody>
 </table>

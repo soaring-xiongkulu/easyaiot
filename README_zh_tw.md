@@ -1683,7 +1683,7 @@ EasyAIoT是一個開源學習項目，與商業行爲無關。用戶在使用該
 </tr>
 <tr>
 <td style="padding: 15px; border: 1px solid #e0e0e0; font-weight: 600; color: #2c3e50; width: 32%; min-width: 9rem;"><nobr>core</nobr></td>
-<td style="padding: 15px; border: 1px solid #e0e0e0; color: #444; line-height: 1.8;">為 EasyAIoT 提供了一臺 NVIDIA Jetson AGX Orin 邊緣運算盒，讓團隊得以在實機上完成 RUNTIME-NVIDIA 的 Jetson 適配。團隊使用這臺設備驗證了從 NVDEC 硬體解碼、CUDA 前處理到 TensorRT FP16 推論的完整流程。在 30 秒的雙路 RTSP 並行測試中，H.264 和 H.265 兩路 1080p 影片的輸入幀率皆為每秒 30 幀，執行期間各佇列的丟幀數與錯誤數皆為 0。</td>
+<td style="padding: 15px; border: 1px solid #e0e0e0; color: #444; line-height: 1.8;">為 EasyAIoT 提供了一臺 NVIDIA Jetson AGX Orin 邊緣運算盒，讓團隊得以在實機上完成 RUNTIME-NVIDIA 的 Jetson 適配。團隊使用這臺設備驗證了從 NVDEC 硬體解碼、CUDA 前處理到 TensorRT FP16 推論的完整流程。在 30 秒的雙路 RTSP 並行測試中，H.264 和 H.265 兩路 1080p 影片的輸入幀率皆為每秒 30 幀，執行期間各佇列的丟幀數與錯誤數皆為 0。另提供 NVIDIA GeForce RTX 2080 Ti 顯示卡，支援團隊在這張卡上建置 YOLOv8n FP16 引擎並驗證雙路 RTSP 並行推論。在 25 秒的回放測試中，H.264（1280×720）與 H.265（640×480）兩路影像的平均推論幀率分別為 29.96 FPS 和 10 FPS。兩路均未記錄到佇列丟幀或執行錯誤，本機 HTTP 測試服務共收到 25 則警報與 19 次心跳。</td>
 </tr>
 </tbody>
 </table>

@@ -1712,7 +1712,7 @@ The following are outstanding contributors who have made major contributions to 
 </tr>
 <tr>
 <td style="padding: 15px; border: 1px solid #e0e0e0; font-weight: 600; color: #2c3e50; width: 32%; min-width: 9rem;"><nobr>core</nobr></td>
-<td style="padding: 15px; border: 1px solid #e0e0e0; color: #444; line-height: 1.8;">Provided an NVIDIA Jetson AGX Orin edge device so the EasyAIoT team could adapt RUNTIME-NVIDIA to Jetson and test the full pipeline on the device. The team verified NVDEC hardware decoding, CUDA preprocessing and TensorRT FP16 inference with two concurrent 1080p RTSP streams at 30 fps each, one H.264 and one H.265. The runtime reported no queue drops or errors during the 30-second test.</td>
+<td style="padding: 15px; border: 1px solid #e0e0e0; color: #444; line-height: 1.8;">Provided an NVIDIA Jetson AGX Orin edge device so the EasyAIoT team could adapt RUNTIME-NVIDIA to Jetson and test the full pipeline on the device. The team verified NVDEC hardware decoding, CUDA preprocessing and TensorRT FP16 inference with two concurrent 1080p RTSP streams at 30 fps each, one H.264 and one H.265. The runtime reported no queue drops or errors during the 30-second test. core also provided an NVIDIA GeForce RTX 2080 Ti graphics card for the team to build a YOLOv8n FP16 engine and test two RTSP streams concurrently. Over 25 seconds, inference averaged 29.96 fps for H.264 (1280×720) and 10 fps for H.265 (640×480). The runtime reported no queue drops or errors on either stream. A local HTTP test server received 25 alerts and 19 heartbeats in total.</td>
 </tr>
 </tbody>
 </table>
