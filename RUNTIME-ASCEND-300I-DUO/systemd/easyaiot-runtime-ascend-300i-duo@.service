@@ -1,0 +1,18 @@
+[Unit]
+Description=EasyAIoT Ascend 300I DUO (Atlas 300I Duo) runtime (%i)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/easyaiot/runtime-ascend-300i-duo/cann.env
+ExecStart=/opt/easyaiot/RUNTIME-ASCEND-300I-DUO/bin/run.sh /etc/easyaiot/runtime-ascend-300i-duo/%i.ini
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
