@@ -38,6 +38,10 @@ private:
     bool media_{};
 };
 
+// Probes whether the DVPP VDEC channel can be created on the current device.
+// Returns true on success (leaving no channel allocated) or false with error.
+bool probeVdec(const Device& device, std::string& error);
+
 class Decoder {
 public:
     Decoder(const Config& config, const AVCodecParameters& source, const Device& device);
@@ -48,6 +52,7 @@ public:
     using FrameHandler = std::function<void(const hi_vpc_pic_info*)>;
     void submit(const AVPacket& packet, const FrameHandler& handle, const std::function<bool()>& stop);
     void finish(const FrameHandler& handle, const std::function<bool()>& stop);
+    const char* endpoint() const;
 
 private:
     struct Impl;

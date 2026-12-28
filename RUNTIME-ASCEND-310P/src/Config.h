@@ -32,6 +32,7 @@ struct Config {
     std::string alertHook;
     std::string alertClassNames;
     std::string heartbeatUrl;
+    std::string decoder;
 
     static Config load(const std::string& path);
 };
