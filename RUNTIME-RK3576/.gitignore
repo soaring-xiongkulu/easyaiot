@@ -1,0 +1,9 @@
+/build/
+/dist/
+/.bundle-runtime/
+*.log
+__pycache__/
+*.pyc
+/models/*.rknn
+!/models/yolov8n-rk3576-int8.rknn
+/models/yolov8n-rockchip-9out.onnx
