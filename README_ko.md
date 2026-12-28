@@ -95,6 +95,8 @@ EasyAIoT는 통합 데이터·이벤트 기반 위에서 현장 장치, 엣지 �
 | **NVIDIA GPU** (RTX 2080 Ti / 3090 / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA`; TensorRT `.engine` | NVDEC 하드웨어 디코딩, CUDA 융합 전처리, TensorRT + CUDA Graph | 기존 GPU 서버/워크스테이션 업그레이드; 고성능·고정밀 다중 스트림 추론과 프라이빗 배포 |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack; 박스에서 TensorRT `.engine` 빌드 | `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` 로컬 파이프라인 | 로봇·드론·이동 점검·약한 네트워크 현장; 데이터는 박스 안에, 저지연, 단절 내성 |
 
+![칩별 런타임과 모델 파일 대응표](.image/easyaiot-runtime-architecture.png)
+
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
 <strong>플랫폼 차원의 비즈니스 가치:</strong> 하나의 WEB/VIDEO/DEVICE 업무 기반과 하나의 모델 내보내기·작업 오케스트레이션 흐름이 칩별 SDK, 디코딩, 추론 차이를 추상화합니다. 새 현장은 비용·전력·컴퓨팅·컴플라이언스 요구에 따라 칩을 선택하고, 이후 확장이나 하드웨어 교체 시에도 업무 시스템을 다시 만들 필요가 없습니다. 모델을 한 번 내보내고 대상 칩에 맞춰 변환하며, 작업을 통합 스케줄링하고 알림을 한곳에 모아 멀티 칩 혼합 배포의 통합·운영·마이그레이션 비용을 크게 절감합니다.
 </p>
@@ -146,6 +148,8 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 </p>
 
 ### 🧩 edge: 단독 / 클러스터 × 범용 / RK3568 / RK3576 / RK3588 / BM1684 / BM1688(CV186X) / Ascend 310B / 310P / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
+
+[클라우드와 엣지의 연동 구조 및 작업 관리](.image/iframe5.png)
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
 위 세 단계는 가장 가벼운 <strong>단독 모드</strong>입니다. 범용 호스트 또는 RK3568, RK3576, RK3588, BM1684, BM1688(CV186X), Ascend 310B / 310P, Atlas 300V / 300I DUO, NVIDIA, NVIDIA Jetson 전용 런타임을 선택할 수 있습니다. 아래에서는 호스트와 칩 런타임별로 단독·클러스터 배포 명령과 비즈니스 가치를 정리합니다.
@@ -541,9 +545,9 @@ EasyAIoT는 AI와 IoT의 심층적 융합에 초점을 맞춘 클라우드-엣�
 - **실패 시 중단:** 시작 시 RK3588, RKNPU, RGA, MPP, DRM, `h264_rkmpp`를 검증하며 하나라도 없으면 프로세스를 중단합니다. ONNX, CPU 추론, 소프트웨어 디코딩, `libx264` 폴백이 없어 "동작은 하지만 지연과 CPU 사용량이 사용 불가능한" 배포를 방지합니다.
 - **배포 형태:** 로컬 추론은 감지 결과, 알람, 증거 이미지만 전송하고 원본 영상은 현장에 남겨 업링크 대역폭과 응답 지연을 줄입니다. 듀얼 이더넷과 Wi-Fi, 4G/5G, SIM은 격리망, 이동 현장, 백업 회선을 지원합니다.
 
-**RK3588 시스템 아키텍처**
+**RK3568 / RK3576 / RK3588 시스템 아키텍처**
 
-![RK3588 시스템 아키텍처 다이어그램](.image/rk3588/rk3588-architecture.jpg)
+![RK3568 / RK3576 / RK3588 시스템 아키텍처 다이어그램](.image/rk3588/rk3588-architecture.jpg)
 
 위 하드웨어 경로는 아래 RK3588 박스에서 실행됩니다. 사진은 전면 패널과 무선 확장, 본체, 입출력 패널 순서입니다.
 
@@ -569,9 +573,9 @@ RK3588 모듈은 장비가 로컬에서 실시간 추론을 수행하고 장기�
 - VIDEO에서 BM1688 로컬 실시간 대상을 직접 선택하고, 알람은 MQTT → iot-sink 공통 계약으로 저장합니다. 런타임만 단독 납품할 수도 있습니다.
 - `/health`와 `/metrics`에서 실제 프레임, 추론 시간, 오류, 링 드롭을 확인합니다.
 
-**BM1684 / BM1688 시스템 아키텍처**
+**BM1684 / BM1688 (CV186X) 시스템 아키텍처**
 
-![BM1684 및 BM1688 엣지 AI 추론 아키텍처](.image/bm1688/bm1688-architecture.png)
+![BM1684 및 BM1688 (CV186X) 엣지 AI 추론 아키텍처](.image/bm1688/bm1688-architecture.png)
 
 카메라마다 감독 작업 하나를 두며 `model_path_1`, `model_path_2`로 한 스트림에 여러 BModel을 연결할 수 있습니다. BM1688 단독·클러스터 명령은 위 edge 배포 섹션에 모았습니다.
 
@@ -770,9 +774,9 @@ sudo EASYAIOT_RUNTIME_TARGET=ascend300iduo bash VIDEO/install_linux.sh install
 - 대상 박스에서 만든 정적 `.engine` / `.plan`만 허용하며 ONNX Runtime, CPU, 소프트웨어 디코딩으로 우회하지 않습니다.
 - VIDEO에서 NVIDIA 로컬 실시간 대상을 명확히 선택하고 `/health`, `/metrics`로 GPU·지연·stream·드롭을 실측합니다.
 
-**NVIDIA GPU 시스템 아키텍처**
+**NVIDIA RTX / Jetson AGX Orin 시스템 아키텍처**
 
-![NVIDIA GPU 엣지 AI 모듈 아키텍처](.image/nvidia/nvidia-architecture.png)
+![NVIDIA RTX / Jetson AGX Orin 엣지 AI 모듈 아키텍처](.image/nvidia/nvidia-architecture.png)
 
 TensorRT engine은 대상 GPU와 TensorRT 버전에 맞춰 실제 박스에서 빌드해야 합니다. 카메라마다 감독 작업 하나를 두고 `model_path_1`, `model_path_2`로 한 스트림에 여러 engine을 연결할 수 있습니다. RTX 2080 Ti, RTX 3090, RTX 4090 D, RTX 5060 Ti의 단독·클러스터 배포 명령과 비즈니스 가치는 위 edge 배포 섹션에 모았습니다.
 

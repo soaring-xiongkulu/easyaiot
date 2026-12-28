@@ -95,6 +95,8 @@ La plateforme comprend notamment les modules <strong>WEB, APP, DEVICE, EDGE, SEN
 | **NVIDIA GPU** (RTX 2080 Ti / 3090 / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA` ; TensorRT `.engine` | Décodage matériel NVDEC, prétraitement CUDA fusionné, TensorRT + CUDA Graph | Mise à niveau de serveurs/postes GPU existants ; inférence multi-flux à haute puissance et haute précision, déploiement privé |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack ; `.engine` TensorRT construit sur le boîtier | Pipeline local `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` | Robotique, drones, inspection mobile et sites à réseau faible ; données confinées au boîtier, faible latence, tolérance aux coupures |
 
+![Correspondance entre puces, environnements d’exécution et modèles](.image/easyaiot-runtime-architecture.png)
+
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
 <strong>Valeur métier de la plateforme :</strong> une base métier WEB/VIDEO/DEVICE unique et un flux unique d'export de modèles et d'orchestration des tâches masquent les différences de SDK, de décodage et d'inférence entre puces. Les nouveaux sites choisissent leur puce selon le coût, la consommation, la puissance de calcul et la conformité ; toute extension ou tout remplacement matériel ultérieur ne demande pas de refaire les applications métier. Exporter une fois un modèle, le convertir pour la puce cible, planifier les tâches et agréger les alertes de manière uniforme réduit nettement les coûts d'intégration, d'exploitation et de migration des déploiements multi-puces.
 </p>
@@ -146,6 +148,8 @@ Tout vert ? C’est plié — plus simple que vous ne le craigniez. Allez prendr
 </p>
 
 ### 🧩 edge : autonome / cluster × générique / RK3568 / RK3576 / RK3588 / BM1684 / BM1688 (CV186X) / Ascend 310B / 310P / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
+
+[Architecture cloud-edge et gestion des tâches](.image/iframe5.png)
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
 Ces trois étapes installent le <strong>mode autonome</strong>, le plus léger. Vous pouvez utiliser un hôte générique ou un runtime dédié à RK3568, RK3576, RK3588, BM1684, BM1688 (CV186X), Ascend 310B / 310P, Atlas 300V / 300I DUO, NVIDIA ou NVIDIA Jetson. Les sections ci-dessous présentent les commandes de déploiement autonome et cluster ainsi que la valeur métier pour chaque hôte et runtime de puce.
@@ -541,9 +545,9 @@ EasyAIoT est une plateforme intelligente d'Internet des Objets (IoT) à intégra
 - **Arrêt en cas d'absence :** au démarrage, RK3588, RKNPU, RGA, MPP, DRM et `h264_rkmpp` sont vérifiés ; un élément manquant arrête le processus. Aucun repli ONNX, inférence CPU, décodage logiciel ou `libx264`, ce qui évite les déploiements qui « fonctionnent » avec une latence et une charge CPU inacceptables.
 - **Forme de déploiement :** l'inférence locale ne transmet que détections, alertes et images de preuve, laisse la vidéo d'origine sur site et réduit la bande passante montante et le délai de réaction. Double Ethernet, Wi-Fi, 4G/5G et SIM couvrent réseaux isolés, sites mobiles et liaisons de secours.
 
-**Architecture système RK3588**
+**Architecture système RK3568 / RK3576 / RK3588**
 
-![Schéma d'architecture RK3588](.image/rk3588/rk3588-architecture.jpg)
+![Schéma d'architecture RK3568 / RK3576 / RK3588](.image/rk3588/rk3588-architecture.jpg)
 
 Ce chemin matériel est implémenté par le boîtier RK3588 présenté ci-dessous : face avant avec extension sans fil, boîtier et connectique.
 
@@ -569,9 +573,9 @@ Rattaché au centre, le boîtier apparaît dans le menu indépendant **Edge Comp
 - VIDEO expose une cible BM1688 temps réel locale, avec persistance commune MQTT → iot-sink ; le runtime peut aussi être livré seul.
 - `/health` et `/metrics` donnent les mesures réelles : images, latence d'inférence, erreurs et pertes des anneaux.
 
-**Architecture système BM1684 / BM1688**
+**Architecture système BM1684 / BM1688 (CV186X)**
 
-![Architecture d’inférence Edge AI des BM1684 et BM1688](.image/bm1688/bm1688-architecture.png)
+![Architecture d’inférence Edge AI des BM1684 et BM1688 (CV186X)](.image/bm1688/bm1688-architecture.png)
 
 Chaque caméra dispose d'une tâche supervisée ; `model_path_1`, `model_path_2`, etc. associent plusieurs BModels à un flux. Les commandes BM1688 autonome et cluster sont centralisées dans la section de déploiement edge ci-dessus.
 
@@ -770,9 +774,9 @@ sudo EASYAIOT_RUNTIME_TARGET=ascend300iduo bash VIDEO/install_linux.sh install
 - Seuls `.engine` / `.plan` statiques construits sur le boîtier cible sont acceptés. Aucun repli ONNX Runtime, CPU ou décodage logiciel.
 - VIDEO expose NVIDIA comme cible temps réel locale explicite ; `/health` et `/metrics` donnent GPU, latence, streams, octets préalloués et pertes réelles.
 
-**Architecture système NVIDIA GPU**
+**Architecture système NVIDIA RTX / Jetson AGX Orin**
 
-![Architecture du module Edge AI NVIDIA GPU](.image/nvidia/nvidia-architecture.png)
+![Architecture du module Edge AI NVIDIA RTX / Jetson AGX Orin](.image/nvidia/nvidia-architecture.png)
 
 Les engines TensorRT doivent être construits sur le boîtier cible pour son GPU et sa version TensorRT. Une caméra correspond à une tâche supervisée ; `model_path_1`, `model_path_2`, etc. ajoutent plusieurs engines au même flux. Les commandes autonomes et cluster ainsi que la valeur métier pour RTX 2080 Ti, RTX 3090, RTX 4090 D et RTX 5060 Ti sont centralisées dans la section de déploiement edge ci-dessus.
 

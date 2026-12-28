@@ -95,6 +95,8 @@ The platform comprises core modules including <strong>WEB, APP, DEVICE, EDGE, SE
 | **NVIDIA GPU** (RTX 2080 Ti / 3090 / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA`; TensorRT `.engine` | NVDEC hardware decode, fused CUDA preprocessing, TensorRT + CUDA Graph | Upgrade existing GPU servers/workstations; high-compute, high-accuracy multi-stream inference and on-premises deployment |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack; on-box TensorRT `.engine` | On-device `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` pipeline | Robotics, drones, mobile inspection, and weak-network sites; data stays on-box, low latency, network-resilient |
 
+![Hardware, runtime targets and model artifacts](.image/easyaiot-runtime-architecture.png)
+
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
 <strong>Platform-level business value:</strong> One WEB/VIDEO/DEVICE business foundation plus one model-export and task-orchestration workflow abstracts away differences in SDKs, decoding, and inference across chips. New sites choose silicon by cost, power, compute, and compliance; later expansion or hardware replacement requires no rebuild of business systems. Export models once, convert for the target chip, schedule tasks uniformly, and aggregate alerts centrally—significantly lowering integration, operations, and migration costs for mixed-chip deployments.
 </p>
@@ -146,6 +148,8 @@ All green? You’re done—easier than you feared. Go grab that coffee early.
 </p>
 
 ### 🧩 edge: standalone / cluster × generic / RK3568 / RK3576 / RK3588 / BM1684 / BM1688 (CV186X) / Ascend 310B / 310P / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
+
+[Edge topology and task ownership](.image/iframe5.png)
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
 Those three steps give you the lightest <strong>standalone mode</strong>. Choose a generic host or a dedicated runtime for RK3568, RK3576, RK3588, BM1684, BM1688 (CV186X), Ascend 310B / 310P, Atlas 300V / 300I DUO, NVIDIA, or NVIDIA Jetson. The sections below give the standalone and cluster deployment commands and business value for each host and chip runtime.
@@ -545,9 +549,9 @@ EasyAIoT is a cloud-edge-device integrated intelligent IoT platform that focuses
 - **Fail fast:** startup validates RK3588, RKNPU, RGA, MPP, DRM and `h264_rkmpp`; any missing component stops the process. There is no ONNX, CPU inference, software decode or `libx264` fallback, avoiding deployments that appear to work but have unusable latency and CPU load.
 - **Deployment shape:** local inference returns only detections, alerts and evidence images, keeping original video on site and reducing uplink bandwidth and response latency. Dual Ethernet plus Wi-Fi, 4G/5G and SIM cover isolated networks, mobile sites and backup links.
 
-**RK3588 system architecture**
+**RK3568 / RK3576 / RK3588 system architecture**
 
-![RK3588 system architecture diagram](.image/rk3588/rk3588-architecture.jpg)
+![RK3568 / RK3576 / RK3588 system architecture diagram](.image/rk3588/rk3588-architecture.jpg)
 
 The hardware path above runs on the RK3588 box shown below: front panel with wireless expansion, the enclosure, and the I/O panel.
 
@@ -573,9 +577,9 @@ When attached to a center, the box appears under the independent **Edge Computin
 - VIDEO exposes BM1688 as an explicit local realtime target, while alerts retain the common MQTT → iot-sink persistence contract. The runtime can also be delivered alone.
 - `/health` and `/metrics` report measured frames, inference time, errors and ring drops; throughput claims are tied to the actual box, BModel, batch, resolution, firmware and SDK.
 
-**BM1684 / BM1688 system architecture**
+**BM1684 / BM1688 (CV186X) system architecture**
 
-![BM1684 and BM1688 edge AI inference architecture](.image/bm1688/bm1688-architecture.png)
+![BM1684 and BM1688 (CV186X) edge AI inference architecture](.image/bm1688/bm1688-architecture.png)
 
 Each camera has one supervised task, while `model_path_1`, `model_path_2`, and so on bind multiple BModels to one stream. The dedicated runtime does not start unrelated modules; BM1688 standalone and cluster commands are centralized in the deployment section above.
 
@@ -775,9 +779,9 @@ sudo EASYAIOT_RUNTIME_TARGET=ascend300iduo bash VIDEO/install_linux.sh install
 - **One abstraction above several chips:** VIDEO presents NVIDIA beside RK3588 and BM1688 as an explicit local realtime target. Camera/task/alarm contracts remain common, while the lower runtime uses the correct silicon API.
 - **Performance must be proven on the box:** `/health` and `/metrics` expose the GPU and compute capability, active streams, inference latency, preallocated bytes and ring drops. No synthetic fixed FPS promise replaces deployment measurements.
 
-**NVIDIA GPU System Architecture**
+**NVIDIA RTX / Jetson AGX Orin System Architecture**
 
-![NVIDIA GPU edge AI module architecture](.image/nvidia/nvidia-architecture.png)
+![NVIDIA RTX / Jetson AGX Orin edge AI module architecture](.image/nvidia/nvidia-architecture.png)
 
 TensorRT engines must be built on the target box for its GPU architecture and TensorRT version. Each camera uses a supervised task, while `model_path_1`, `model_path_2`, and so on attach multiple engines to one stream. Standalone and cluster commands plus business value for RTX 2080 Ti, RTX 3090, RTX 4090 D and RTX 5060 Ti are centralized in the deployment section above.
 

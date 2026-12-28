@@ -1,6 +1,6 @@
 # RUNTIME-ASCEND-310P
 
-面向昇腾 310P 推理设备与 Atlas 300V（内部 SoC 为 `Ascend310P3`，芯片组 `Ascend310P`）的本机实时视频运行时。两者共用本模块，Atlas 300V 任务仍保留独立的 `ascend300v` 产品目标，用于 VIDEO 选择、任务配置与模型解析。使用对应的 CANN Toolkit、驱动与算子包。VDEC 通道编号为 0 到 255，`vdec_channel=auto` 时自动选取空闲通道；VPC 输出与静态 AIPP 输入宽度须为 16 的倍数，VDEC 使用线性 NV12 帧（`HI_COMPRESS_MODE_NONE` / `HI_VIDEO_FORMAT_LINEAR`）。
+面向昇腾 310P 推理设备与 Atlas 300V（内部 SoC 为 `Ascend310P4`，芯片组 `Ascend310P`）的本机实时视频运行时。两者共用本模块，Atlas 300V 任务仍保留独立的 `ascend300v` 产品目标，用于 VIDEO 选择、任务配置与模型解析。使用对应的 CANN Toolkit、驱动与算子包。VDEC 通道编号为 0 到 255，`vdec_channel=auto` 时自动选取空闲通道；VPC 输出与静态 AIPP 输入宽度须为 16 的倍数，VDEC 使用线性 NV12 帧（`HI_COMPRESS_MODE_NONE` / `HI_VIDEO_FORMAT_LINEAR`）。
 
 本模块已随仓库附带 `3rdparty/cpp-httplib/httplib.h`，可单独拷贝本目录到目标机构建；也可以安装提供 `cpp-httplib` pkg-config 配置的开发包，或构建时传入 `-DEASYAIOT_HTTPLIB_DIR=/包含httplib.h的目录`。
 
@@ -8,12 +8,12 @@
 
 在目标机准备对应芯片的 CANN Toolkit、驱动和算子包。构建需要 C++17、CMake（3.16 及以上即可）、pkg-config、FFmpeg、libcurl 和 JsonCpp 开发包。非默认 CANN 安装可用 `ASCEND_CANN_ENV` 指定 `set_env.sh`。
 
-通过 `npu-smi info` 确认具体 SoC，并用对应型号编译 OM。Atlas 300V 的 SoC 为 `Ascend310P3`，可用 `npu-smi info -l` 查询 NPU ID，再用 `npu-smi info -t product -i <NPU ID>` 确认产品类型为 `Atlas 300V`（部分机器 NPU ID 不是 0）。以下示例在 Ascend310P1（aarch64、Ubuntu 22.04、CANN 8.0.0、FFmpeg 4.4）和 Atlas 300V（`Ascend310P3`、aarch64、银河麒麟 V10、CANN 8.2.RC1、FFmpeg 4.2）上验证过。其他 310P 型号需替换 ATC 的 SoC 参数。`atc` 依赖带 numpy 的 Python。若缺少 `RUNTIME/models/yolov8n.onnx`，可按 [RUNTIME 的模型导出说明](../RUNTIME/README.md) 生成。
+通过 `npu-smi info` 确认具体 SoC，并用对应型号编译 OM。Atlas 300V 的 SoC 为 `Ascend310P4`，可用 `npu-smi info -l` 查询 NPU ID，再用 `npu-smi info -t product -i <NPU ID>` 确认产品类型为 `Atlas 300V`（部分机器 NPU ID 不是 0）。以下示例在 Ascend310P1（aarch64、Ubuntu 22.04、CANN 8.0.0、FFmpeg 4.4）和 Atlas 300V（`Ascend310P4`、aarch64、银河麒麟 V10、CANN 8.2.RC1、FFmpeg 4.2）上验证过。其他 310P 型号需替换 ATC 的 SoC 参数。`atc` 依赖带 numpy 的 Python。若缺少 `RUNTIME/models/yolov8n.onnx`，可按 [RUNTIME 的模型导出说明](../RUNTIME/README.md) 生成。
 
 ```bash
 bash RUNTIME-ASCEND-310P/install_linux.sh build
 bash RUNTIME-ASCEND-310P/install_linux.sh preflight
-bash RUNTIME-ASCEND-310P/scripts/convert_om.sh RUNTIME/models/yolov8n.onnx RUNTIME-ASCEND-310P/models/yolov8n.om Ascend310P3 images 640 640
+bash RUNTIME-ASCEND-310P/scripts/convert_om.sh RUNTIME/models/yolov8n.onnx RUNTIME-ASCEND-310P/models/yolov8n.om Ascend310P4 images 640 640
 cp RUNTIME-ASCEND-310P/config/config.example.ini RUNTIME-ASCEND-310P/config/gate-a.ini
 ```
 
@@ -56,14 +56,14 @@ bash .scripts/docker/install_linux.sh status
 sudo EASYAIOT_DEPLOY_PROFILE=standard bash .scripts/docker/install_linux.sh install
 bash .scripts/docker/install_linux.sh start
 
-# 每台 300V 算力节点（Ascend310P3）
+# 每台 300V 算力节点（Ascend310P4）
 bash RUNTIME-ASCEND-310P/install_linux.sh build
 bash RUNTIME-ASCEND-310P/install_linux.sh preflight
-bash RUNTIME-ASCEND-310P/scripts/convert_om.sh RUNTIME/models/yolov8n.onnx RUNTIME-ASCEND-310P/models/yolov8n.om Ascend310P3 images 640 640
+bash RUNTIME-ASCEND-310P/scripts/convert_om.sh RUNTIME/models/yolov8n.onnx RUNTIME-ASCEND-310P/models/yolov8n.om Ascend310P4 images 640 640
 sudo bash RUNTIME-ASCEND-310P/install_linux.sh install-runtime
 ```
 
-`install-runtime` 仅安装二进制、运行脚本、CANN 环境脚本和 `models/` 下已有权重（`.om` / `.names`），不创建 systemd 任务。随后在中心 WEB「集群管理 → 服务器节点」用 SSH 添加节点，在「实时视频分析（低时延）」中选择 **昇腾 300V · DVPP + AscendCL**，调度策略选「指定节点」并选中对应节点及 Ascend310P3 的 OM。节点通过 HTTP 向中心回传告警与任务心跳，原始视频留在边缘解码和推理，适合多点位统一运营与横向扩容；`ascend300v` 与 `ascend310p` 保留独立产品目标以按产品路由模型和任务，但共用本模块同一套源码，避免 310P/300V 版本分叉。
+`install-runtime` 仅安装二进制、运行脚本、CANN 环境脚本和 `models/` 下已有权重（`.om` / `.names`），不创建 systemd 任务。随后在中心 WEB「集群管理 → 服务器节点」用 SSH 添加节点，在「实时视频分析（低时延）」中选择 **昇腾 300V · DVPP + AscendCL**，调度策略选「指定节点」并选中对应节点及 Ascend310P4 的 OM。节点通过 HTTP 向中心回传告警与任务心跳，原始视频留在边缘解码和推理，适合多点位统一运营与横向扩容；`ascend300v` 与 `ascend310p` 保留独立产品目标以按产品路由模型和任务，但共用本模块同一套源码，避免 310P/300V 版本分叉。
 
 ## 算法任务
 
@@ -77,7 +77,7 @@ sudo bash RUNTIME-ASCEND-310P/install_linux.sh install-runtime
 - 使用未融合 NMS 的静态 YOLOv8/YOLO11 检测模型。导出 ONNX 时使用 RGB FP32 的 NCHW 输入和 batch 1，输出为 `[1,4+C,N]` 或 `[1,N,4+C]`。转换脚本插入 NV12 AIPP，并输出 FP32。类别文件顺序应与训练标签一致。
 - 可向转换脚本追加 `bt709-limited`（默认）、`bt601-limited`、`bt709-full` 或 `bt601-full`，使 AIPP 匹配视频色域。
 - 一路任务最多挂载 16 个 OM。通过 `model_path_1`、`classes_path_1` 和 `model_id_1` 等配置附加模型。
-- 本机控制端点包含 `/health`、`/metrics` 和 `/detections`。首帧推理成功且解码持续推进时，`/health` 返回 HTTP 200，`runtime_target` 为 `ascend310p`，`soc` 为实际设备 SoC（Atlas 300V 为 `Ascend310P3`）。
+- 本机控制端点包含 `/health`、`/metrics` 和 `/detections`。首帧推理成功且解码持续推进时，`/health` 返回 HTTP 200，`runtime_target` 为 `ascend310p`，`soc` 为实际设备 SoC（Atlas 300V 为 `Ascend310P4`）。
 - 解码方式由 `[ascend] decoder` 控制：`auto`（默认，优先 DVPP VDEC，创建失败时回退 FFmpeg 软解码）、`dvpp`（仅 DVPP VDEC）、`ffmpeg`（仅 FFmpeg 软解码）。软解码后的 NV12 帧仍经过 DVPP VPC 与 AscendCL 推理，`/health` 的 `decode_ep` 为 `ffmpeg-soft`。`preflight`/`--check-device` 会探测 VDEC 并输出 `ASCEND_PREFLIGHT_OK <SoC> VDEC_OK` 或 `VDEC_UNAVAILABLE <错误>`。
 
 [CANN 安装指南](https://www.hiascend.com/en-sg/document/detail/en/CANNCommunityEdition/850/softwareinst/instg/instg_0008.html) · [ATC 芯片型号参数](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/910beta3/devaids/atctool/atlasatcparam_16_0036.html)

@@ -263,7 +263,7 @@ class AscendTargetDetectTest(unittest.TestCase):
     def test_atlas_300v_product_is_separated_from_generic_310p(self):
         script = """#!/bin/bash
 case "$*" in
-  "info") printf '%s\n' '| Ascend310P3 |' ;;
+  "info") printf '%s\n' '| Ascend310P4 |' ;;
   "info -l") printf '%s\n' 'NPU ID : 24' ;;
   "info -t product -i 24") printf '%s\n' 'Product Type : Atlas 300V' ;;
   *) exit 1 ;;

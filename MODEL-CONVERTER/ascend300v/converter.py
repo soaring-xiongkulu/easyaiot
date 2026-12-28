@@ -4,7 +4,7 @@ from protocol import main, require_file
 def probe(tools):
     return tools.run("/bin/bash", "-ec", """
 [[ "${MODEL_CONVERTER_SOC:-}" =~ ^Ascend310P[0-9]+$ ]] ||
-    { echo "Set the exact Ascend310P SoC for Atlas 300V (for example Ascend310P3) in the module env.sh" >&2; exit 1; }
+    { echo "Set the exact Ascend310P SoC for Atlas 300V (for example Ascend310P4) in the module env.sh" >&2; exit 1; }
 source "$1"
 load_cann_env >&2
 command -v atc >/dev/null || { echo "CANN ATC is missing" >&2; exit 1; }

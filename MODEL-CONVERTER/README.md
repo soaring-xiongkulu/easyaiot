@@ -11,7 +11,7 @@
 | `bm1688` | 支持 BM1688 的 TPU-MLIR | FP32 单核编译 `.bmodel`，供运行时在两个 TPU 核上分别加载 |
 | `ascend310b` | 支持目标 310B SoC 的 CANN Toolkit / ATC | 含 NV12 AIPP、FP32 输出的 `.om` |
 | `ascend310p` | 支持目标 310P SoC 的 CANN Toolkit / ATC | 含 NV12 AIPP、FP32 输出的 `.om` |
-| `ascend300v` | 支持目标 Atlas 300V（SoC `Ascend310P3`）的 CANN Toolkit / ATC | 含 NV12 AIPP、FP32 输出的 `.om` |
+| `ascend300v` | 支持目标 Atlas 300V（SoC `Ascend310P4`）的 CANN Toolkit / ATC | 含 NV12 AIPP、FP32 输出的 `.om` |
 | `ascend300iduo` | 支持目标 Atlas 300I Duo（SoC `Ascend310P3`）的 CANN Toolkit / ATC | 含 NV12 AIPP、FP32 输出的 `.om` |
 | `nvidia` | 对应部署 GPU 和版本的 TensorRT / CUDA | 静态 FP16 `.engine` |
 | `openvino` | Intel OpenVINO，PT 导出环境同时需 Ultralytics 与 PyTorch | FP32 IR 目录，下载为 ZIP |
@@ -34,7 +34,7 @@ export ASCEND_CANN_ENV=/usr/local/Ascend/ascend-toolkit/set_env.sh
 export MODEL_CONVERTER_SOC=Ascend310B4
 ```
 
-Atlas 300V 的 SoC 为 `Ascend310P3`，构建 `ascend300v` 时设置 `export MODEL_CONVERTER_SOC=Ascend310P3`，转换脚本复用 `RUNTIME-ASCEND-310P` 的 ATC 配置。
+Atlas 300V 的 SoC 为 `Ascend310P4`，构建 `ascend300v` 时设置 `export MODEL_CONVERTER_SOC=Ascend310P4`，转换脚本复用 `RUNTIME-ASCEND-310P` 的 ATC 配置。
 
 BM1684 和 BM1688 可以分别在各自的 `env.sh` 中激活匹配的 TPU-MLIR 环境。NVIDIA 的 `env.sh` 应提供与部署节点匹配的 `trtexec` 和 GPU，使用 `CUDA_VISIBLE_DEVICES` 选择构建卡。RK3568、RK3576、RK3588 和 OpenVINO 可通过 `PATH` 指向各自的 Python 虚拟环境。OpenVINO 从 ONNX 转换时还需要 `onnx` 和 `PyYAML`。
 

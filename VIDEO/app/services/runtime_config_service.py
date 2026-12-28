@@ -59,7 +59,7 @@ ASCEND_RUNTIME_TARGETS = (
 _ASCEND_RUNTIME_IDENTITIES = {
     RUNTIME_TARGET_ASCEND_310B: ('RUNTIME-ASCEND-310B', 'RUNTIME_ASCEND_310B'),
     RUNTIME_TARGET_ASCEND_310P: ('RUNTIME-ASCEND-310P', 'RUNTIME_ASCEND_310P'),
-    # Atlas 300V uses Ascend310P3 and shares the runtime module with 310P.
+    # Atlas 300V uses Ascend310P4 and shares the runtime module with 310P.
     RUNTIME_TARGET_ASCEND_300V: ('RUNTIME-ASCEND-310P', 'RUNTIME_ASCEND_310P'),
     RUNTIME_TARGET_ASCEND_300I_DUO: ('RUNTIME-ASCEND-300I-DUO', 'RUNTIME_ASCEND_300I_DUO'),
 }
@@ -208,7 +208,7 @@ def _host_is_nvidia() -> bool:
 
 
 def _host_ascend_atlas_targets(smi: str) -> FrozenSet[str]:
-    """300V(Ascend310P3) / 300I Duo(Ascend310P3) 同属 310P 系列，需按 NPU 产品类型区分，且 NPU ID 不一定是 0。"""
+    """300V(Ascend310P4) / 300I Duo(Ascend310P3) 同属 310P 系列，需按 NPU 产品类型区分，且 NPU ID 不一定是 0。"""
     try:
         listing = subprocess.run(
             [smi, 'info', '-l'], capture_output=True, text=True, timeout=3, check=True,

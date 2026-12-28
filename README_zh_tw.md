@@ -95,6 +95,8 @@ EasyAIoT 以統一數據與事件底座貫通現場設備、邊緣執行、平�
 | **NVIDIA GPU**（RTX 2080 Ti / 3090 / 4090 D / 5060 Ti） | `RUNTIME-NVIDIA`；TensorRT `.engine` | NVDEC 硬解、CUDA 融合預處理、TensorRT + CUDA Graph | 既有 GPU 伺服器/工作站升級；高算力、高精度多路推論與私有化部署 |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack；盒端建置 TensorRT `.engine` | `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` 本機管線 | 機器人、無人機、移動巡檢與弱網現場；資料不出盒、低延遲、耐斷網 |
 
+![晶片、執行環境目標與模型產物對照](.image/easyaiot-runtime-architecture.png)
+
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
 <strong>平臺級業務價值：</strong>一套 WEB/VIDEO/DEVICE 業務底座 + 一套模型匯出與任務編排流程，屏蔽不同晶片的 SDK、解碼與推論差異；新點位可按成本、功耗、算力和合規要求選晶片，後續擴容或替換硬體時無需重做業務系統。模型一次匯出、按目標晶片轉換，任務統一排程，告警統一匯聚，顯著降低多晶片混合部署的整合、運維與遷移成本。
 </p>
@@ -146,6 +148,8 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 </p>
 
 ### 🧩 edge：單體 / 集群 × 通用主機 / RK3568 / RK3576 / RK3588 / BM1684 / BM1688（CV186X）/ 昇騰 310B / 310P / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
+
+[雲邊端協同架構與任務管理方式](.image/iframe5.png)
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
 上面三步裝的是最輕的<strong>單體模式</strong>。可選通用主機，或使用 RK3568、RK3576、RK3588、BM1684、BM1688（CV186X）、昇騰 310B / 310P、Atlas 300V / 300I DUO、NVIDIA、NVIDIA Jetson 的專用執行環境。下面按主機與晶片執行環境分別列出單體及集群部署命令與業務價值。
@@ -541,9 +545,9 @@ EasyAIoT是一個雲邊端一體化的智能物聯網平臺，專注於AI與IoT�
 - **失敗即停**：啟動時校驗 RK3588、RKNPU、RGA、MPP、DRM 與 `h264_rkmpp`，任一缺失即拒絕啟動；不提供 ONNX、CPU 推理、軟體解碼或 `libx264` 回退，避免出現「能運行但延遲與 CPU 佔用不可用」的部署。
 - **部署形態**：本地推理只回傳檢測結果、告警與取證圖，原始視頻留在現場，降低上行頻寬與回應時延；雙網口配合 Wi-Fi、4G/5G 與 SIM，可覆蓋隔離網路、移動點位和備份鏈路。
 
-**RK3588 系統架構**
+**RK3568 / RK3576 / RK3588 系統架構**
 
-![RK3588 系統架構圖](.image/rk3588/rk3588-architecture.jpg)
+![RK3568 / RK3576 / RK3588 系統架構圖](.image/rk3588/rk3588-architecture.jpg)
 
 上述硬體通路運行於下方 RK3588 盒子，實拍依次為前面板與無線擴展、整機、接口面板。
 
@@ -569,9 +573,9 @@ RK3588 模組決定設備能否在本地即時推理並長期穩定運行；緊�
 - **統一且可獨立**：VIDEO 可直接選擇 BM1688 即時任務，告警按 MQTT → iot-sink 統一落庫；也能完全不啟動平台其他模組而獨立交付。
 - **效能可驗證**：`/health` 與 `/metrics` 顯示真實幀數、耗時、錯誤及佇列丟幀；吞吐以實際盒子、BModel、batch、解析度與 SDK 實測為準。
 
-**BM1684 / BM1688 系統架構**
+**BM1684 / BM1688 (CV186X) 系統架構**
 
-![BM1684 與 BM1688 邊緣 AI 推論架構圖](.image/bm1688/bm1688-architecture.png)
+![BM1684 與 BM1688 (CV186X) 邊緣 AI 推論架構圖](.image/bm1688/bm1688-architecture.png)
 
 每一路攝影機對應一個受監管任務；同一配置可用 `model_path_1`、`model_path_2` 綁定多個 BModel。BM1688 的單體與集群命令已集中在上方 edge 部署章節。
 
@@ -770,9 +774,9 @@ sudo EASYAIOT_RUNTIME_TARGET=ascend300iduo bash VIDEO/install_linux.sh install
 - 只接受在目標盒子建立的靜態 `.engine` / `.plan`；不回退 ONNX Runtime、CPU 或軟體解碼。
 - VIDEO 明確提供 NVIDIA 本機即時目標，`/health` 與 `/metrics` 顯示 GPU、延遲、stream、預分配位元組與丟幀實測。
 
-**NVIDIA GPU 系統架構**
+**NVIDIA RTX / Jetson AGX Orin 系統架構**
 
-![NVIDIA GPU 邊緣 AI 模組架構圖](.image/nvidia/nvidia-architecture.png)
+![NVIDIA RTX / Jetson AGX Orin 邊緣 AI 模組架構圖](.image/nvidia/nvidia-architecture.png)
 
 TensorRT engine 必須依目標 GPU 架構與 TensorRT 版本在實際盒子上固化；每一路攝影機對應一個受監管任務，同一路可用 `model_path_1`、`model_path_2` 綁定多個 engine。RTX 2080 Ti、RTX 3090、RTX 4090 D、RTX 5060 Ti 的單體與集群部署命令及業務價值已集中在上方 edge 部署章節。
 

@@ -576,7 +576,7 @@ class AscendRuntimeTaskTest(unittest.TestCase):
         def reply(args, **kwargs):
             command = tuple(args[1:])
             outputs = {
-                ('info',): '| Ascend310P3 |',
+                ('info',): '| Ascend310P4 |',
                 ('info', '-l'): 'NPU ID                         : 24',
                 ('info', '-t', 'product', '-i', '24'): 'Product Type : Atlas 300V',
             }

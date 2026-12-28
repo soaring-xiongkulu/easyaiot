@@ -123,7 +123,7 @@ bool probeVdec(const Device& device, std::string& error) {
 
 namespace {
 
-// DVPP VDEC backend. Atlas 300V / Ascend310P3 uses linear NV12 reference and
+// DVPP VDEC backend. Atlas 300V / Ascend310P4 uses linear NV12 reference and
 // output frames through the DVPP VDEC channel.
 struct VdecDecoder {
     struct Slot {
