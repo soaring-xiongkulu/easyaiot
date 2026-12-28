@@ -90,7 +90,7 @@ EasyAIoT 以统一数据与事件底座贯通现场设备、边缘执行、平�
 | **算能 BM1688 / CV186X** | `RUNTIME-BM1688`；单核编译 `.bmodel` | VPU + VPSS/BMCV + 双核 TPU，零拷贝优先、有界内存、多模型 | 低功耗高密度边缘盒子；门店、工业、能源等长期无人值守场景 |
 | **昇腾 310B**（310B1 / 310B4） | `RUNTIME-ASCEND-310B`；`.om` | DVPP 硬解、VPC/AIPP 预处理、AscendCL 推理，每路可挂多模型 | 国产化低功耗边缘节点；智能视频分析、社区/园区，兼顾成本与可控 |
 | **昇腾 310P** | `RUNTIME-ASCEND-310P`；`.om` | DVPP 硬解、VDEC 探测与 FFmpeg 软解回退，每路支持多 OM | 国产化推理卡/边缘服务器；园区、制造多路实时分析 |
-| **Atlas 300V**（Ascend310P3） | `RUNTIME-ASCEND-310P`；`ascend300v` 独立目标 + `.om` | 适配飞腾 D2000 / 银河麒麟 V10 ARM64，支持单机运行时、单盒平台与集群 | 信创与国产化刚需场景；政企、能源、工业、隔离网络点位，实机验证 984 帧零错误 |
+| **Atlas 300V**（Ascend310P4） | `RUNTIME-ASCEND-310P`；`ascend300v` 独立目标 + `.om` | 适配飞腾 D2000 / 银河麒麟 V10 ARM64，支持单机运行时、单盒平台与集群 | 信创与国产化刚需场景；政企、能源、工业、隔离网络点位，实机验证 984 帧零错误 |
 | **Atlas 300I Duo**（双 Ascend310P3） | `RUNTIME-ASCEND-300I-DUO`；`.om` | 单卡双芯片轮询分配、每芯片独立进程、复用 310P3 OM | 充分利用单卡双芯算力；园区、工厂、门店、加油站等高密度部署 |
 | **NVIDIA GPU**（RTX 2080 Ti / 4090 D / 5060 Ti） | `RUNTIME-NVIDIA`；TensorRT `.engine` | NVDEC 硬解、CUDA 融合预处理、TensorRT + CUDA Graph | 存量 GPU 服务器/工作站升级；高算力、高精度多路推理与私有化部署 |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack；盒端构建 TensorRT `.engine` | `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` 本机流水线 | 机器人、无人机、移动巡检与弱网现场；数据不出盒、低时延、耐断网 |
@@ -550,7 +550,7 @@ RK3588 模块决定设备能否在本地实时推理并长期稳定运行；紧�
 
 ### 🧠 昇腾 310B、310P、300V 与 300I DUO 边缘 AI 运行时
 
-`RUNTIME-ASCEND-310B` 面向 **Atlas 200I/500 A2（昇腾 310B）**，`RUNTIME-ASCEND-310P` 面向 **昇腾 310P 推理设备与 Atlas 300V（SoC `Ascend310P3`）**，`RUNTIME-ASCEND-300I-DUO` 面向 **Atlas 300I Duo（SoC `Ascend310P3`，双芯片）**。Atlas 300V 共用 `RUNTIME-ASCEND-310P`。310B 与 310P 实时视频运行时基于 CANN 8.5.0，300V 与 300I DUO 使用目标机匹配的 CANN Toolkit。FFmpeg 解复用 RTSP 或本地视频，输出 H.264/H.265 Annex B 码流。DVPP VDEC 在设备上硬解出 NV12 帧，DVPP VPC 等比缩放并填充，直接写入 OM 模型输入。静态 AIPP 完成色彩转换与归一化后，AscendCL 在 NPU 上异步推理，CPU 完成 YOLO 后处理并将检测框映射回原始画面。
+`RUNTIME-ASCEND-310B` 面向 **Atlas 200I/500 A2（昇腾 310B）**，`RUNTIME-ASCEND-310P` 面向 **昇腾 310P 推理设备与 Atlas 300V（SoC `Ascend310P4`）**，`RUNTIME-ASCEND-300I-DUO` 面向 **Atlas 300I Duo（SoC `Ascend310P3`，双芯片）**。Atlas 300V 共用 `RUNTIME-ASCEND-310P`。310B 与 310P 实时视频运行时基于 CANN 8.5.0，300V 与 300I DUO 使用目标机匹配的 CANN Toolkit。FFmpeg 解复用 RTSP 或本地视频，输出 H.264/H.265 Annex B 码流。DVPP VDEC 在设备上硬解出 NV12 帧，DVPP VPC 等比缩放并填充，直接写入 OM 模型输入。静态 AIPP 完成色彩转换与归一化后，AscendCL 在 NPU 上异步推理，CPU 完成 YOLO 后处理并将检测框映射回原始画面。
 
 - 在 **310P / 300V / 300I DUO** 上，NV12 行步幅按 16 字节向上对齐，VPC 粘贴区域的宽度和左偏移按 16 像素对齐，检测框按实际处理区域映射回原图。310P 模型的静态 AIPP 输入宽度须为 16 的倍数。
 - 每路视频使用独立进程和 `ascend.vdec_channel`。310B 的解码通道号范围为 0–127，310P、300V 与 300I DUO 为 0–255。一个进程可挂载多个 `.om` 模型，并复用各模型的输入和输出缓冲。300I DUO 的两颗芯片分别对应 `device_id=0` 和 `1`；每个进程绑定一颗芯片，VIDEO 对多路视频默认按 0/1 轮询分配以同时使用双芯片，可用 `RUNTIME_ASCEND_300I_DUO_DEVICE_ID` 固定芯片。
@@ -616,17 +616,17 @@ sudo bash RUNTIME-ASCEND-310P/install_linux.sh install RUNTIME-ASCEND-310P/confi
 bash RUNTIME-ASCEND-310P/install_linux.sh verify gate-a 8200
 ```
 
-**昇腾 300V（Atlas 300V / Ascend310P3）· 单机部署**
+**昇腾 300V（Atlas 300V / Ascend310P4）· 单机部署**
 
 ```bash
-# 准备：安装与 Ascend310P3 匹配的 CANN Toolkit、驱动和算子包；平台单机另需 Docker 与 Huawei Ascend Docker Runtime
+# 准备：安装与 Ascend310P4 匹配的 CANN Toolkit、驱动和算子包；平台单机另需 Docker 与 Huawei Ascend Docker Runtime
 bash RUNTIME-ASCEND-310P/install_linux.sh build
 bash RUNTIME-ASCEND-310P/install_linux.sh preflight
-# 期望输出：ASCEND_PREFLIGHT_OK Ascend310P3 VDEC_OK；decoder=auto 优先 DVPP VDEC，不可用时自动回退 FFmpeg 软解码
+# 期望输出：ASCEND_PREFLIGHT_OK Ascend310P4 VDEC_OK；decoder=auto 优先 DVPP VDEC，不可用时自动回退 FFmpeg 软解码
 
-# 生成 Ascend310P3 的 OM（ATC 需要带 numpy 的 Python；AIPP 输入宽度须为 16 的倍数）
+# 生成 Ascend310P4 的 OM（ATC 需要带 numpy 的 Python；AIPP 输入宽度须为 16 的倍数）
 export PATH=/usr/local/miniconda3/bin:$PATH
-bash RUNTIME-ASCEND-310P/scripts/convert_om.sh RUNTIME/models/yolov8n.onnx RUNTIME-ASCEND-310P/models/yolov8n.om Ascend310P3 images 640 640
+bash RUNTIME-ASCEND-310P/scripts/convert_om.sh RUNTIME/models/yolov8n.onnx RUNTIME-ASCEND-310P/models/yolov8n.om Ascend310P4 images 640 640
 
 # 方式 A：单盒只装 300V 运行时，本机 systemd 拉起任务并验收
 cp RUNTIME-ASCEND-310P/config/config.example.ini RUNTIME-ASCEND-310P/config/gate-a.ini
@@ -649,17 +649,17 @@ bash .scripts/docker/install_linux.sh start
 
 # 每台 300V 算力节点：安装 CANN/驱动，编译并发布运行时到 /opt/easyaiot/RUNTIME-ASCEND-310P（不重复部署整套中心平台）
 bash RUNTIME-ASCEND-310P/install_linux.sh build
-bash RUNTIME-ASCEND-310P/install_linux.sh preflight   # 节点侧确认 ASCEND_PREFLIGHT_OK Ascend310P3 VDEC_OK
-bash RUNTIME-ASCEND-310P/scripts/convert_om.sh RUNTIME/models/yolov8n.onnx RUNTIME-ASCEND-310P/models/yolov8n.om Ascend310P3 images 640 640
+bash RUNTIME-ASCEND-310P/install_linux.sh preflight   # 节点侧确认 ASCEND_PREFLIGHT_OK Ascend310P4 VDEC_OK
+bash RUNTIME-ASCEND-310P/scripts/convert_om.sh RUNTIME/models/yolov8n.onnx RUNTIME-ASCEND-310P/models/yolov8n.om Ascend310P4 images 640 640
 sudo bash RUNTIME-ASCEND-310P/install_linux.sh install-runtime
 
 # 中心 WEB「集群管理 → 服务器节点」新建节点并填写 SSH，平台自动安装 Agent 并纳管
 # 中心 WEB「算法任务」新建「实时视频分析（低时延）」→ 运行时选「昇腾 300V · DVPP + AscendCL」
-#   → 选 Ascend310P3 的 OM → 调度策略选「指定节点」并选中 300V 节点 → 启动
+#   → 选 Ascend310P4 的 OM → 调度策略选「指定节点」并选中 300V 节点 → 启动
 # 告警与任务心跳由节点通过 HTTP 回传中心 VIDEO，N 台盒子按节点横向扩容并行分析路数
 ```
 
-**业务价值**：Atlas 300V（飞腾 D2000、银河麒麟 V10 ARM64、Ascend310P3）与昇腾 310P 共用 `RUNTIME-ASCEND-310P` 及 DVPP VDEC / VPC / AIPP + AscendCL 工具链。单机部署把 RTSP 拉流、硬解、预处理、推理和本地告警闭环放在一台盒子上，仅装运行时即可脱离 Docker 与中心平台独立运行，适合隔离网络和无人值守点位；单盒平台版增加 WEB/VIDEO 摄像头接入、任务与模型管理、告警展示，适合门店、产线等单点快速试点。集群部署由一台中心平台（standard/full）统一管理多台 300V 节点的任务、模型与告警；视频在边缘解码分析，仅回传告警、心跳与证据，降低上行带宽和中心算力占用，并满足数据本地化要求。`ascend300v` 产品目标与 `ascend310p` 保持独立，任务与 OM 模型按产品精准路由，同时共用一套运行时源码，避免 310P/300V 版本分叉。实机 300V（飞腾 D2000、银河麒麟 V10 ARM64）已验证 YOLOv8n OM 转换、984 帧完整解码推理零错误，以及 VDEC 探测与 FFmpeg 软解回退。
+**业务价值**：Atlas 300V（飞腾 D2000、银河麒麟 V10 ARM64、Ascend310P4）与昇腾 310P 共用 `RUNTIME-ASCEND-310P` 及 DVPP VDEC / VPC / AIPP + AscendCL 工具链。单机部署把 RTSP 拉流、硬解、预处理、推理和本地告警闭环放在一台盒子上，仅装运行时即可脱离 Docker 与中心平台独立运行，适合隔离网络和无人值守点位；单盒平台版增加 WEB/VIDEO 摄像头接入、任务与模型管理、告警展示，适合门店、产线等单点快速试点。集群部署由一台中心平台（standard/full）统一管理多台 300V 节点的任务、模型与告警；视频在边缘解码分析，仅回传告警、心跳与证据，降低上行带宽和中心算力占用，并满足数据本地化要求。`ascend300v` 产品目标与 `ascend310p` 保持独立，任务与 OM 模型按产品精准路由，同时共用一套运行时源码，避免 310P/300V 版本分叉。实机 300V（飞腾 D2000、银河麒麟 V10 ARM64）已验证 YOLOv8n OM 转换、984 帧完整解码推理零错误，以及 VDEC 探测与 FFmpeg 软解回退。
 
 **昇腾 300I DUO · 单机部署**
 
@@ -2108,7 +2108,7 @@ EasyAIoT是一个开源学习项目，与商业行为无关。用户在使用该
 </tr>
 <tr>
 <td style="padding: 15px; border: 1px solid #e0e0e0; font-weight: 600; color: #2c3e50; width: 32%; min-width: 9rem;"><nobr>core</nobr></td>
-<td style="padding: 15px; border: 1px solid #e0e0e0; color: #444; line-height: 1.8;">为 EasyAIoT 提供了一台 NVIDIA Jetson AGX Orin 边缘计算盒子，让团队得以在实机上完成 RUNTIME-NVIDIA 的 Jetson 适配。团队用这台盒子验证了从 NVDEC 硬件解码、CUDA 预处理到 TensorRT FP16 推理的完整流程。在 30 秒的双路 RTSP 并发测试中，H.264 和 H.265 两路 1080p 视频均以每秒 30 帧输入，运行时记录的队列丢帧和错误均为 0。还提供了 NVIDIA GeForce RTX 2080 Ti 显卡，支持团队在该卡上构建 YOLOv8n FP16 引擎并验证双路 RTSP 并发推理。在 25 秒的回放测试中，H.264（1280×720）和 H.265（640×480）两路视频的平均推理帧率分别为 29.96 FPS 和 10 FPS。两路均未记录到队列丢帧或运行错误，本机 HTTP 测试服务共收到 25 条告警和 19 次心跳。还提供了 Atlas 300V 盒子（飞腾 D2000、银河麒麟 V10 ARM64，SoC 为 Ascend310P3），让团队得以在实机上打通 RUNTIME-ASCEND-310P 对 Atlas 300V 的共享兼容支持。团队在盒子上完成了运行时编译与契约测试，使用 ATC 将 YOLOv8n 转换为 OM 模型，并验证了 DVPP VDEC 硬件解码、AscendCL 推理、systemd 服务托管与 /health 健康检查。测试共解码并推理 984 帧视频，解码和推理错误均为 0，preflight 探测结果为 VDEC_OK。还提供了 RK3576 边缘 AI 盒子（HZ-RK3576B38-CM，Rockchip RK3576），让团队得以在实机上完成独立模块 RUNTIME-RK3576 的适配与验证。团队验证了 MPP 硬件解码、RGA 预处理和双核 RKNPU INT8 推理，双路 RTSP 并发时每路稳定约 15 FPS，NPU 推理错误和队列丢帧均为 0；YOLOv8n INT8 双核基准吞吐达到 93.90 FPS。还提供了 Atlas 300I Duo 盒子（海光 3350、银河麒麟 V10 x86，双 Ascend310P3 芯片），让团队得以在实机上构建并验证独立的 RUNTIME-ASCEND-300I-DUO 模块。团队在盒子上完成了运行时编译与契约测试，使用 ATC 将 YOLOv8n 转换为 OM 模型，并验证了 DVPP VDEC 硬件解码、AscendCL 推理、双芯片并发运行、FFmpeg 软解回退、/health 健康检查与 /stop 停止接口。在双芯片验证测试中，两颗芯片各自解码并推理 984 帧视频，解码和推理错误均为 0，两颗芯片的 preflight 探测结果均为 VDEC_OK。</td>
+<td style="padding: 15px; border: 1px solid #e0e0e0; color: #444; line-height: 1.8;">为 EasyAIoT 提供了一台 NVIDIA Jetson AGX Orin 边缘计算盒子，让团队得以在实机上完成 RUNTIME-NVIDIA 的 Jetson 适配。团队用这台盒子验证了从 NVDEC 硬件解码、CUDA 预处理到 TensorRT FP16 推理的完整流程。在 30 秒的双路 RTSP 并发测试中，H.264 和 H.265 两路 1080p 视频均以每秒 30 帧输入，运行时记录的队列丢帧和错误均为 0。还提供了 NVIDIA GeForce RTX 2080 Ti 显卡，支持团队在该卡上构建 YOLOv8n FP16 引擎并验证双路 RTSP 并发推理。在 25 秒的回放测试中，H.264（1280×720）和 H.265（640×480）两路视频的平均推理帧率分别为 29.96 FPS 和 10 FPS。两路均未记录到队列丢帧或运行错误，本机 HTTP 测试服务共收到 25 条告警和 19 次心跳。还提供了 Atlas 300V 盒子（飞腾 D2000、银河麒麟 V10 ARM64，SoC 为 Ascend310P4），让团队得以在实机上打通 RUNTIME-ASCEND-310P 对 Atlas 300V 的共享兼容支持。团队在盒子上完成了运行时编译与契约测试，使用 ATC 将 YOLOv8n 转换为 OM 模型，并验证了 DVPP VDEC 硬件解码、AscendCL 推理、systemd 服务托管与 /health 健康检查。测试共解码并推理 984 帧视频，解码和推理错误均为 0，preflight 探测结果为 VDEC_OK。还提供了 RK3576 边缘 AI 盒子（HZ-RK3576B38-CM，Rockchip RK3576），让团队得以在实机上完成独立模块 RUNTIME-RK3576 的适配与验证。团队验证了 MPP 硬件解码、RGA 预处理和双核 RKNPU INT8 推理，双路 RTSP 并发时每路稳定约 15 FPS，NPU 推理错误和队列丢帧均为 0；YOLOv8n INT8 双核基准吞吐达到 93.90 FPS。还提供了 Atlas 300I Duo 盒子（海光 3350、银河麒麟 V10 x86，双 Ascend310P3 芯片），让团队得以在实机上构建并验证独立的 RUNTIME-ASCEND-300I-DUO 模块。团队在盒子上完成了运行时编译与契约测试，使用 ATC 将 YOLOv8n 转换为 OM 模型，并验证了 DVPP VDEC 硬件解码、AscendCL 推理、双芯片并发运行、FFmpeg 软解回退、/health 健康检查与 /stop 停止接口。在双芯片验证测试中，两颗芯片各自解码并推理 984 帧视频，解码和推理错误均为 0，两颗芯片的 preflight 探测结果均为 VDEC_OK。</td>
 </tr>
 <tr style="background-color: #f8f9fa;">
 <td style="padding: 15px; border: 1px solid #e0e0e0; font-weight: 600; color: #2c3e50; width: 32%; min-width: 9rem;"><nobr>智能化弱电-叶生</nobr></td>
@@ -2118,7 +2118,7 @@ EasyAIoT是一个开源学习项目，与商业行为无关。用户在使用该
 </table>
 
 <p style="font-size: 14px; line-height: 1.8; color: #2c3e50; font-weight: 500; margin: 20px 0; padding: 15px; background-color: #e8f4f8; border-left: 4px solid #3498db; border-radius: 4px;">
-<strong>特别致谢</strong>：以上贡献者在跨平台部署文档与脚本、macOS 一键部署脚本奠基与链路探索、国标视频能力与 AI 联调验证、多卡训练与断点续训、多品牌摄像头直连发现与批量接入、天地图空间可视化、沿实际道路的轨迹还原参考实现、异构流媒体集群部署与调度、车牌识别算法与完整代码、EasyAIoT-Edge 边缘侧端到端串联、校园开发者社群组织与青年协作生态构建、物联网设备上下行闭环与大疆司空空中视角接入、Modbus-TCP / Modbus-RTU / OPC UA 工业协议接入、摄像头直连从发现到登录/同步/配置/多品牌出流的闭环、拖拽看板（Board）构想与 IoT 测点实时/历史值直取集成、传感器浮点数据预测与阈值告警规则及中心设备关联子设备运行状态一屏展示、AI 视频监控分析平台图文介绍材料、边缘摄像头接入与算法节点亲和调度、同摄像头多任务及多模型仅单路生效的隔离修复、边缘录像分层存储与统一事件回放、RK3588 实机测试与问题反馈及实机部署打通、BM1684 实机测试与业务场景落地验证、BM1688 实机服务器关键硬件支撑与端到端落地验证助力、昇腾 310B/310B1 实机部署与端到端验证、昇腾 310B 实机环境支撑与稳定性改进验证、RK3588 边缘计算盒子关键硬件支撑、RTX 5060 Ti 和 RTX 4090 D 显卡支持与 RUNTIME-NVIDIA 端到端实机验证、core 提供 Jetson AGX Orin 盒子和 RTX 2080 Ti 显卡支持双路视频硬解与推理验证、core 提供 Atlas 300V 盒子（飞腾 D2000、银河麒麟 V10 ARM64、Ascend310P3）完成共享 310P 运行时实机验证、core 提供 RK3576 盒子完成独立 RUNTIME-RK3576 运行时实机验证、core 提供 Atlas 300I Duo 盒子（海光 3350、银河麒麟 V10 x86、双 Ascend310P3）完成 300I DUO 双芯片端到端实机验证、simon 提供昇腾 310B4 实机盒子并提交多个 310B4 适配与实机验证 commit、智能化弱电-叶生 提供 RK3568 边缘计算盒子并完成 RUNTIME-RK3568 独立模块双路实机部署验收等不同方面推动了 EasyAIoT 的发展，他们的专业精神与无私奉献值得我们学习与尊敬。再次向这些杰出的贡献者表示最诚挚的感谢！🙏
+<strong>特别致谢</strong>：以上贡献者在跨平台部署文档与脚本、macOS 一键部署脚本奠基与链路探索、国标视频能力与 AI 联调验证、多卡训练与断点续训、多品牌摄像头直连发现与批量接入、天地图空间可视化、沿实际道路的轨迹还原参考实现、异构流媒体集群部署与调度、车牌识别算法与完整代码、EasyAIoT-Edge 边缘侧端到端串联、校园开发者社群组织与青年协作生态构建、物联网设备上下行闭环与大疆司空空中视角接入、Modbus-TCP / Modbus-RTU / OPC UA 工业协议接入、摄像头直连从发现到登录/同步/配置/多品牌出流的闭环、拖拽看板（Board）构想与 IoT 测点实时/历史值直取集成、传感器浮点数据预测与阈值告警规则及中心设备关联子设备运行状态一屏展示、AI 视频监控分析平台图文介绍材料、边缘摄像头接入与算法节点亲和调度、同摄像头多任务及多模型仅单路生效的隔离修复、边缘录像分层存储与统一事件回放、RK3588 实机测试与问题反馈及实机部署打通、BM1684 实机测试与业务场景落地验证、BM1688 实机服务器关键硬件支撑与端到端落地验证助力、昇腾 310B/310B1 实机部署与端到端验证、昇腾 310B 实机环境支撑与稳定性改进验证、RK3588 边缘计算盒子关键硬件支撑、RTX 5060 Ti 和 RTX 4090 D 显卡支持与 RUNTIME-NVIDIA 端到端实机验证、core 提供 Jetson AGX Orin 盒子和 RTX 2080 Ti 显卡支持双路视频硬解与推理验证、core 提供 Atlas 300V 盒子（飞腾 D2000、银河麒麟 V10 ARM64、Ascend310P4）完成共享 310P 运行时实机验证、core 提供 RK3576 盒子完成独立 RUNTIME-RK3576 运行时实机验证、core 提供 Atlas 300I Duo 盒子（海光 3350、银河麒麟 V10 x86、双 Ascend310P3）完成 300I DUO 双芯片端到端实机验证、simon 提供昇腾 310B4 实机盒子并提交多个 310B4 适配与实机验证 commit、智能化弱电-叶生 提供 RK3568 边缘计算盒子并完成 RUNTIME-RK3568 独立模块双路实机部署验收等不同方面推动了 EasyAIoT 的发展，他们的专业精神与无私奉献值得我们学习与尊敬。再次向这些杰出的贡献者表示最诚挚的感谢！🙏
 </p>
 
 ## 💝 开源守望者
