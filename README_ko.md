@@ -74,6 +74,31 @@ EasyAIoT는 통합 데이터·이벤트 기반 위에서 현장 장치, 엣지 �
 📄 보다 완전한 그림·문자 소개는 <a href=".doc/项目介绍/EasyAIoT项目介绍 V3.0.pptx" style="color: #3498db; text-decoration: none; font-weight: 600;">EasyAIoT 프로젝트 소개 V3.0 (PPT)</a>, 그리고 <a href=".doc/项目介绍/AI视频监控分析平台.pdf" style="color: #3498db; text-decoration: none; font-weight: 600;">AI 영상 감시 분석 플랫폼 (PDF)</a>를 참조하세요. 배포 완료 후 업무 운영은 <a href=".doc/操作手册/README.md" style="color: #3498db; text-decoration: none; font-weight: 600;">플랫폼 운영 매뉴얼</a>을 참고하세요.
 </p>
 
+### 🧠 주요 칩 지원과 비즈니스 가치
+
+<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
+<strong>하나의 EasyAIoT 플랫폼이 저비용 엣지 박스부터 중앙 추론 카드까지 전체 컴퓨팅 스펙트럼을 아우릅니다.</strong> 플랫폼은 기기 연결, 모델 변환, 작업 오케스트레이션, 알림과 운영을 통합 담당하고, 칩 전용 런타임은 디코딩·전처리·추론을 각 하드웨어에 최적화합니다. 칩마다 별도의 업무 시스템을 유지할 필요 없이 계산 성능, 전력, 네트워크 조건과 현지화 요구에 맞춰 선택하고, 비즈니스 성장에 따라 단독 실행에서 클러스터로 매끄럽게 확장할 수 있습니다.
+</p>
+
+| 칩 / 플랫폼 | 런타임 및 모델 | 핵심 역량 | 비즈니스 가치와 대표 시나리오 |
+| :-- | :-- | :-- | :-- |
+| **범용 호스트** (x86_64 / 범용 ARM) | `RUNTIME`; ONNX / OpenVINO | CPU 추론, 범용 영상 수집과 알림 폐쇄 루프 | 진입 장벽 낮은 파일럿, 기존 서버 활용, 중앙 플랫폼과 범용 연산 노드 |
+| **Rockchip RK3568** | `RUNTIME-RK3568`; INT8 `.rknn` | 단일 코어 NPU, MPP 하드웨어 디코딩, RGA 전처리, 로컬 매니페스트 독립 실행 | 저비용·저전력 대규모 배치; 매장·커뮤니티·창고 등 오프라인에서도 로컬 알림 |
+| **Rockchip RK3576** | `RUNTIME-RK3576`; INT8 `.rknn` | 듀얼 코어 NPU, MPP 하드웨어 디코딩, RGA 전처리, 듀얼 코어 병렬 추론 | 성능과 전력의 균형, 단일 박스 다중 스트림 분석; 리테일·캠퍼스·생산라인 엣지 업그레이드 |
+| **Rockchip RK3588** | `RUNTIME-RK3588`; INT8 `.rknn` | 6 TOPS 트리플 코어 NPU, 8K 인코딩/디코딩, 듀얼 이더넷과 셀룰러 확장 | 고성능 엣지 일체형 장비; 캠퍼스·산업·교통·이동 현장의 로컬 영상 폐쇄 루프 |
+| **Sophgo BM1684** | `RUNTIME-BM1684`; `.bmodel` | Sophon VPU 하드웨어 디코딩, BMCV 전처리, BMRuntime 추론 | 기존 BM1684 장비 활용, 데이터룸/캠퍼스 다중 스트림 고처리량 실시간 분석 |
+| **Sophgo BM1688 / CV186X** | `RUNTIME-BM1688`; 단일 코어 컴파일 `.bmodel` | VPU + VPSS/BMCV + 듀얼 코어 TPU, 제로 카피 우선, 유계 메모리, 다중 모델 | 저전력 고밀도 엣지 박스; 매장·산업·에너지 등 장기 무인 운영 |
+| **Ascend 310B** (310B1 / 310B4) | `RUNTIME-ASCEND-310B`; `.om` | DVPP 하드웨어 디코딩, VPC/AIPP 전처리, AscendCL 추론, 스트림당 다중 모델 | 현지화 저전력 엣지 노드; 지능형 영상 분석, 커뮤니티·캠퍼스, 비용과 통제의 균형 |
+| **Ascend 310P** | `RUNTIME-ASCEND-310P`; `.om` | DVPP 하드웨어 디코딩, VDEC 감지와 FFmpeg 소프트웨어 폴백, 스트림당 다중 OM | 현지화 추론 카드/엣지 서버; 캠퍼스·제조 다중 스트림 실시간 분석 |
+| **Atlas 300V** (Ascend310P3) | `RUNTIME-ASCEND-310P`; `ascend300v` 전용 대상 + `.om` | Phytium D2000 / Kylin V10 ARM64 지원, 런타임 전용·단일 박스 플랫폼·클러스터 | 현지화·컴플라이언스 필수 현장; 정부·에너지·산업·격리 네트워크, 실장비에서 984프레임 오류 0 검증 |
+| **Atlas 300I Duo** (듀얼 Ascend310P3) | `RUNTIME-ASCEND-300I-DUO`; `.om` | 단일 카드 듀얼 칩 순차 분배, 칩별 독립 프로세스, Ascend310P3 OM 재사용 | 단일 카드의 두 칩을 모두 활용; 캠퍼스·공장·매장·주유소 등 고밀도 배포 |
+| **NVIDIA GPU** (RTX 2080 Ti / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA`; TensorRT `.engine` | NVDEC 하드웨어 디코딩, CUDA 융합 전처리, TensorRT + CUDA Graph | 기존 GPU 서버/워크스테이션 업그레이드; 고성능·고정밀 다중 스트림 추론과 프라이빗 배포 |
+| **NVIDIA Jetson AGX Orin** | ARM64 / JetPack; 박스에서 TensorRT `.engine` 빌드 | `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` 로컬 파이프라인 | 로봇·드론·이동 점검·약한 네트워크 현장; 데이터는 박스 안에, 저지연, 단절 내성 |
+
+<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
+<strong>플랫폼 차원의 비즈니스 가치:</strong> 하나의 WEB/VIDEO/DEVICE 업무 기반과 하나의 모델 내보내기·작업 오케스트레이션 흐름이 칩별 SDK, 디코딩, 추론 차이를 추상화합니다. 새 현장은 비용·전력·컴퓨팅·컴플라이언스 요구에 따라 칩을 선택하고, 이후 확장이나 하드웨어 교체 시에도 업무 시스템을 다시 만들 필요가 없습니다. 모델을 한 번 내보내고 대상 칩에 맞춰 변환하며, 작업을 통합 스케줄링하고 알림을 한곳에 모아 멀티 칩 혼합 배포의 통합·운영·마이그레이션 비용을 크게 절감합니다.
+</p>
+
 ### 🏆 자격증
 
 | | | |

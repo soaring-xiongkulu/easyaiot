@@ -74,6 +74,31 @@ The platform comprises core modules including <strong>WEB, APP, DEVICE, EDGE, SE
 📄 For a more complete illustrated introduction, see <a href=".doc/项目介绍/EasyAIoT项目介绍 V3.0.pptx" style="color: #3498db; text-decoration: none; font-weight: 600;">EasyAIoT Project Introduction V3.0 (PPT)</a>, and <a href=".doc/项目介绍/AI视频监控分析平台.pdf" style="color: #3498db; text-decoration: none; font-weight: 600;">AI Video Surveillance Analytics Platform (PDF)</a>. For day-to-day platform operations after deployment, see the <a href=".doc/操作手册/README.md" style="color: #3498db; text-decoration: none; font-weight: 600;">Platform Operations Manual</a>.
 </p>
 
+### 🧠 Mainstream chip support and business value
+
+<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
+<strong>One EasyAIoT platform spans the full compute spectrum—from low-cost edge boxes to central inference cards.</strong> The platform handles device onboarding, model conversion, task orchestration, alerts, and operations; chip-specific runtimes push decoding, preprocessing, and inference onto each chip's hardware. You do not maintain separate business stacks for each chip: choose by compute, power, network, and localization requirements, then scale smoothly from standalone to cluster as the business grows.
+</p>
+
+| Chip / platform | Runtime & model | Core capabilities | Business value & typical scenarios |
+| :-- | :-- | :-- | :-- |
+| **Generic host** (x86_64 / generic ARM) | `RUNTIME`; ONNX / OpenVINO | CPU inference, general video ingestion and alert loop | Low-barrier pilots, reuse of existing servers, central platform and generic compute nodes |
+| **Rockchip RK3568** | `RUNTIME-RK3568`; INT8 `.rknn` | Single-core NPU, MPP hardware decode, RGA preprocessing, standalone local manifest | High-volume, low-cost, low-power deployments; stores, communities, warehouses—local alerts even when offline |
+| **Rockchip RK3576** | `RUNTIME-RK3576`; INT8 `.rknn` | Dual-core NPU, MPP hardware decode, RGA preprocessing, dual-core parallel inference | Balanced performance and power for multi-stream per-box analysis; retail, campus, and production-line upgrades |
+| **Rockchip RK3588** | `RUNTIME-RK3588`; INT8 `.rknn` | 6 TOPS triple-core NPU, 8K encode/decode, dual Ethernet and cellular expansion | High-performance edge appliances; campus, industrial, transport, and mobile sites with local video loop closure |
+| **Sophgo BM1684** | `RUNTIME-BM1684`; `.bmodel` | Sophon VPU hardware decode, BMCV preprocessing, BMRuntime inference | Reuse existing BM1684 fleets; high-throughput multi-stream real-time analysis in data rooms and campuses |
+| **Sophgo BM1688 / CV186X** | `RUNTIME-BM1688`; single-core compiled `.bmodel` | VPU + VPSS/BMCV + dual-core TPU, zero-copy first, bounded memory, multi-model | Low-power, high-density edge boxes; long unattended operations in stores, industry, and energy |
+| **Ascend 310B** (310B1 / 310B4) | `RUNTIME-ASCEND-310B`; `.om` | DVPP hardware decode, VPC/AIPP preprocessing, AscendCL inference, multiple models per stream | Localized low-power edge nodes; intelligent video analytics, communities and campuses—balanced cost and control |
+| **Ascend 310P** | `RUNTIME-ASCEND-310P`; `.om` | DVPP hardware decode, VDEC probing with FFmpeg software fallback, multiple OM per stream | Localized inference cards and edge servers; multi-stream real-time analysis in campuses and manufacturing |
+| **Atlas 300V** (Ascend310P3) | `RUNTIME-ASCEND-310P`; dedicated `ascend300v` target + `.om` | Adapts Phytium D2000 / Kylin V10 ARM64; runtime-only standalone, single-box platform, and cluster | Localization and compliance-driven projects; government, energy, industry, isolated-network sites; validated on real hardware with 984 frames and zero errors |
+| **Atlas 300I Duo** (dual Ascend310P3) | `RUNTIME-ASCEND-300I-DUO`; `.om` | Single card, dual chips with round-robin assignment; one process per chip; reuses Ascend310P3 OM | Uses both chips on one card; high-density deployments across campuses, factories, stores, and gas stations |
+| **NVIDIA GPU** (RTX 2080 Ti / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA`; TensorRT `.engine` | NVDEC hardware decode, fused CUDA preprocessing, TensorRT + CUDA Graph | Upgrade existing GPU servers/workstations; high-compute, high-accuracy multi-stream inference and on-premises deployment |
+| **NVIDIA Jetson AGX Orin** | ARM64 / JetPack; on-box TensorRT `.engine` | On-device `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` pipeline | Robotics, drones, mobile inspection, and weak-network sites; data stays on-box, low latency, network-resilient |
+
+<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
+<strong>Platform-level business value:</strong> One WEB/VIDEO/DEVICE business foundation plus one model-export and task-orchestration workflow abstracts away differences in SDKs, decoding, and inference across chips. New sites choose silicon by cost, power, compute, and compliance; later expansion or hardware replacement requires no rebuild of business systems. Export models once, convert for the target chip, schedule tasks uniformly, and aggregate alerts centrally—significantly lowering integration, operations, and migration costs for mixed-chip deployments.
+</p>
+
 ### 🏆 Certificates
 
 | | | |

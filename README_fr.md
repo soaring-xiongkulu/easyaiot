@@ -74,6 +74,31 @@ La plateforme comprend notamment les modules <strong>WEB, APP, DEVICE, EDGE, SEN
 📄 Pour une présentation illustrée plus complète, consultez <a href=".doc/项目介绍/EasyAIoT项目介绍 V3.0.pptx" style="color: #3498db; text-decoration: none; font-weight: 600;">Présentation du projet EasyAIoT V3.0 (PPT)</a>, ainsi que <a href=".doc/项目介绍/AI视频监控分析平台.pdf" style="color: #3498db; text-decoration: none; font-weight: 600;">Plateforme d'analyse de vidéosurveillance IA (PDF)</a>. Pour les opérations métier après déploiement, voir le <a href=".doc/操作手册/README.md" style="color: #3498db; text-decoration: none; font-weight: 600;">manuel d'exploitation de la plateforme</a>.
 </p>
 
+### 🧠 Compatibilité avec les principales puces et valeur métier
+
+<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
+<strong>Une seule plateforme EasyAIoT couvre tout le spectre de calcul, du boîtier edge à faible coût à la carte d'inférence centrale.</strong> La plateforme gère l'intégration des équipements, la conversion des modèles, l'orchestration des tâches, les alertes et l'exploitation ; les runtimes dédiés à chaque puce placent le décodage, le prétraitement et l'inférence directement sur le matériel correspondant. Vous ne maintenez pas une pile métier distincte par puce : choisissez selon le calcul, la consommation, le réseau et les exigences de localisation, puis passez progressivement du mode autonome au cluster à mesure que l'activité grandit.
+</p>
+
+| Puce / plateforme | Runtime et modèle | Capacités clés | Valeur métier et scénarios typiques |
+| :-- | :-- | :-- | :-- |
+| **Hôte générique** (x86_64 / ARM générique) | `RUNTIME` ; ONNX / OpenVINO | Inférence CPU, ingestion vidéo générale et boucle d'alerte | Projets pilotes accessibles, réutilisation des serveurs existants, plateforme centrale et nœuds de calcul génériques |
+| **Rockchip RK3568** | `RUNTIME-RK3568` ; INT8 `.rknn` | NPU monocœur, décodage matériel MPP, prétraitement RGA, exécution autonome par manifeste local | Déploiements massifs à faible coût et faible consommation ; commerces, résidences, entrepôts — alertes locales même hors ligne |
+| **Rockchip RK3576** | `RUNTIME-RK3576` ; INT8 `.rknn` | NPU double cœur, décodage matériel MPP, prétraitement RGA, inférence parallèle sur deux cœurs | Équilibre performance/consommation pour l'analyse multi-flux sur un boîtier ; commerces, campus, lignes de production |
+| **Rockchip RK3588** | `RUNTIME-RK3588` ; INT8 `.rknn` | NPU triple cœur 6 TOPS, encodage/décodage 8K, double Ethernet et extension cellulaire | Boîtiers edge hautes performances ; campus, industrie, transport et sites mobiles avec boucle vidéo locale |
+| **Sophgo BM1684** | `RUNTIME-BM1684` ; `.bmodel` | Décodage matériel Sophon VPU, prétraitement BMCV, inférence BMRuntime | Réutilisation des parc BM1684 existants ; analyse temps réel multi-flux à haut débit en salle serveur et sur campus |
+| **Sophgo BM1688 / CV186X** | `RUNTIME-BM1688` ; `.bmodel` compilé monocœur | VPU + VPSS/BMCV + TPU double cœur, zéro-copie prioritaire, mémoire bornée, multi-modèles | Boîtiers edge compacts à faible consommation ; exploitation sans surveillance prolongée en commerce, industrie et énergie |
+| **Ascend 310B** (310B1 / 310B4) | `RUNTIME-ASCEND-310B` ; `.om` | Décodage matériel DVPP, prétraitement VPC/AIPP, inférence AscendCL, plusieurs modèles par flux | Nœuds edge localisés à faible consommation ; analyse vidéo intelligente, résidences et campus — coût et contrôle maîtrisés |
+| **Ascend 310P** | `RUNTIME-ASCEND-310P` ; `.om` | Décodage matériel DVPP, détection VDEC avec repli logiciel FFmpeg, plusieurs OM par flux | Cartes d'inférence et serveurs edge localisés ; analyse temps réel multi-flux en campus et industrie |
+| **Atlas 300V** (Ascend310P3) | `RUNTIME-ASCEND-310P` ; cible dédiée `ascend300v` + `.om` | Adapté au Phytium D2000 / Kylin V10 ARM64 ; runtime seul, plateforme sur un boîtier et cluster | Projets de localisation et de conformité ; administration, énergie, industrie, sites en réseau isolé ; validé sur matériel réel avec 984 images et zéro erreur |
+| **Atlas 300I Duo** (deux Ascend310P3) | `RUNTIME-ASCEND-300I-DUO` ; `.om` | Carte unique à deux puces, répartition par alternance, un processus par puce, réutilisation des OM Ascend310P3 | Exploite les deux puces d'une même carte ; déploiements haute densité en campus, usines, commerces et stations-service |
+| **NVIDIA GPU** (RTX 2080 Ti / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA` ; TensorRT `.engine` | Décodage matériel NVDEC, prétraitement CUDA fusionné, TensorRT + CUDA Graph | Mise à niveau de serveurs/postes GPU existants ; inférence multi-flux à haute puissance et haute précision, déploiement privé |
+| **NVIDIA Jetson AGX Orin** | ARM64 / JetPack ; `.engine` TensorRT construit sur le boîtier | Pipeline local `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` | Robotique, drones, inspection mobile et sites à réseau faible ; données confinées au boîtier, faible latence, tolérance aux coupures |
+
+<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
+<strong>Valeur métier de la plateforme :</strong> une base métier WEB/VIDEO/DEVICE unique et un flux unique d'export de modèles et d'orchestration des tâches masquent les différences de SDK, de décodage et d'inférence entre puces. Les nouveaux sites choisissent leur puce selon le coût, la consommation, la puissance de calcul et la conformité ; toute extension ou tout remplacement matériel ultérieur ne demande pas de refaire les applications métier. Exporter une fois un modèle, le convertir pour la puce cible, planifier les tâches et agréger les alertes de manière uniforme réduit nettement les coûts d'intégration, d'exploitation et de migration des déploiements multi-puces.
+</p>
+
 ### 🏆 Certificats
 
 | | | |

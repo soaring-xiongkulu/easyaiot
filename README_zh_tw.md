@@ -74,6 +74,31 @@ EasyAIoT 以統一數據與事件底座貫通現場設備、邊緣執行、平�
 📄 如需更完整的圖文介紹，請參閱 <a href=".doc/项目介绍/EasyAIoT项目介绍 V3.0.pptx" style="color: #3498db; text-decoration: none; font-weight: 600;">EasyAIoT項目介紹 V3.0（PPT）</a>，以及 <a href=".doc/项目介绍/AI视频监控分析平台.pdf" style="color: #3498db; text-decoration: none; font-weight: 600;">AI視頻監控分析平臺（PDF）</a>。部署完成後的業務操作見 <a href=".doc/操作手册/README.md" style="color: #3498db; text-decoration: none; font-weight: 600;">平臺操作手冊</a>。
 </p>
 
+### 🧠 全主流晶片適配與業務價值
+
+<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
+<strong>同一套 EasyAIoT 平臺涵蓋從低成本邊緣盒子到中心推理卡的完整算力譜系。</strong>平臺統一負責設備接入、模型轉換、任務編排、告警與運維；晶片專用執行環境負責把解碼、預處理和推論壓到各自硬體上。使用者不必為不同晶片維護多套業務系統，可按點位算力、功耗、網路條件和國產化要求選型，並隨業務成長從單機平滑擴展到叢集。
+</p>
+
+| 晶片 / 平臺 | 執行環境與模型 | 核心能力 | 業務價值與典型場景 |
+| :-- | :-- | :-- | :-- |
+| **通用主機**（x86_64 / 通用 ARM） | `RUNTIME`；ONNX / OpenVINO | CPU 推論、通用視頻接入與告警閉環 | 低門檻試點、既有伺服器利舊，以及中心平臺和通用算力節點 |
+| **瑞芯微 RK3568** | `RUNTIME-RK3568`；INT8 `.rknn` | 單核 NPU、MPP 硬解、RGA 預處理，本機清單獨立執行 | 低成本、低功耗大量佈點；門店、社區、倉庫等斷網仍可本地告警 |
+| **瑞芯微 RK3576** | `RUNTIME-RK3576`；INT8 `.rknn` | 雙核 NPU、MPP 硬解、RGA 預處理，支援雙核並行推論 | 效能與功耗平衡，單盒多路分析；零售、園區、產線邊緣升級 |
+| **瑞芯微 RK3588** | `RUNTIME-RK3588`；INT8 `.rknn` | 6 TOPS 三核 NPU、8K 編解碼、雙網口與蜂巢式網路擴充 | 高效能邊緣一體機；園區、工業、交通和移動點位，視頻本地閉環 |
+| **算能 BM1684** | `RUNTIME-BM1684`；`.bmodel` | Sophon VPU 硬解、BMCV 預處理、BMRuntime 推論 | 既有 BM1684 設備利舊，機房/園區多路高吞吐即時分析 |
+| **算能 BM1688 / CV186X** | `RUNTIME-BM1688`；單核編譯 `.bmodel` | VPU + VPSS/BMCV + 雙核 TPU，零拷貝優先、有界記憶體、多模型 | 低功耗高密度邊緣盒子；門店、工業、能源等長期無人值守場景 |
+| **昇騰 310B**（310B1 / 310B4） | `RUNTIME-ASCEND-310B`；`.om` | DVPP 硬解、VPC/AIPP 預處理、AscendCL 推論，每路可掛多模型 | 國產化低功耗邊緣節點；智慧視頻分析、社區/園區，兼顧成本與可控 |
+| **昇騰 310P** | `RUNTIME-ASCEND-310P`；`.om` | DVPP 硬解、VDEC 探測與 FFmpeg 軟解回退，每路支援多 OM | 國產化推理卡/邊緣伺服器；園區、製造多路即時分析 |
+| **Atlas 300V**（Ascend310P3） | `RUNTIME-ASCEND-310P`；`ascend300v` 獨立目標 + `.om` | 適配飛騰 D2000 / 銀河麒麟 V10 ARM64，支援單機執行環境、單盒平臺與叢集 | 信創與國產化剛需場景；政企、能源、工業、隔離網路點位，實機驗證 984 幀零錯誤 |
+| **Atlas 300I Duo**（雙 Ascend310P3） | `RUNTIME-ASCEND-300I-DUO`；`.om` | 單卡雙晶片輪詢分配、每晶片獨立行程、複用 310P3 OM | 充分利用單卡雙芯算力；園區、工廠、門店、加油站等高密度部署 |
+| **NVIDIA GPU**（RTX 2080 Ti / 4090 D / 5060 Ti） | `RUNTIME-NVIDIA`；TensorRT `.engine` | NVDEC 硬解、CUDA 融合預處理、TensorRT + CUDA Graph | 既有 GPU 伺服器/工作站升級；高算力、高精度多路推論與私有化部署 |
+| **NVIDIA Jetson AGX Orin** | ARM64 / JetPack；盒端建置 TensorRT `.engine` | `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` 本機管線 | 機器人、無人機、移動巡檢與弱網現場；資料不出盒、低延遲、耐斷網 |
+
+<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
+<strong>平臺級業務價值：</strong>一套 WEB/VIDEO/DEVICE 業務底座 + 一套模型匯出與任務編排流程，屏蔽不同晶片的 SDK、解碼與推論差異；新點位可按成本、功耗、算力和合規要求選晶片，後續擴容或替換硬體時無需重做業務系統。模型一次匯出、按目標晶片轉換，任務統一排程，告警統一匯聚，顯著降低多晶片混合部署的整合、運維與遷移成本。
+</p>
+
 ### 🏆 資質證書
 
 | | | |
