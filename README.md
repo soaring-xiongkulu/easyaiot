@@ -185,7 +185,48 @@ bash RUNTIME/install_linux.sh status               # Acceptance: binary and node
 
 **Compute node prerequisites**: the OS must be in the RUNTIME support matrix (Ubuntu 24 / 26, RHEL-family 7 / 8 / 9, openEuler 22 / 24; Kylin arm64 needs a dedicated image first). While the node has no offline package, `runtime` compiles RUNTIME locally: that needs internet access, Docker (the script tries to auto-install it if missing) and Miniconda (`/opt/miniconda3` is the safest location: under `sudo`, conda is looked up by system path). To avoid compiling on the node, export the package on the center first: `bash .scripts/docker/install_linux.sh export-runtime-cpp ubuntu24` (pass the node's os_family, e.g. `ubuntu24`, `el9`). With that package you can either copy it into the node's `RUNTIME/.bundle-runtime/<os_family>/<arch>/` and run `runtime`, or—once the node is enrolled—install remotely from the central WEB via "Cluster Management → Server Nodes" → "Business Runtime Distribution" → "Distribute RUNTIME".
 
-**③ RK3588 · standalone mode**
+**③ RK3568 · standalone mode**
+
+```bash
+cp RUNTIME-RK3568/config/standalone.tasks.example.json ./rk3568.tasks.json
+# The RK3568 YOLOv8n INT8 model is bundled; edit the RTSP URLs, task IDs and control ports
+bash .scripts/docker/install_linux.sh rk3568 config-check ./rk3568.tasks.json
+sudo bash .scripts/docker/install_linux.sh rk3568 install ./rk3568.tasks.json
+# Start / stop / restart / status / verify (already running after install; append a task ID to operate one stream)
+bash .scripts/docker/install_linux.sh rk3568 start
+bash .scripts/docker/install_linux.sh rk3568 stop
+bash .scripts/docker/install_linux.sh rk3568 restart
+bash .scripts/docker/install_linux.sh rk3568 status
+bash .scripts/docker/install_linux.sh rk3568 verify
+```
+
+**④ RK3568 · cluster mode**
+
+```bash
+# Central platform: pick mini / standard / full (the box reports through EMQX + iot-sink, which the edge tier does not include; alert notifications need standard / full)
+sudo EASYAIOT_DEPLOY_PROFILE=mini bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh start        # Start (already auto-started by install); stop | restart | status work the same
+
+# Box: enable control_plane.enabled in the manifest and point it at the center; use update on an already-installed box after editing the manifest
+sudo bash .scripts/docker/install_linux.sh rk3568 install ./rk3568.tasks.json
+sudo bash .scripts/docker/install_linux.sh rk3568 update ./rk3568.tasks.json
+bash .scripts/docker/install_linux.sh rk3568 start      # Start; stop | restart | status work the same (status also shows whether MQTT management is online)
+```
+
+Fill in the `control_plane` section like this (disabled by default in the example manifest; enable it for cluster deployment):
+
+```json
+"control_plane": {
+  "enabled": true,
+  "url": "http://<center-ip>:48080/admin-api/video/edge",
+  "join_token": "<central EDGE_ENROLL_TOKEN; leave empty if the center sets none>",
+  "node_name": "Park North-RK3568-01"
+}
+```
+
+**Business value**: RK3568 is a low-cost, low-power single-NPU edge box. Standalone mode keeps FFmpeg demuxing, MPP hardware decode, RGA preprocessing and RKNN INT8 inference next to the cameras, so raw video stays local: less backhaul bandwidth and central compute load, lower alert latency and continued detection when the uplink is down. Cluster mode adds a lightweight MQTT agent to the same runtime and enrolls many RK3568 boxes in the central WEB **Edge Computing** menu for unified visibility of device health, temperature, NPU, inference pipelines and management status; one failed box or stream does not affect other sites, making it suitable for cost-sensitive, high-volume rollouts across shops, campuses and warehouses.
+
+**⑤ RK3588 · standalone mode**
 
 ```bash
 cp RUNTIME-RK3588/config/standalone.tasks.example.json ./rk3588.tasks.json
@@ -199,7 +240,7 @@ bash .scripts/docker/install_linux.sh rk3588 restart
 bash .scripts/docker/install_linux.sh rk3588 status
 ```
 
-**④ RK3588 · cluster mode**
+**⑥ RK3588 · cluster mode**
 
 ```bash
 # Central platform: pick mini / standard / full (the box reports through EMQX + iot-sink, which the edge tier does not include; alert notifications need standard / full)
@@ -223,6 +264,45 @@ Fill in the `control_plane` section like this (the example already has `enabled`
 }
 ```
 
+**RK3576 · standalone mode**
+
+```bash
+cp RUNTIME-RK3576/config/standalone.tasks.example.json ./rk3576.tasks.json
+# The RK3576 YOLOv8n INT8 model (dual-core NPU) is bundled; edit RTSP URLs and keep control_plane.enabled=false for pure local mode
+bash .scripts/docker/install_linux.sh rk3576 config-check ./rk3576.tasks.json
+sudo bash .scripts/docker/install_linux.sh rk3576 install ./rk3576.tasks.json
+# Start / stop / restart / status / verify (already running after install; append a task ID to operate one stream)
+bash .scripts/docker/install_linux.sh rk3576 start
+bash .scripts/docker/install_linux.sh rk3576 stop
+bash .scripts/docker/install_linux.sh rk3576 restart
+bash .scripts/docker/install_linux.sh rk3576 status
+bash .scripts/docker/install_linux.sh rk3576 verify
+```
+
+The same commands can be run from `RUNTIME-RK3576/` using its `install_linux.sh`.
+
+**RK3576 · cluster mode**
+
+```bash
+# Central platform: pick mini / standard / full (the box reports through EMQX + iot-sink, absent from edge; alert notifications need standard / full)
+sudo EASYAIOT_DEPLOY_PROFILE=mini bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh start        # Start (already auto-started by install); stop | restart | status work the same
+
+# Box: set control_plane.enabled=true in ./rk3576.tasks.json and fill in the center URL, EDGE_ENROLL_TOKEN and node_name
+sudo bash .scripts/docker/install_linux.sh rk3576 config-check ./rk3576.tasks.json
+sudo bash .scripts/docker/install_linux.sh rk3576 install ./rk3576.tasks.json
+# On an installed box, use update after editing the manifest (no reinstall needed)
+sudo bash .scripts/docker/install_linux.sh rk3576 update ./rk3576.tasks.json
+bash .scripts/docker/install_linux.sh rk3576 status   # Also shows whether the MQTT agent is online
+```
+
+The `control_plane` fields match the RK3588 example above; set `node_name` to the RK3576 box name, for example `Park North-RK3576-01`.
+
+**Business value**: RK3576 sits between the single-core RK3568 and the triple-core RK3588. Its dual-core NPU delivers stronger parallel inference at controlled hardware cost and power; on real hardware it sustains two concurrent RTSP streams at about 15 fps each, with a YOLOv8n INT8 dual-core benchmark of about 93.9 fps.
+
+- **Standalone mode**: the box performs RTSP hardware decoding, RGA preprocessing and RKNN inference on site with no center platform or Docker dependency. It runs without public internet or center connectivity, keeps inference data on site, and has the lightest deployment and operations footprint—ideal for fast delivery and low-cost replication at a single store, site, or production line.
+- **Cluster mode**: multiple RK3576 boxes are centrally managed for task and model rollout and alert/health aggregation, with optional FRP remote operations. It suits campuses, store chains and multi-plant deployments that need unified operations, horizontal scaling and remote troubleshooting.
+
 **BM1684 · standalone runtime**
 
 Install the matching SOPHONSDK and prepare a `.bmodel` compiled for BM1684.
@@ -240,7 +320,7 @@ To use the local WEB and VIDEO task interface, install the edge profile on the B
 sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=bm1684 bash .scripts/docker/install_linux.sh install
 ```
 
-**⑤ BM1688 / CV186X · standalone mode (dedicated runtime only)**
+**⑦ BM1688 / CV186X · standalone mode (dedicated runtime only)**
 
 ```bash
 cp RUNTIME-BM1688/config/config.example.ini ./bm1688-gate-a.ini
@@ -249,7 +329,7 @@ sudo bash .scripts/docker/install_linux.sh bm1688 install ./bm1688-gate-a.ini ga
 bash .scripts/docker/install_linux.sh bm1688 status gate-a
 ```
 
-**⑥ BM1688 / CV186X · cluster mode (central platform + box-local VIDEO orchestration)**
+**⑧ BM1688 / CV186X · cluster mode (central platform + box-local VIDEO orchestration)**
 
 ```bash
 # Central platform: shared business services and alert aggregation
@@ -260,32 +340,163 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=bm1688 bash .scripts/d
 bash .scripts/docker/install_linux.sh status
 ```
 
-BM1688 currently rejects generic iot-node runtime distribution from the center. Create algorithm tasks in the box-local WEB; its VIDEO selects **BM1688 · VPU + VPSS/BMCV + dual-core TPU**. Use ⑤ when the box needs only an unattended runtime.
+BM1688 currently rejects generic iot-node runtime distribution from the center. Create algorithm tasks in the box-local WEB; its VIDEO selects **BM1688 · VPU + VPSS/BMCV + dual-core TPU**. Use ⑦ when the box needs only an unattended runtime.
 
-**⑦ NVIDIA · standalone mode (dedicated runtime only)**
+**⑨ NVIDIA · standalone mode (dedicated runtime only)**
+
+TensorRT engines are strictly bound to the target GPU architecture and TensorRT version, so build them on the actual card. Confirm the GPU model and compute capability first:
+
+```bash
+nvidia-smi --query-gpu=name,compute_cap --format=csv,noheader
+# RTX 2080 Ti -> 7.5; RTX 4090 D -> 8.9; RTX 5060 Ti -> 12.0
+```
+
+**RTX 2080 Ti (Turing · SM 7.5) · standalone**
 
 ```bash
 cd RUNTIME-NVIDIA
+./install_linux.sh preflight
 ./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+./install_linux.sh build
 cd ..
-cp RUNTIME-NVIDIA/config/config.example.ini ./nvidia-gate-a.ini
-# Fill in the RTSP URL and static engine path, then install
-sudo bash .scripts/docker/install_linux.sh nvidia install ./nvidia-gate-a.ini gate-a
+cp RUNTIME-NVIDIA/config/config.example.ini ./nvidia-2080ti-gate-a.ini
+# Set rtsp_url, model_path (<repo>/RUNTIME-NVIDIA/models/yolov8n-nvidia-fp16.engine) and classes_path to absolute paths
+sudo bash .scripts/docker/install_linux.sh nvidia install ./nvidia-2080ti-gate-a.ini gate-a
 bash .scripts/docker/install_linux.sh nvidia status gate-a
 ```
 
-**⑧ NVIDIA · cluster mode (central platform + box-local VIDEO orchestration)**
+**RTX 4090 D (Ada Lovelace · SM 8.9) · standalone**
 
 ```bash
-# Central platform: standard or full
-sudo EASYAIOT_DEPLOY_PROFILE=standard bash .scripts/docker/install_linux.sh install
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+./install_linux.sh build
+cd ..
+cp RUNTIME-NVIDIA/config/config.example.ini ./nvidia-4090d-gate-a.ini
+# Set rtsp_url, model_path (<repo>/RUNTIME-NVIDIA/models/yolov8n-nvidia-fp16.engine) and classes_path to absolute paths
+sudo bash .scripts/docker/install_linux.sh nvidia install ./nvidia-4090d-gate-a.ini gate-a
+bash .scripts/docker/install_linux.sh nvidia status gate-a
+```
 
-# NVIDIA box: install the lightweight local control plane and pin it to NVDEC + CUDA + TensorRT
+**RTX 5060 Ti (Blackwell · SM 12.0) · standalone**
+
+```bash
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+./install_linux.sh build
+cd ..
+cp RUNTIME-NVIDIA/config/config.example.ini ./nvidia-5060ti-gate-a.ini
+# Set rtsp_url, model_path (<repo>/RUNTIME-NVIDIA/models/yolov8n-nvidia-fp16.engine) and classes_path to absolute paths
+sudo bash .scripts/docker/install_linux.sh nvidia install ./nvidia-5060ti-gate-a.ini gate-a
+bash .scripts/docker/install_linux.sh nvidia status gate-a
+```
+
+RTX 5060 Ti uses Blackwell (SM 12.0) and requires a driver, CUDA and TensorRT 10+ stack that supports it; when unsupported, preflight or engine build fails explicitly and never falls back to CPU or software decode. On multi-GPU hosts, use `CUDA_VISIBLE_DEVICES` to select the build GPU and set `cuda_device` under `[nvidia]` in the config for the runtime GPU.
+
+**Business value**
+
+- **RTX 2080 Ti:** reuse existing or spare cards (11 GB VRAM); verified two-stream 720p H.264 + 480p H.265 inference with zero queue drops or runtime errors—suited to budget-sensitive upgrades of existing sites without buying new cards.
+- **RTX 4090 D:** high Ada compute density; verified one 10 FPS RTSP stream over 60 seconds completed 600 YOLOv8n inference frames with zero drops and errors—suited to high-resolution, multi-stream or low-latency campus and production analysis, replacing several low-end boxes with one host.
+- **RTX 5060 Ti:** current mainstream card balancing power and purchase cost; verified one 640×480 10 FPS stream over 65 seconds completed 624 decode and inference frames with no drops or errors—suited to new projects and batch replication.
+- **Standalone mode:** RTSP ingestion, NVDEC decode, CUDA preprocessing, TensorRT inference and alert callbacks close the loop on one machine; raw video stays on site and no central platform is required—fast delivery for a single store, site or production line.
+
+**⑩ NVIDIA · cluster mode (central platform + box-local VIDEO orchestration)**
+
+```bash
+# Central platform: standard or full; manages cameras, tasks, models and alert aggregation
+sudo EASYAIOT_DEPLOY_PROFILE=standard bash .scripts/docker/install_linux.sh install
+```
+
+Each GPU node installs only the lightweight local control plane; its local VIDEO runs tasks on NVDEC + CUDA + TensorRT. Build the engine on each node for its actual GPU:
+
+**RTX 2080 Ti node**
+
+```bash
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+./install_linux.sh build
+cd ..
 sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=nvidia bash .scripts/docker/install_linux.sh install
 bash .scripts/docker/install_linux.sh status
 ```
 
-NVIDIA engines are tied to the target GPU and TensorRT version, so they are not distributed through generic iot-node today. Create tasks in the box-local WEB; its VIDEO explicitly selects **NVIDIA · NVDEC + CUDA Graph + TensorRT**. Use ⑦ for a runtime-only appliance.
+**RTX 4090 D node**
+
+```bash
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+./install_linux.sh build
+cd ..
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=nvidia bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh status
+```
+
+**RTX 5060 Ti node**
+
+```bash
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+./install_linux.sh build
+cd ..
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=nvidia bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh status
+```
+
+NVIDIA engines are tied to the target GPU and TensorRT version, so they are not distributed through generic iot-node today. Create tasks in the node-local WEB; its VIDEO explicitly selects **NVIDIA · NVDEC + CUDA Graph + TensorRT**. Use ⑨ for a runtime-only appliance.
+
+**Business value**
+
+- **Unified management for heterogeneous cards:** one center brings 2080 Ti, 4090 D and 5060 Ti nodes into the same video and algorithm-task system; 2080 Ti serves existing or low-bitrate cameras, 4090 D handles high-value high-density video, and 5060 Ti takes new expansion—matching cards to workloads while protecting existing investment.
+- **Bandwidth and compute stay local:** decode, preprocessing and inference remain on the GPU node; only alerts, heartbeats and status converge to the center, cutting raw-video uplink and central transcoding/inference load.
+- **Horizontal scaling with unified operations:** add nodes using the same commands; each node builds an engine matching its own GPU, avoiding startup failures from copying engines across GPUs; cameras, models, tasks and alert policies are configured centrally.
+
+**NVIDIA Jetson (AGX Orin) · standalone mode**
+
+Jetson is ARM64 + JetPack, and `install_linux_arm.sh` has no `nvidia` subcommand, so for a runtime-only standalone box run `RUNTIME-NVIDIA/install_linux.sh` directly on the device. The build detects the `nvidia,tegra` device tree and enables the `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` backend; the validated baseline is L4T R36.4.3 / CUDA 12.6 / TensorRT 10.3 / SM 8.7.
+
+```bash
+sudo apt-get install cmake g++ pkg-config libcurl4-openssl-dev libjsoncpp-dev \
+  libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-tools \
+  gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./install_linux.sh build
+./scripts/build_engine.sh /path/to/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+cp config/config.example.ini ./jetson-gate-a.ini
+# Set rtsp_url; point model_path at the absolute path of the .engine built above and classes_path at an absolute path; keep enable_rtmp=false
+sudo ./install_linux.sh install ./jetson-gate-a.ini gate-a
+./install_linux.sh status gate-a
+curl -fsS http://127.0.0.1:8001/metrics   # decode_ep=jetson-nvv4l2decoder-nvmm-egl, compute_capability=8.7, errors=0
+```
+
+On-box all-in-one (WEB + VIDEO + `RUNTIME-NVIDIA` on one Jetson; build the TensorRT engine on this box first with the commands above):
+
+```bash
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=nvidia \
+  bash .scripts/docker/install_linux_arm.sh install
+bash .scripts/docker/install_linux_arm.sh status
+```
+
+**NVIDIA Jetson (AGX Orin) · cluster mode (central platform + box-local VIDEO orchestration)**
+
+First build the runtime and TensorRT engine on each Jetson with the standalone commands above, then run:
+
+```bash
+# Central platform: standard or full (use install_linux_arm.sh on an ARM center)
+sudo EASYAIOT_DEPLOY_PROFILE=standard bash .scripts/docker/install_linux.sh install
+
+# Jetson box: lightweight local control plane + VIDEO orchestration pinned to the NVIDIA runtime
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=nvidia \
+  bash .scripts/docker/install_linux_arm.sh install
+bash .scripts/docker/install_linux_arm.sh status
+```
+
+**Business value**: the Jetson box keeps NVDEC hardware decode, CUDA preprocessing and TensorRT FP16/INT8 inference on its local GPU, so raw video need not be uploaded and frame data stays on site—suited to factories, campuses, shops and construction sites sensitive to privacy/compliance, uplink bandwidth and alert latency. The validated AGX Orin box processed two concurrent 1080p 30 FPS RTSP streams (H.264 + H.265, 907 frames each over 30 seconds) with zero queue drops and zero errors; verify real capacity with `/metrics` on the target box. Standalone mode delivers a single box—either runtime-only or a local WEB + VIDEO appliance—with no center dependency and the lowest rollout cost. Cluster mode keeps VIDEO orchestration and inference local on each box while the central platform provides shared business services; add one Jetson per site for horizontal scaling and fault isolation without growing central GPU load. TensorRT engines are bound to the box GPU architecture and TensorRT version, so build and validate them on every Jetson; missing NVDEC, CUDA, TensorRT or GStreamer plugins fail fast with no CPU or software-decode fallback. Use ⑨ for discrete-GPU hosts.
 
 Interactive equivalent: `sudo bash .scripts/docker/install_linux.sh install` → pick `0) edge` → then `1) standalone` or `2) integrated`. If the compute-node install prompts for a Gateway URL or MQTT broker, press Enter (the MQTT broker may be left empty: when the center dispatches a formal task it rewrites the alarm-bus address to one the node can reach). For ① and ②, on ARM hosts swap the script for `install_linux_arm.sh`, on Kylin for `install_linux_kylin.sh`; subcommands are identical.
 
@@ -341,29 +552,63 @@ When attached to a center, the box appears under the independent **Edge Computin
 
 Each camera has one supervised task, while `model_path_1`, `model_path_2`, and so on bind multiple BModels to one stream. The dedicated runtime does not start unrelated modules; BM1688 standalone and cluster commands are centralized in the deployment section above.
 
-### 🧠 Ascend 310B and 310P Edge AI Runtimes
+### 🧠 Ascend 310B, 310P, 300V and 300I DUO Edge AI Runtimes
 
-`RUNTIME-ASCEND-310B` and `RUNTIME-ASCEND-310P` are separate real-time video runtimes for Ascend 310B and Ascend 310P devices, built on CANN 8.5.0. FFmpeg demuxes RTSP or local files into H.264/H.265 Annex B. DVPP VDEC decodes the stream to NV12 in device memory, then DVPP VPC resizes and pads the frame directly into the OM model input. Static AIPP converts color and normalizes the data before AscendCL runs asynchronous NPU inference. The CPU applies YOLO post-processing and maps boxes to the source frame.
+`RUNTIME-ASCEND-310B`, `RUNTIME-ASCEND-310P`, and `RUNTIME-ASCEND-300I-DUO` are separate real-time video runtimes for Ascend 310B, Ascend 310P / Atlas 300V (`Ascend310P3`), and Atlas 300I Duo (`Ascend310P3`, dual-chip) devices. Atlas 300V shares `RUNTIME-ASCEND-310P` with 310P. The 310B and 310P runtimes use CANN 8.5.0; install the CANN Toolkit matching the target chip for 300I DUO. FFmpeg demuxes RTSP or local files into H.264/H.265 Annex B. DVPP VDEC decodes the stream to NV12 in device memory, then DVPP VPC resizes and pads the frame directly into the OM model input. Static AIPP converts color and normalizes the data before AscendCL runs asynchronous NPU inference. The CPU applies YOLO post-processing and maps boxes to the source frame.
 
-- On **310P**, the runtime aligns the NV12 row stride to 16 bytes and the VPC paste region’s width and left offset to 16 pixels. It uses the resulting region to map boxes back to the source frame. The static AIPP input width must be a multiple of 16.
-- Each stream has one process and uses its own `ascend.vdec_channel`. Channel IDs range from 0–127 on 310B and 0–255 on 310P. One process can run multiple `.om` models with reusable input and output buffers.
+- On **310P / 300V / 300I DUO**, the runtime aligns the NV12 row stride to 16 bytes and the VPC paste region’s width and left offset to 16 pixels. It uses the resulting region to map boxes back to the source frame. The static AIPP input width must be a multiple of 16.
+- Each stream has one process and uses its own `ascend.vdec_channel`. Channel IDs range from 0–127 on 310B and 0–255 on 310P, 300V, and 300I DUO. One process can run multiple `.om` models with reusable input and output buffers. On 300I DUO, `device_id=0` and `1` bind its two chips; VIDEO rotates streams across both by default (`RUNTIME_ASCEND_300I_DUO_DEVICE_ID` pins one chip).
 - `/health`, `/metrics`, and `/detections` are available on the loopback interface. VIDEO can receive alerts and task heartbeats over HTTP.
 
-**Ascend 310B / 310P system architecture**
+**Ascend 310B / 310P / 300V / 300I DUO system architecture**
 
-![Ascend 310B and 310P edge AI inference architecture](.image/ascend/ascend-310b-architecture.png)
+![Ascend 310B, 310P, 300V and 300I DUO edge AI inference architecture](.image/ascend/ascend-310b-architecture.png)
 
 Install the CANN Toolkit and drivers for your chip before building. Each runtime ships its own source, build scripts, configuration and systemd service. Run the commands for your chip from the repository root. Check the exact SoC with `npu-smi info` and prepare a matching `.om` model.
 
-**Ascend 310B · standalone deployment**
+**Ascend 310B4 (Orange Pi AIpro) · standalone deployment**
 
 ```bash
+# Prerequisite: install the CANN Toolkit, drivers and operator packages matching the target SoC; platform single-box mode also needs Docker and Huawei Ascend Docker Runtime
 bash RUNTIME-ASCEND-310B/install_linux.sh build
+bash RUNTIME-ASCEND-310B/install_linux.sh preflight
+# Expected: ASCEND_PREFLIGHT_OK Ascend310B4 VDEC_OK; if VDEC is unavailable set [ascend] decoder=ffmpeg
+
+# Convert an OM for the exact SoC (ATC needs Python with numpy; a YOLOv8n ONNX model works)
+export PATH=/usr/local/miniconda3/bin:$PATH
+bash RUNTIME-ASCEND-310B/scripts/convert_om.sh model.onnx RUNTIME-ASCEND-310B/models/yolov8n.om Ascend310B4 images 640 640
+
+# Option A: runtime only on one box; systemd runs the task and verify the health endpoint
 cp RUNTIME-ASCEND-310B/config/config.example.ini RUNTIME-ASCEND-310B/config/gate-a.ini
-# Set the RTSP URL, model and alert destination in gate-a.ini.
+# Set the RTSP URL, model_path and alert/heartbeat destination in gate-a.ini.
 sudo bash RUNTIME-ASCEND-310B/install_linux.sh install RUNTIME-ASCEND-310B/config/gate-a.ini gate-a
 bash RUNTIME-ASCEND-310B/install_linux.sh verify gate-a 8200
+
+# Option B: single-box platform loop (WEB + VIDEO + 310B runtime; ingest, analysis and alerts on one host)
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=ascend310b bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh status
 ```
+
+**Ascend 310B4 · cluster deployment (central platform + multiple 310B4 compute nodes)**
+
+```bash
+# Central platform: standard or full; unified business management, task orchestration and alert aggregation
+sudo EASYAIOT_DEPLOY_PROFILE=standard bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh start
+
+# Each 310B4 compute node: install CANN/drivers, build and install the runtime (no full central platform on the node)
+bash RUNTIME-ASCEND-310B/install_linux.sh build
+sudo install -Dm0755 RUNTIME-ASCEND-310B/build/RUNTIME /opt/easyaiot/RUNTIME-ASCEND-310B/bin/RUNTIME
+sudo install -Dm0644 RUNTIME-ASCEND-310B/scripts/cann_env.sh /opt/easyaiot/RUNTIME-ASCEND-310B/bin/cann_env.sh
+bash RUNTIME-ASCEND-310B/install_linux.sh preflight   # Node check: ASCEND_PREFLIGHT_OK Ascend310B4 VDEC_OK
+
+# Central WEB: Cluster Management → Server Nodes → add the node with SSH; the platform installs the Agent automatically
+# Central WEB: Algorithm Tasks → new Realtime Video Analysis (Low Latency) → runtime Ascend 310B · DVPP + AscendCL
+#   → choose an OM for the exact SoC → schedule policy Specify Node and pick the 310B4 node → start
+# The node sends alerts and task heartbeats to central VIDEO over HTTP; add more 310B4 boxes to scale parallel streams
+```
+
+**Business value**: Standalone deployment puts DVPP hardware decoding, AscendCL inference and the local alert loop on a single Orange Pi AIpro, making low-cost pilots at a shop or site fast to validate, with measured 1080p H.264 processing averaging about 13.9 ms per frame. Cluster deployment lets the central platform manage tasks, models and alerts in one place while multiple 310B4 nodes scale parallel analysis horizontally; raw video stays at the edge and only alerts and heartbeats travel upstream, reducing uplink bandwidth and central compute load. Both modes share the same RUNTIME, OM models and configuration assets, so a pilot can grow from one box to a multi-node cluster without re-adaptation or version forks.
 
 **Ascend 310P · standalone deployment**
 
@@ -420,6 +665,51 @@ sudo bash RUNTIME-ASCEND-310P/install_linux.sh install-runtime
 
 **Business value**: Atlas 300V (Phytium D2000, Kylin V10 ARM64, Ascend310P3) shares `RUNTIME-ASCEND-310P` and the 310P DVPP VDEC / VPC / AIPP + AscendCL toolchain. Standalone deployment keeps RTSP ingest, hardware decode, preprocessing, inference and the local alert loop on one box; runtime-only mode has no Docker or central-platform dependency, suiting isolated networks and unattended sites, while the single-box platform adds WEB/VIDEO camera onboarding, task and model management and alert display for fast store or production-line pilots. Cluster deployment lets one central platform (standard/full) manage nodes, tasks, models and alerts across multiple 300V boxes; video is decoded and analysed at the edge and only alerts, heartbeats and evidence travel upstream, reducing uplink bandwidth and central compute load and supporting data localisation. The `ascend300v` product target stays separate from `ascend310p`, so tasks and OM models are routed to the right product, while one runtime codebase covers both 310P and 300V without version forks. On a real 300V box (Phytium D2000, Kylin V10 ARM64), YOLOv8n OM conversion, full decode/inference of 984 frames with zero errors, VDEC probing and FFmpeg software-decode fallback were validated.
 
+**Ascend 300I DUO · standalone deployment**
+
+```bash
+# Prerequisite: install the CANN Toolkit, drivers and operator packages matching the target SoC; platform single-box mode also needs Docker and Huawei Ascend Docker Runtime
+bash RUNTIME-ASCEND-300I-DUO/install_linux.sh build
+bash RUNTIME-ASCEND-300I-DUO/install_linux.sh preflight
+# Expected: ASCEND_PREFLIGHT_OK Ascend310P3 VDEC_OK; if VDEC is unavailable set [ascend] decoder=ffmpeg
+
+# Convert an OM for the exact SoC (ATC needs Python with numpy; a YOLOv8n ONNX model works)
+bash RUNTIME-ASCEND-300I-DUO/scripts/convert_om.sh RUNTIME/models/yolov8n.onnx RUNTIME-ASCEND-300I-DUO/models/yolov8n.om Ascend310P3 images 640 640
+
+# Option A: runtime only on one box; systemd runs the task and verify the health endpoint
+cp RUNTIME-ASCEND-300I-DUO/config/config.example.ini RUNTIME-ASCEND-300I-DUO/config/gate-a.ini
+# Set the RTSP URL, model_path and alert/heartbeat destination in gate-a.ini.
+sudo bash RUNTIME-ASCEND-300I-DUO/install_linux.sh install RUNTIME-ASCEND-300I-DUO/config/gate-a.ini gate-a
+bash RUNTIME-ASCEND-300I-DUO/install_linux.sh verify gate-a 8200
+
+# Option B: single-box platform loop (WEB + VIDEO + 300I DUO runtime; ingest, analysis and alerts on one host)
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=ascend300iduo bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh status
+```
+
+**Ascend 300I DUO · cluster deployment (central platform + multiple 300I DUO compute nodes)**
+
+```bash
+# Central platform: standard or full; unified business management, task orchestration and alert aggregation
+sudo EASYAIOT_DEPLOY_PROFILE=standard bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh start
+
+# Each 300I DUO compute node: install CANN/drivers, build the runtime and check the card (no full central platform on the node)
+bash RUNTIME-ASCEND-300I-DUO/install_linux.sh build
+bash RUNTIME-ASCEND-300I-DUO/install_linux.sh preflight   # Node check: ASCEND_PREFLIGHT_OK Ascend310P3 VDEC_OK
+
+# Install the runtime under /opt/easyaiot/RUNTIME-ASCEND-300I-DUO; optionally convert the built-in YOLOv8n OM first and install-runtime copies existing models/*.om and *.names too
+bash RUNTIME-ASCEND-300I-DUO/scripts/convert_om.sh RUNTIME/models/yolov8n.onnx RUNTIME-ASCEND-300I-DUO/models/yolov8n.om Ascend310P3 images 640 640
+sudo bash RUNTIME-ASCEND-300I-DUO/install_linux.sh install-runtime
+
+# Central WEB: Cluster Management → Server Nodes → add the node with SSH; the platform installs the Agent automatically
+# Central WEB: Algorithm Tasks → new Realtime Video Analysis (Low Latency) → runtime Ascend 300I DUO · DVPP + AscendCL
+#   → choose an OM for the exact SoC → schedule policy Specify Node and pick the 300I DUO node → start
+# Streams on the node rotate across device_id=0/1 by default; alerts and heartbeats return to central VIDEO over HTTP
+```
+
+**Business value**: Atlas 300I Duo integrates two `Ascend310P3` chips on one card, and this runtime keeps demuxing, DVPP hardware decoding, VPC preprocessing and AscendCL inference on the card. VIDEO rotates streams across `device_id=0/1` by default, so both chips analyse video in parallel instead of leaving one idle, while raw video stays on site and only detections, alerts and heartbeats travel upstream, cutting uplink bandwidth, CPU load and response latency. Each stream runs in an isolated process with up to 16 `.om` models; `vdec_channel=auto` selects a free VDEC channel, and `decoder=auto` falls back to FFmpeg software decode while still using DVPP VPC and AscendCL inference. `/health` reports `device_id`, `device_count`, `decode_ep` and frame counters, `/metrics` exposes throughput and errors, and `/stop` supports graceful shutdown. On the real Atlas 300I DUO box provided by `core`, both chips decoded and inferred all 984 frames with zero decode/inference errors, and preflight reported `VDEC_OK`. Standalone and cluster deployments share the same RUNTIME, OM models and configuration assets, so a pilot can grow into a multi-node cluster without re-adaptation.
+
 **Run with local VIDEO**
 
 Install CANN and Huawei Ascend Docker Runtime on the target host. Run the VIDEO install command for that chip. In WEB, create a low-latency real-time video analysis task with the matching Ascend target, local scheduling and an OM model for that SoC.
@@ -436,6 +726,18 @@ sudo EASYAIOT_RUNTIME_TARGET=ascend310b bash VIDEO/install_linux.sh install
 sudo EASYAIOT_RUNTIME_TARGET=ascend310p bash VIDEO/install_linux.sh install
 ```
 
+**300V (shared `RUNTIME-ASCEND-310P`)**
+
+```bash
+sudo EASYAIOT_RUNTIME_TARGET=ascend300v bash VIDEO/install_linux.sh install
+```
+
+**300I DUO**
+
+```bash
+sudo EASYAIOT_RUNTIME_TARGET=ascend300iduo bash VIDEO/install_linux.sh install
+```
+
 ### 🚀 NVIDIA GPU Edge AI Module
 
 `RUNTIME-NVIDIA` keeps the video-AI hot path on NVIDIA silicon: NVDEC emits CUDA/NV12 surfaces, one fused CUDA kernel performs colour conversion, letterbox and normalization directly into the TensorRT input, and independent non-default streams run separate `IExecutionContext` instances over one shared engine. Static shapes can capture `enqueueV3` as a CUDA Graph, cutting CPU launch overhead without duplicating model weights.
@@ -450,7 +752,7 @@ sudo EASYAIOT_RUNTIME_TARGET=ascend310p bash VIDEO/install_linux.sh install
 
 ![NVIDIA GPU edge AI module architecture](.image/nvidia/nvidia-architecture.png)
 
-TensorRT engines must be built on the target box for its GPU architecture and TensorRT version. Each camera uses a supervised task, while `model_path_1`, `model_path_2`, and so on attach multiple engines to one stream. NVIDIA standalone and cluster commands are centralized in the deployment section above.
+TensorRT engines must be built on the target box for its GPU architecture and TensorRT version. Each camera uses a supervised task, while `model_path_1`, `model_path_2`, and so on attach multiple engines to one stream. Standalone and cluster commands plus business value for RTX 2080 Ti, RTX 4090 D and RTX 5060 Ti are centralized in the deployment section above.
 
 ### 🎛️ PANEL: Install & Accept on Arrival Day—Watch Duty Without Waiting for Remote Devs
 
@@ -1168,7 +1470,7 @@ EasyAIoT comprises core modules including WEB, APP, DEVICE, EDGE, SENTINEL, VIDE
 <tr>
 <td style="padding: 15px; border: 1px solid #e0e0e0; vertical-align: top;"><strong>MODEL-CONVERTER Module</strong></td>
 <td style="padding: 15px; border: 1px solid #e0e0e0; line-height: 1.8; color: #444;">
-  AI invokes the independent conversion toolchain for the selected export target. The module covers RK3588, BM1684, BM1688, Ascend 310B and 310P, NVIDIA, and OpenVINO. VIDEO selects the registered weights that match the chip runtime.
+  AI invokes the independent conversion toolchain for the selected export target. The module covers RK3568, RK3576, RK3588, BM1684, BM1688, Ascend 310B, 310P, 300V, and 300I DUO, NVIDIA, and OpenVINO. VIDEO selects the registered weights that match the chip runtime.
 </td>
 </tr>
 <tr>
@@ -1766,13 +2068,17 @@ The following are outstanding contributors who have made major contributions to 
 </tr>
 <tr>
 <td style="padding: 15px; border: 1px solid #e0e0e0; font-weight: 600; color: #2c3e50; width: 32%; min-width: 9rem;"><nobr>core</nobr></td>
-<td style="padding: 15px; border: 1px solid #e0e0e0; color: #444; line-height: 1.8;">Provided an NVIDIA Jetson AGX Orin edge device so the EasyAIoT team could adapt RUNTIME-NVIDIA to Jetson and test the full pipeline on the device. The team verified NVDEC hardware decoding, CUDA preprocessing and TensorRT FP16 inference with two concurrent 1080p RTSP streams at 30 fps each, one H.264 and one H.265. The runtime reported no queue drops or errors during the 30-second test. core also provided an NVIDIA GeForce RTX 2080 Ti graphics card for the team to build a YOLOv8n FP16 engine and test two RTSP streams concurrently. Over 25 seconds, inference averaged 29.96 fps for H.264 (1280×720) and 10 fps for H.265 (640×480). The runtime reported no queue drops or errors on either stream. A local HTTP test server received 25 alerts and 19 heartbeats in total.</td>
+<td style="padding: 15px; border: 1px solid #e0e0e0; color: #444; line-height: 1.8;">Provided an NVIDIA Jetson AGX Orin edge device so the EasyAIoT team could adapt RUNTIME-NVIDIA to Jetson and test the full pipeline on the device. The team verified NVDEC hardware decoding, CUDA preprocessing and TensorRT FP16 inference with two concurrent 1080p RTSP streams at 30 fps each, one H.264 and one H.265. The runtime reported no queue drops or errors during the 30-second test. core also provided an NVIDIA GeForce RTX 2080 Ti graphics card for the team to build a YOLOv8n FP16 engine and test two RTSP streams concurrently. Over 25 seconds, inference averaged 29.96 fps for H.264 (1280×720) and 10 fps for H.265 (640×480). The runtime reported no queue drops or errors on either stream. A local HTTP test server received 25 alerts and 19 heartbeats in total. core also provided an Atlas 300V edge box (Phytium D2000, Kylin V10 ARM64, Ascend310P3 SoC) so the team could validate shared RUNTIME-ASCEND-310P support for Atlas 300V on real hardware. The team completed the runtime build and contract tests, converted YOLOv8n to an OM model with ATC, and verified DVPP VDEC hardware decoding, AscendCL inference, systemd service management and the /health endpoint on the device. The validation test decoded and inferred 984 frames with zero decode or inference errors, and preflight reported VDEC_OK. core also provided an RK3576 edge AI box (HZ-RK3576B38-CM, Rockchip RK3576) so the team could build and validate the independent RUNTIME-RK3576 module on real hardware. The team verified MPP hardware decoding, RGA preprocessing and dual-core RKNPU INT8 inference with two concurrent RTSP streams at about 15 fps each, with zero NPU failures and zero queue drops. A YOLOv8n INT8 benchmark reached 93.90 fps across the two NPU cores. core also provided an Atlas 300I Duo box (Hygon 3350, Kylin V10 x86, dual Ascend310P3 chips) so the team could build and validate the standalone RUNTIME-ASCEND-300I-DUO module on real hardware. The team completed the runtime build and contract tests, converted YOLOv8n to an OM model with ATC, and verified DVPP VDEC hardware decoding, AscendCL inference, concurrent operation across both chips, FFmpeg software-decode fallback, the /health endpoint and the /stop endpoint. In the dual-chip validation test, each chip decoded and inferred 984 frames with zero decode or inference errors, and preflight reported VDEC_OK for both chips.</td>
+</tr>
+<tr style="background-color: #f8f9fa;">
+<td style="padding: 15px; border: 1px solid #e0e0e0; font-weight: 600; color: #2c3e50; width: 32%; min-width: 9rem;"><nobr>智能化弱电-叶生</nobr></td>
+<td style="padding: 15px; border: 1px solid #e0e0e0; color: #444; line-height: 1.8;">To advance EasyAIoT's RK3568 edge computing platform, generously provided an RK3568 edge computing box as a real-device validation environment for the standalone RUNTIME-RK3568 module. On this box the team adapted RKNN Runtime 2.3.2 to the single-core RKNPU and completed the full MPP hardware decode → RGA preprocessing → RKNN INT8 inference pipeline, then validated systemd-managed dual-stream 640×360 15 FPS RTSP tasks and health checks: each stream ran steadily at about 15 FPS, NPU inference errors were 0, and the YOLOv8n INT8 benchmark reached 24.8 FPS against a 10 FPS target. This box provided key hardware support for end-to-end deployment, performance evaluation and validation of the standalone RK3568 runtime, establishing a reproducible, deliverable real-device validation loop on a domestic mid-range edge computing platform and adding significant value to EasyAIoT's edge computing lineup.</td>
 </tr>
 </tbody>
 </table>
 
 <p style="font-size: 14px; line-height: 1.8; color: #2c3e50; font-weight: 500; margin: 20px 0; padding: 15px; background-color: #e8f4f8; border-left: 4px solid #3498db; border-radius: 4px;">
-<strong>Special Thanks</strong>: The above contributors have advanced EasyAIoT in cross-platform deployment documentation and scripts, foundational macOS one-click deployment scripting and path exploration, national-standard video capability delivery and AI integration verification, multi-GPU training and checkpoint resume, multi-vendor camera direct discovery and batch onboarding, Tianditu spatial visualization, road-snapped trajectory reconstruction reference implementation, heterogeneous streaming media cluster deployment and scheduling, license plate recognition algorithm and complete implementation, EasyAIoT-Edge end-to-end edge-side integration, campus developer community organization and youth collaborative ecosystem building, IoT device uplink/downlink closed loop and DJI FlightHub aerial view integration, Modbus-TCP / Modbus-RTU / OPC UA industrial protocol access, the production-ready closed loop of camera direct-connect from discovery through login/sync/config/multi-brand streaming, the drag-and-drop Board vision with IoT metric real-time/historical value integration, sensor float data prediction with threshold alarm rules plus one-screen running-status views for central-device associated sub-devices, and illustrated introduction materials for the AI video surveillance analytics platform, edge camera ingress with algorithm-node affinity, isolation of multi-task/multi-model inference on the same camera, and tiered edge recording storage with unified event replay, plus real-device RK3588 testing and issue feedback that helped deliver end-to-end on-device deployment, BM1684 real-device testing and business-scenario deployment validation, the key hardware support of a contributed BM1688 real-device server and its contribution to end-to-end deployment validation, Ascend 310B/310B1 real-device deployment and end-to-end validation, Ascend 310B real-device environment support and stability improvement validation, hardware support for the RK3588 edge box, the RTX 5060 Ti and RTX 4090 D graphics cards that enabled end-to-end testing of RUNTIME-NVIDIA, the Jetson AGX Orin device and RTX 2080 Ti graphics card that core provided for dual-stream decoding and inference tests, and the Ascend 310B4 device and multiple 310B4 adaptation and validation commits that simon provided. Their professionalism and selfless dedication are worthy of our learning and respect. Once again, we express our most sincere gratitude to these outstanding contributors! 🙏
+<strong>Special Thanks</strong>: The above contributors have advanced EasyAIoT in cross-platform deployment documentation and scripts, foundational macOS one-click deployment scripting and path exploration, national-standard video capability delivery and AI integration verification, multi-GPU training and checkpoint resume, multi-vendor camera direct discovery and batch onboarding, Tianditu spatial visualization, road-snapped trajectory reconstruction reference implementation, heterogeneous streaming media cluster deployment and scheduling, license plate recognition algorithm and complete implementation, EasyAIoT-Edge end-to-end edge-side integration, campus developer community organization and youth collaborative ecosystem building, IoT device uplink/downlink closed loop and DJI FlightHub aerial view integration, Modbus-TCP / Modbus-RTU / OPC UA industrial protocol access, the production-ready closed loop of camera direct-connect from discovery through login/sync/config/multi-brand streaming, the drag-and-drop Board vision with IoT metric real-time/historical value integration, sensor float data prediction with threshold alarm rules plus one-screen running-status views for central-device associated sub-devices, and illustrated introduction materials for the AI video surveillance analytics platform, edge camera ingress with algorithm-node affinity, isolation of multi-task/multi-model inference on the same camera, and tiered edge recording storage with unified event replay, plus real-device RK3588 testing and issue feedback that helped deliver end-to-end on-device deployment, BM1684 real-device testing and business-scenario deployment validation, the key hardware support of a contributed BM1688 real-device server and its contribution to end-to-end deployment validation, Ascend 310B/310B1 real-device deployment and end-to-end validation, Ascend 310B real-device environment support and stability improvement validation, hardware support for the RK3588 edge box, the RTX 5060 Ti and RTX 4090 D graphics cards that enabled end-to-end testing of RUNTIME-NVIDIA, the Jetson AGX Orin device and RTX 2080 Ti graphics card that core provided for dual-stream decoding and inference tests, the Atlas 300V edge box (Phytium D2000, Kylin V10 ARM64, Ascend310P3) that core provided for real-device validation of the shared Ascend 310P / Atlas 300V runtime, the RK3576 edge AI box that core provided for real-device validation of the independent RUNTIME-RK3576 module, the Atlas 300I Duo box (Hygon 3350, Kylin V10 x86, dual Ascend310P3) that core provided for end-to-end validation of RUNTIME-ASCEND-300I-DUO including dual-chip operation, and the Ascend 310B4 device and multiple 310B4 adaptation and validation commits that simon provided, and the RK3568 edge box that 智能化弱电-叶生 provided for end-to-end real-device validation of the standalone RUNTIME-RK3568 runtime. Their professionalism and selfless dedication are worthy of our learning and respect. Once again, we express our most sincere gratitude to these outstanding contributors! 🙏
 </p>
 
 ## 💝 Open Source Guardians
