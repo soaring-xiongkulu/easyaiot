@@ -30,7 +30,7 @@
 #   rk3588 [子命令] - RUNTIME-RK3588 盒子独立部署（不启动其他模块）
 #   bm1684 / bm1688 [子命令] - Sophon 硬件运行时独立部署（不启动其他模块）
 #   nvidia [子命令] - RUNTIME-NVIDIA 盒子独立部署（不启动其他模块）
-#   ascend310b / ascend310p [子命令] - 部署对应芯片的昇腾运行时
+#   ascend310b / ascend310p / ascend300v [子命令] - 部署对应芯片的昇腾运行时
 #   mobile [子命令] - 移动端 APP 三端打包（Android/iOS/HarmonyOS）：status|build|bump|artifacts|clean（委托 .scripts/docker/mobile.sh）
 #   runtime|runtime-integrated - 兼容别名：等价于 install 中选择「云边一体形态」
 #   build-runtime-cpp [target] - RUNTIME C++ 离线包矩阵构建（容器内按 OS 编译，与 COMPILE 对齐）
@@ -2304,6 +2304,7 @@ show_help() {
     echo "  nvidia [子命令] [参数] - NVIDIA 盒子独立部署（不依赖其他模块）"
     echo "  ascend310b [子命令] [参数] - 昇腾 310B 独立部署"
     echo "  ascend310p [子命令] [参数] - 昇腾 310P 独立部署"
+    echo "  ascend300v [子命令] [参数] - Atlas 300V 独立部署（共用 RUNTIME-ASCEND-310P）"
     echo "  mobile [子命令] - 移动端 APP 三端打包管理（委托 .scripts/docker/mobile.sh）"
     echo "  build-runtime-cpp [target|--all|--compile-target NAME] - RUNTIME C++ 离线包矩阵构建"
     echo "  preflight-runtime-cpp [--node N | os_family [arch]] - 分发前预检本地 tarball"
@@ -2694,15 +2695,23 @@ main() {
         ascend310p|ascend-310p|runtime-ascend-310p)
             bash "${PROJECT_ROOT}/RUNTIME-ASCEND-310P/install_linux.sh" "${@:2}"
             ;;
+        ascend300v|ascend-300v|runtime-ascend-300v|atlas300v|atlas-300v)
+            bash "${PROJECT_ROOT}/RUNTIME-ASCEND-310P/install_linux.sh" "${@:2}"
+            ;;
         ascend|runtime-ascend|ascend-runtime)
             source "${PROJECT_ROOT}/VIDEO/scripts/detect_ascend_target.sh"
             local target chip
             target="$(detect_ascend_target)" || {
-                print_error "请明确指定 ascend310b 或 ascend310p"
+                print_error "请明确指定 ascend310b、ascend310p 或 ascend300v"
                 return 1
             }
-            chip="${target: -4}"
-            bash "${PROJECT_ROOT}/RUNTIME-ASCEND-${chip^^}/install_linux.sh" "${@:2}"
+            case "$target" in
+                ascend310b) chip=310B ;;
+                ascend310p) chip=310P ;;
+                ascend300v) chip=310P ;;
+                *) print_error "不支持的昇腾运行时: $target"; return 1 ;;
+            esac
+            bash "${PROJECT_ROOT}/RUNTIME-ASCEND-${chip}/install_linux.sh" "${@:2}"
             ;;
         mobile|移动端)
             run_mobile_module "${@:2}"
