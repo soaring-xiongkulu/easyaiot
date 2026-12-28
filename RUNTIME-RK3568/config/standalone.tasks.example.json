@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "runtime": {
+    "npu_workers": 1,
+    "task_queue_depth": 2,
+    "frame_pool_size": 6,
+    "mpp_buffer_count": 8,
+    "frame_skip": 1,
+    "enable_perf_query": false
+  },
+  "control_plane": {
+    "enabled": false,
+    "url": "http://192.168.1.10:48080/admin-api/video/edge",
+    "join_token": "请替换为中心平台 EDGE_ENROLL_TOKEN",
+    "node_name": "园区北区-RK3568-01",
+    "heartbeat_interval_seconds": 10,
+    "agent_port": 9100
+  },
+  "remote_access": {
+    "enabled": false,
+    "provider": "frp",
+    "server_addr": "frp.example.com",
+    "server_port": 7000,
+    "auth_token": "启用 FRP 时填写",
+    "frp_version": "0.71.1",
+    "service": {
+      "enabled": true,
+      "remote_port": 19100,
+      "public_url": "http://frp.example.com:19100"
+    },
+    "ssh": {
+      "enabled": false,
+      "remote_port": 16022,
+      "public_host": "frp.example.com",
+      "username": "rock"
+    }
+  },
+  "models": {
+    "person_vehicle": {
+      "path": "builtin:yolov8n-rk3568-int8.rknn",
+      "classes": "builtin:coco.names",
+      "sha256": "cdf8b81cd0f97f593e64b5011f3005c8e81826eb45c7d2daeaa8319ca664668d"
+    }
+  },
+  "tasks": [
+    {
+      "id": "north-gate",
+      "device_id": "camera-north-gate",
+      "device_name": "园区北门",
+      "rtsp_url": "rtsp://user:password@192.168.1.101/stream1",
+      "models": ["person_vehicle"],
+      "control_port": 8201
+    },
+    {
+      "id": "warehouse",
+      "device_id": "camera-warehouse",
+      "device_name": "一号仓库",
+      "rtsp_url": "rtsp://user:password@192.168.1.102/stream1",
+      "models": ["person_vehicle"],
+      "control_port": 8202
+    }
+  ]
+}

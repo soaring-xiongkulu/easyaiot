@@ -1,0 +1,10 @@
+/.rk3568-sdk/
+/build/
+/dist/
+/.bundle-runtime/
+*.log
+__pycache__/
+*.pyc
+/models/*.rknn
+!/models/yolov8n-rk3568-int8.rknn
+/models/yolov8n-rockchip-9out.onnx

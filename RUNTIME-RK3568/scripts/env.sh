@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+RUNTIME_RK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export RUNTIME_BIN="${RUNTIME_BIN:-$RUNTIME_RK_ROOT/build/RUNTIME}"
+export RUNTIME_BENCH_BIN="${RUNTIME_BENCH_BIN:-$RUNTIME_RK_ROOT/build/RUNTIME-RK3568-BENCH}"
+export LD_LIBRARY_PATH="$RUNTIME_RK_ROOT/lib:${ROCKCHIP_SDK_ROOT:-$RUNTIME_RK_ROOT/.rk3568-sdk}/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
