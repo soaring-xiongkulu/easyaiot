@@ -12,6 +12,7 @@ extern "C" {
 #include <sstream>
 #include <stdexcept>
 #include <thread>
+#include <vector>
 
 namespace easyaiot::ascend {
 namespace {
@@ -350,7 +351,7 @@ struct VdecDecoder {
 // DVPP VPC and AscendCL inference pipeline.
 struct SoftDecoder {
     SoftDecoder(const Config& config, const AVCodecParameters& source, const Device& device)
-        : packetLimit(static_cast<unsigned>(config.packetLimitMiB) * 1024 * 1024),
+        : mode(device.mode()), packetLimit(static_cast<unsigned>(config.packetLimitMiB) * 1024 * 1024),
           width(source.width), height(source.height) {
         const auto profile = device.mediaProfile();
         if (source.width < 128 || source.height < 128 || width > 4096 || height > 4096 ||
@@ -376,6 +377,9 @@ struct SoftDecoder {
             packet = av_packet_alloc();
             frame = av_frame_alloc();
             if (!packet || !frame) throw std::runtime_error("Cannot allocate FFmpeg decode buffers");
+            // hi_mpi_dvpp_malloc returns device memory in ACL_HOST mode, so CPU
+            // conversion must stage through host memory before copying it back.
+            if (mode == ACL_HOST) staging.resize(layout.bytes);
             for (int i = 0; i < 2; ++i) buffers.push_back(mediaBuffer(layout.bytes));
         } catch (...) {
             if (frame) av_frame_free(&frame);
@@ -463,7 +467,13 @@ private:
                     throw std::runtime_error("Software decode requires an 8-bit 4:2:0 decoded frame");
                 }
                 auto& buffer = buffers[next++ % buffers.size()];
-                convert(*frame, layout, width, height, static_cast<uint8_t*>(buffer.get()));
+                if (mode == ACL_HOST) {
+                    convert(*frame, layout, width, height, staging.data());
+                    check(aclrtMemcpy(buffer.get(), layout.bytes, staging.data(), layout.bytes,
+                                      ACL_MEMCPY_HOST_TO_DEVICE), "aclrtMemcpy(soft frame)");
+                } else {
+                    convert(*frame, layout, width, height, static_cast<uint8_t*>(buffer.get()));
+                }
                 hi_vpc_pic_info pic{};
                 pic.picture_address = buffer.get();
                 pic.picture_buffer_size = layout.bytes;
@@ -481,6 +491,7 @@ private:
         }
     }
 
+    aclrtRunMode mode;
     unsigned packetLimit{};
     AVCodecContext* context{};
     AVPacket* packet{};
@@ -488,6 +499,7 @@ private:
     unsigned width{}, height{};
     Nv12Layout layout{};
     std::vector<MediaBuffer> buffers;
+    std::vector<uint8_t> staging;
     std::size_t next{};
 };
 
