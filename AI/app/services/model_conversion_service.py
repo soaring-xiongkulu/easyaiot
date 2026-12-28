@@ -20,6 +20,7 @@ TARGETS = {
     "bm1688": ("算能 BM1688", ".bmodel"),
     "ascend310b": ("昇腾 310B", ".om"),
     "ascend310p": ("昇腾 310P", ".om"),
+    "ascend300v": ("昇腾 300V", ".om"),
     "nvidia": ("NVIDIA TensorRT", ".engine"),
 }
 HARDWARE_TARGETS = tuple(target for target in TARGETS if target not in ("onnx", "openvino"))
@@ -101,7 +102,7 @@ def target_capability(target, *, probe=False):
         "target": target, "label": label, "extension": extension,
         "installed": installed, "requires_calibration": target == "rk3588",
         "precision": {"rk3588": "INT8", "bm1684": "FP32", "bm1688": "FP32",
-                      "ascend310b": "FP32 输出", "ascend310p": "FP32 输出",
+                      "ascend310b": "FP32 输出", "ascend310p": "FP32 输出", "ascend300v": "FP32 输出",
                       "nvidia": "FP16", "openvino": "FP32"}.get(target),
     }
     if target == "onnx":

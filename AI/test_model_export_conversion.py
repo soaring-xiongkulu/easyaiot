@@ -42,7 +42,7 @@ class ExportJobTest(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertEqual(
                 {item["target"] for item in response.json["data"]},
-                {"onnx", "openvino", "rk3588", "bm1684", "bm1688", "ascend310b", "ascend310p", "nvidia"},
+                {"onnx", "openvino", "rk3588", "bm1684", "bm1688", "ascend310b", "ascend310p", "ascend300v", "nvidia"},
             )
             invoke.assert_not_called()
 

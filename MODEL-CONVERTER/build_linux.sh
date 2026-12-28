@@ -3,9 +3,9 @@ set -euo pipefail
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 case "${1:-}" in
-  all) targets=(rk3588 bm1684 bm1688 ascend310b ascend310p nvidia openvino) ;;
-  rk3588|bm1684|bm1688|ascend310b|ascend310p|nvidia|openvino) targets=("$1") ;;
-  *) echo "Usage: $0 <all|rk3588|bm1684|bm1688|ascend310b|ascend310p|nvidia|openvino> [install-root]" >&2; exit 2 ;;
+  all) targets=(rk3588 bm1684 bm1688 ascend310b ascend310p ascend300v nvidia openvino) ;;
+  rk3588|bm1684|bm1688|ascend310b|ascend310p|ascend300v|nvidia|openvino) targets=("$1") ;;
+  *) echo "Usage: $0 <all|rk3588|bm1684|bm1688|ascend310b|ascend310p|ascend300v|nvidia|openvino> [install-root]" >&2; exit 2 ;;
 esac
 prefix="${2:-$root/build}"
 staging="$(mktemp -d)"
@@ -22,6 +22,9 @@ for target in "${targets[@]}"; do
     ascend310b|ascend310p)
       chip="${target^^}"
       install -m 0644 "$root/../RUNTIME-ASCEND-310${chip: -1}/scripts/"{cann_env,convert_om}.sh "$module/libexec/"
+      ;;
+    ascend300v)
+      install -m 0644 "$root/../RUNTIME-ASCEND-310P/scripts/"{cann_env,convert_om}.sh "$module/libexec/"
       ;;
     nvidia)
       install -m 0644 "$root/../RUNTIME-NVIDIA/scripts/build_engine.sh" "$module/libexec/"

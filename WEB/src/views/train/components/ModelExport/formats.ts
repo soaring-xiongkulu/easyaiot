@@ -6,6 +6,7 @@ export const exportFormats: Record<string, { label: string; extension: string }>
   bm1688: { label: 'BM1688 · BModel', extension: '.bmodel' },
   ascend310b: { label: '昇腾 310B · OM', extension: '.om' },
   ascend310p: { label: '昇腾 310P · OM', extension: '.om' },
+  ascend300v: { label: '昇腾 300V · OM', extension: '.om' },
   nvidia: { label: 'NVIDIA · TensorRT', extension: '.engine' },
 };
 
