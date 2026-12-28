@@ -35,13 +35,43 @@ CUDA NV12→RGB + Letterbox + Normalize ──┘
 
 ## 严格契约
 
-1. Linux 主机必须提供可用 NVIDIA Driver、CUDA Runtime、TensorRT 10+ 和 FFmpeg CUDA/NVDEC。
+1. Linux 主机必须提供可用 NVIDIA Driver、CUDA Runtime、TensorRT 10+ 和对应平台的硬解组件。
 2. 只接受在目标盒子上构建并验收的静态 `.engine` / `.plan`；输入必须为 `[1,3,H,W]` FP16/FP32，输出支持 `[1,84,N]`、`[1,N,84]` 或融合后 `[1,N,6]`。
 3. 运行时不读取 `.onnx`、`.pt`、`.rknn` 或 `.bmodel`。ONNX 只允许作为离线构建 engine 的输入。
 4. 当前版本只开放 realtime 任务；当前热路径不生成叠框视频和证据图。`enable_rtmp=true` 会失败，不会偷偷调用软件编码。
-5. dGPU 使用 CUDA hwframe；Jetson 必须使用能向 FFmpeg 暴露 CUDA/NVDEC surface 的 JetPack/容器镜像。只有 NVMM/NvBufSurface、没有 CUDA hwframe 的系统会在预检阶段失败，避免“看似硬解、实际回主存”。
+5. 独显使用 FFmpeg CUDA/NVDEC。Jetson Orin 使用 JetPack 的 GStreamer、NvBufSurface 和 CUDA EGL 互操作。
 
-## 在 NVIDIA 盒子上轻松部署
+## Jetson AGX Orin 实机部署
+
+实测环境为 L4T R36.4.3、CUDA 12.6、TensorRT 10.3、SM 8.7。在盒子上用 YOLOv8n FP16、CUDA Graph 和两个进程并发验证了两路 1080p 30 FPS 的本地 RTSP 样例（H.264、H.265 各一路）。30 秒采样结束时，每路解码和推理均为 907 帧，队列丢帧和错误计数均为 0。
+
+构建脚本识别 Tegra 设备树，选择 Jetson 后端。盒子需装有 JetPack 的 CUDA、TensorRT、Multimedia API 和 NVIDIA GStreamer 插件，以及以下编译依赖。
+
+```bash
+sudo apt-get install cmake g++ pkg-config libcurl4-openssl-dev libjsoncpp-dev \
+  libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-tools \
+  gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
+cd RUNTIME-NVIDIA
+./install_linux.sh preflight
+./install_linux.sh build
+./scripts/build_engine.sh ../RUNTIME/models/yolov8n.onnx ./models/yolov8n-nvidia-fp16.engine fp16
+```
+
+Jetson 接受 H.264/H.265 RTSP（TCP）和本地 MP4 路径。运行 `cp config/config.example.ini gate-a.ini`，将副本中的 `rtsp_url`、`model_path` 和 `classes_path` 改为实机地址和绝对路径，执行 `./build/RUNTIME ./gate-a.ini`。本机验证可用 Jetson 上的 MP4 作为输入，关闭告警并留空心跳地址。文件播完会按实时流结束处理。
+
+`nvv4l2decoder` 硬解后，`nvvidconv` 使用 VIC 将块线性图像转为 pitch-linear NV12。帧仍在 NVMM 内，EGL 将 Y、UV 平面映射给 CUDA。每帧持有对应的 GStreamer 样本，推理同步或队列淘汰后释放。配置中的 `decoder_surfaces` 控制转换池大小，`decoder` 中的 CUVID 名称仅适用于独显。
+
+检查 `curl -fsS http://127.0.0.1:8001/metrics`，确认 `decode_ep=jetson-nvv4l2decoder-nvmm-egl`、`compute_capability=8.7`，且 `decoded` 和 `inferred` 持续增长、`errors=0`。验收后可用 `curl -X POST http://127.0.0.1:8001/stop` 停止前台进程。
+
+可在另一终端运行 `tegrastats --interval 1000`，对比拉流前和推理时的读数。NVDEC 对应硬件解码，VIC 对应 NV12 布局转换，GR3D_FREQ 反映 GPU 活动。结合本进程的 `/metrics` 判断推理是否持续运行。CPU 仍负责 RTSP 收包、任务调度和检测框后处理。当前推理使用 GPU 上的 TensorRT FP16 和 CUDA Graph，未启用 DLA。
+
+运行硬件冒烟测试时，提供至少 10 秒的视频或持续可用的 RTSP 流。脚本会关闭告警、启动临时任务、验证解码与推理计数并停止进程。
+
+```bash
+python3 tests/jetson_smoke.py ./models/yolov8n-nvidia-fp16.engine /path/to/sample.mp4
+```
+
+## 通用部署流程
 
 先把 ONNX 在实际盒子上固化成 TensorRT engine。engine 与 GPU 架构和 TensorRT 版本相关，不应从另一台机器盲目复制：
 
