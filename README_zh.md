@@ -358,6 +358,51 @@ sudo bash RUNTIME-ASCEND-310P/install_linux.sh install RUNTIME-ASCEND-310P/confi
 bash RUNTIME-ASCEND-310P/install_linux.sh verify gate-a 8200
 ```
 
+**昇腾 300V（Atlas 300V / Ascend310P3）· 单机部署**
+
+```bash
+# 准备：安装与 Ascend310P3 匹配的 CANN Toolkit、驱动和算子包；平台单机另需 Docker 与 Huawei Ascend Docker Runtime
+bash RUNTIME-ASCEND-310P/install_linux.sh build
+bash RUNTIME-ASCEND-310P/install_linux.sh preflight
+# 期望输出：ASCEND_PREFLIGHT_OK Ascend310P3 VDEC_OK；decoder=auto 优先 DVPP VDEC，不可用时自动回退 FFmpeg 软解码
+
+# 生成 Ascend310P3 的 OM（ATC 需要带 numpy 的 Python；AIPP 输入宽度须为 16 的倍数）
+export PATH=/usr/local/miniconda3/bin:$PATH
+bash RUNTIME-ASCEND-310P/scripts/convert_om.sh RUNTIME/models/yolov8n.onnx RUNTIME-ASCEND-310P/models/yolov8n.om Ascend310P3 images 640 640
+
+# 方式 A：单盒只装 300V 运行时，本机 systemd 拉起任务并验收
+cp RUNTIME-ASCEND-310P/config/config.example.ini RUNTIME-ASCEND-310P/config/gate-a.ini
+# 在 gate-a.ini 中填写 RTSP、model_path、classes_path 和告警/心跳出口（target 可写 ascend300v 或 ascend310p）
+sudo bash RUNTIME-ASCEND-310P/install_linux.sh install RUNTIME-ASCEND-310P/config/gate-a.ini gate-a
+bash RUNTIME-ASCEND-310P/install_linux.sh verify gate-a 8200
+
+# 方式 B：单盒平台闭环（WEB + VIDEO + 300V 运行时；同机完成接入、分析、告警）
+# 银河麒麟 ARM64 用 .scripts/docker/install_linux_kylin.sh，其他 ARM 主机用 install_linux_arm.sh
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=ascend300v bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh status
+```
+
+**昇腾 300V · 集群部署（中心平台 + 多台 300V 算力节点）**
+
+```bash
+# 中心平台：standard / full 任选一档，统一业务、任务编排与告警汇聚
+sudo EASYAIOT_DEPLOY_PROFILE=standard bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh start
+
+# 每台 300V 算力节点：安装 CANN/驱动，编译并发布运行时到 /opt/easyaiot/RUNTIME-ASCEND-310P（不重复部署整套中心平台）
+bash RUNTIME-ASCEND-310P/install_linux.sh build
+bash RUNTIME-ASCEND-310P/install_linux.sh preflight   # 节点侧确认 ASCEND_PREFLIGHT_OK Ascend310P3 VDEC_OK
+bash RUNTIME-ASCEND-310P/scripts/convert_om.sh RUNTIME/models/yolov8n.onnx RUNTIME-ASCEND-310P/models/yolov8n.om Ascend310P3 images 640 640
+sudo bash RUNTIME-ASCEND-310P/install_linux.sh install-runtime
+
+# 中心 WEB「集群管理 → 服务器节点」新建节点并填写 SSH，平台自动安装 Agent 并纳管
+# 中心 WEB「算法任务」新建「实时视频分析（低时延）」→ 运行时选「昇腾 300V · DVPP + AscendCL」
+#   → 选 Ascend310P3 的 OM → 调度策略选「指定节点」并选中 300V 节点 → 启动
+# 告警与任务心跳由节点通过 HTTP 回传中心 VIDEO，N 台盒子按节点横向扩容并行分析路数
+```
+
+**业务价值**：Atlas 300V（飞腾 D2000、银河麒麟 V10 ARM64、Ascend310P3）与昇腾 310P 共用 `RUNTIME-ASCEND-310P` 及 DVPP VDEC / VPC / AIPP + AscendCL 工具链。单机部署把 RTSP 拉流、硬解、预处理、推理和本地告警闭环放在一台盒子上，仅装运行时即可脱离 Docker 与中心平台独立运行，适合隔离网络和无人值守点位；单盒平台版增加 WEB/VIDEO 摄像头接入、任务与模型管理、告警展示，适合门店、产线等单点快速试点。集群部署由一台中心平台（standard/full）统一管理多台 300V 节点的任务、模型与告警；视频在边缘解码分析，仅回传告警、心跳与证据，降低上行带宽和中心算力占用，并满足数据本地化要求。`ascend300v` 产品目标与 `ascend310p` 保持独立，任务与 OM 模型按产品精准路由，同时共用一套运行时源码，避免 310P/300V 版本分叉。实机 300V（飞腾 D2000、银河麒麟 V10 ARM64）已验证 YOLOv8n OM 转换、984 帧完整解码推理零错误，以及 VDEC 探测与 FFmpeg 软解回退。
+
 **接入本机 VIDEO**
 
 在目标主机安装 CANN 和华为 Ascend Docker Runtime，执行对应芯片的 VIDEO 安装命令。在 WEB 新建「实时视频分析（低时延）」任务，选择对应的昇腾运行时、本机部署和匹配的 OM 模型。

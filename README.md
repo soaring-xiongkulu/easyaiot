@@ -362,6 +362,51 @@ sudo bash RUNTIME-ASCEND-310P/install_linux.sh install RUNTIME-ASCEND-310P/confi
 bash RUNTIME-ASCEND-310P/install_linux.sh verify gate-a 8200
 ```
 
+**Ascend 300V (Atlas 300V / Ascend310P3) · standalone deployment**
+
+```bash
+# Prerequisite: install the CANN Toolkit, drivers and operator packages matching Ascend310P3; platform single-box mode also needs Docker and Huawei Ascend Docker Runtime
+bash RUNTIME-ASCEND-310P/install_linux.sh build
+bash RUNTIME-ASCEND-310P/install_linux.sh preflight
+# Expected: ASCEND_PREFLIGHT_OK Ascend310P3 VDEC_OK; decoder=auto uses DVPP VDEC and falls back to FFmpeg when VDEC is unavailable
+
+# Convert an OM for Ascend310P3 (ATC needs Python with numpy; the AIPP input width must be a multiple of 16)
+export PATH=/usr/local/miniconda3/bin:$PATH
+bash RUNTIME-ASCEND-310P/scripts/convert_om.sh RUNTIME/models/yolov8n.onnx RUNTIME-ASCEND-310P/models/yolov8n.om Ascend310P3 images 640 640
+
+# Option A: runtime only on one 300V box; systemd runs the task and verifies the health endpoint
+cp RUNTIME-ASCEND-310P/config/config.example.ini RUNTIME-ASCEND-310P/config/gate-a.ini
+# Set the RTSP URL, model_path, classes_path and alert/heartbeat destination in gate-a.ini (target may be ascend300v or ascend310p)
+sudo bash RUNTIME-ASCEND-310P/install_linux.sh install RUNTIME-ASCEND-310P/config/gate-a.ini gate-a
+bash RUNTIME-ASCEND-310P/install_linux.sh verify gate-a 8200
+
+# Option B: single-box platform loop (WEB + VIDEO + 300V runtime; ingest, analysis and alerts on one host)
+# On Kylin ARM64 use .scripts/docker/install_linux_kylin.sh; on other ARM hosts use install_linux_arm.sh
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=ascend300v bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh status
+```
+
+**Ascend 300V · cluster deployment (central platform + multiple 300V compute nodes)**
+
+```bash
+# Central platform: standard or full; unified business management, task orchestration and alert aggregation
+sudo EASYAIOT_DEPLOY_PROFILE=standard bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh start
+
+# Each 300V compute node: install CANN/drivers, build and publish the runtime to /opt/easyaiot/RUNTIME-ASCEND-310P (no full central platform on the node)
+bash RUNTIME-ASCEND-310P/install_linux.sh build
+bash RUNTIME-ASCEND-310P/install_linux.sh preflight   # Node check: ASCEND_PREFLIGHT_OK Ascend310P3 VDEC_OK
+bash RUNTIME-ASCEND-310P/scripts/convert_om.sh RUNTIME/models/yolov8n.onnx RUNTIME-ASCEND-310P/models/yolov8n.om Ascend310P3 images 640 640
+sudo bash RUNTIME-ASCEND-310P/install_linux.sh install-runtime
+
+# Central WEB: Cluster Management → Server Nodes → add the node with SSH; the platform installs the Agent automatically
+# Central WEB: Algorithm Tasks → new Realtime Video Analysis (Low Latency) → runtime Ascend 300V · DVPP + AscendCL
+#   → choose an OM for Ascend310P3 → schedule policy Specify Node and pick the 300V node → start
+# The node sends alerts and task heartbeats to central VIDEO over HTTP; add more 300V boxes to scale parallel streams
+```
+
+**Business value**: Atlas 300V (Phytium D2000, Kylin V10 ARM64, Ascend310P3) shares `RUNTIME-ASCEND-310P` and the 310P DVPP VDEC / VPC / AIPP + AscendCL toolchain. Standalone deployment keeps RTSP ingest, hardware decode, preprocessing, inference and the local alert loop on one box; runtime-only mode has no Docker or central-platform dependency, suiting isolated networks and unattended sites, while the single-box platform adds WEB/VIDEO camera onboarding, task and model management and alert display for fast store or production-line pilots. Cluster deployment lets one central platform (standard/full) manage nodes, tasks, models and alerts across multiple 300V boxes; video is decoded and analysed at the edge and only alerts, heartbeats and evidence travel upstream, reducing uplink bandwidth and central compute load and supporting data localisation. The `ascend300v` product target stays separate from `ascend310p`, so tasks and OM models are routed to the right product, while one runtime codebase covers both 310P and 300V without version forks. On a real 300V box (Phytium D2000, Kylin V10 ARM64), YOLOv8n OM conversion, full decode/inference of 984 frames with zero errors, VDEC probing and FFmpeg software-decode fallback were validated.
+
 **Run with local VIDEO**
 
 Install CANN and Huawei Ascend Docker Runtime on the target host. Run the VIDEO install command for that chip. In WEB, create a low-latency real-time video analysis task with the matching Ascend target, local scheduling and an OM model for that SoC.

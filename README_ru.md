@@ -358,6 +358,51 @@ sudo bash RUNTIME-ASCEND-310P/install_linux.sh install RUNTIME-ASCEND-310P/confi
 bash RUNTIME-ASCEND-310P/install_linux.sh verify gate-a 8200
 ```
 
+**Ascend 300V (Atlas 300V / Ascend310P3) · автономное развёртывание**
+
+```bash
+# Подготовка: установите CANN Toolkit, драйверы и пакеты операторов для Ascend310P3; для платформенного режима на одном устройстве также нужны Docker и Huawei Ascend Docker Runtime
+bash RUNTIME-ASCEND-310P/install_linux.sh build
+bash RUNTIME-ASCEND-310P/install_linux.sh preflight
+# Ожидаемый вывод: ASCEND_PREFLIGHT_OK Ascend310P3 VDEC_OK; decoder=auto использует DVPP VDEC и при недоступности VDEC переходит на программное декодирование FFmpeg
+
+# Соберите OM для Ascend310P3 (для ATC нужен Python с numpy; ширина входа AIPP должна быть кратна 16)
+export PATH=/usr/local/miniconda3/bin:$PATH
+bash RUNTIME-ASCEND-310P/scripts/convert_om.sh RUNTIME/models/yolov8n.onnx RUNTIME-ASCEND-310P/models/yolov8n.om Ascend310P3 images 640 640
+
+# Вариант A: только runtime на одном устройстве 300V; systemd запускает задачу, проверьте health-эндпоинт
+cp RUNTIME-ASCEND-310P/config/config.example.ini RUNTIME-ASCEND-310P/config/gate-a.ini
+# Укажите в gate-a.ini URL RTSP, model_path, classes_path и получателя оповещений/heartbeat (target может быть ascend300v или ascend310p)
+sudo bash RUNTIME-ASCEND-310P/install_linux.sh install RUNTIME-ASCEND-310P/config/gate-a.ini gate-a
+bash RUNTIME-ASCEND-310P/install_linux.sh verify gate-a 8200
+
+# Вариант B: платформенный контур на одном устройстве (WEB + VIDEO + runtime 300V; приём, анализ и оповещения на одном хосте)
+# На Kylin ARM64 используйте .scripts/docker/install_linux_kylin.sh, на остальных ARM-хостах — install_linux_arm.sh
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=ascend300v bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh status
+```
+
+**Ascend 300V · кластерное развёртывание (центральная платформа + несколько вычислительных узлов 300V)**
+
+```bash
+# Центральная платформа: standard или full; единое управление бизнес-логикой, оркестрация задач и сбор оповещений
+sudo EASYAIOT_DEPLOY_PROFILE=standard bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh start
+
+# Каждый вычислительный узел 300V: установите CANN/драйверы, соберите и опубликуйте runtime в /opt/easyaiot/RUNTIME-ASCEND-310P (полная центральная платформа на узле не нужна)
+bash RUNTIME-ASCEND-310P/install_linux.sh build
+bash RUNTIME-ASCEND-310P/install_linux.sh preflight   # Проверка на узле: ASCEND_PREFLIGHT_OK Ascend310P3 VDEC_OK
+bash RUNTIME-ASCEND-310P/scripts/convert_om.sh RUNTIME/models/yolov8n.onnx RUNTIME-ASCEND-310P/models/yolov8n.om Ascend310P3 images 640 640
+sudo bash RUNTIME-ASCEND-310P/install_linux.sh install-runtime
+
+# Центральный WEB: Управление кластером → Серверные узлы → добавьте узел по SSH; платформа автоматически установит Agent и подключит его
+# Центральный WEB: Алгоритмические задачи → новая «Анализ видео в реальном времени (низкая задержка)» → runtime Ascend 300V · DVPP + AscendCL
+#   → выберите OM для Ascend310P3 → политика планирования «Указанный узел» и выберите узел 300V → запуск
+# Узел передаёт оповещения и heartbeat задач в центральный VIDEO по HTTP; добавляйте блоки 300V для горизонтального масштабирования параллельных потоков
+```
+
+**Бизнес-ценность**: Atlas 300V (Phytium D2000, Kylin V10 ARM64, Ascend310P3) использует общий с Ascend 310P модуль `RUNTIME-ASCEND-310P` и конвейер DVPP VDEC / VPC / AIPP + AscendCL. Автономное развёртывание объединяет приём RTSP, аппаратное декодирование, предобработку, инференс и локальный контур оповещений на одном устройстве; режим только runtime не зависит от Docker и центральной платформы, что подходит для изолированных сетей и необслуживаемых объектов, а платформенный вариант на одном устройстве добавляет подключение камер WEB/VIDEO, управление задачами и моделями и отображение оповещений для быстрого пилота в магазине или на производственной линии. Кластерное развёртывание передаёт одной центральной платформе (standard/full) управление узлами, задачами, моделями и оповещениями нескольких устройств 300V; видео декодируется и анализируется на периферии, а в центр уходят только оповещения, heartbeat и доказательства, что снижает нагрузку на исходящий канал и центральные вычисления и поддерживает локализацию данных. Продуктовая цель `ascend300v` остаётся отдельной от `ascend310p`, чтобы точно маршрутизировать задачи и модели OM, а общий код runtime исключает расхождение версий 310P/300V. На реальном устройстве 300V (Phytium D2000, Kylin V10 ARM64) проверены конвертация YOLOv8n в OM, полное декодирование и инференс 984 кадров без ошибок, а также обнаружение VDEC и резервное программное декодирование FFmpeg.
+
 **Подключение локального VIDEO**
 
 Установите CANN и Huawei Ascend Docker Runtime на целевом узле, затем выполните команду установки VIDEO для своей микросхемы. В WEB создайте задачу анализа видео в реальном времени с малой задержкой и выберите нужную среду Ascend, локальное исполнение и подходящую модель OM.

@@ -358,6 +358,51 @@ sudo bash RUNTIME-ASCEND-310P/install_linux.sh install RUNTIME-ASCEND-310P/confi
 bash RUNTIME-ASCEND-310P/install_linux.sh verify gate-a 8200
 ```
 
+**Ascend 300V(Atlas 300V / Ascend310P3) · 단독 배포**
+
+```bash
+# 준비: Ascend310P3에 맞는 CANN Toolkit, 드라이버, 연산자 패키지 설치, 플랫폼 단일 박스 모드에는 Docker와 Huawei Ascend Docker Runtime도 필요
+bash RUNTIME-ASCEND-310P/install_linux.sh build
+bash RUNTIME-ASCEND-310P/install_linux.sh preflight
+# 예상 출력: ASCEND_PREFLIGHT_OK Ascend310P3 VDEC_OK; decoder=auto는 DVPP VDEC를 우선 사용하고 VDEC를 사용할 수 없으면 FFmpeg 소프트웨어 디코딩으로 폴백
+
+# Ascend310P3용 OM 변환 (ATC는 numpy가 설치된 Python 필요, AIPP 입력 너비는 16의 배수여야 함)
+export PATH=/usr/local/miniconda3/bin:$PATH
+bash RUNTIME-ASCEND-310P/scripts/convert_om.sh RUNTIME/models/yolov8n.onnx RUNTIME-ASCEND-310P/models/yolov8n.om Ascend310P3 images 640 640
+
+# 옵션 A: 한 대의 300V 박스에 런타임만 설치하고 로컬 systemd로 작업 실행 및 검증
+cp RUNTIME-ASCEND-310P/config/config.example.ini RUNTIME-ASCEND-310P/config/gate-a.ini
+# gate-a.ini에 RTSP 주소, model_path, classes_path, 알림/하트비트 수신처를 설정합니다(target은 ascend300v 또는 ascend310p 가능)
+sudo bash RUNTIME-ASCEND-310P/install_linux.sh install RUNTIME-ASCEND-310P/config/gate-a.ini gate-a
+bash RUNTIME-ASCEND-310P/install_linux.sh verify gate-a 8200
+
+# 옵션 B: 단일 박스 플랫폼 폐쇄 루프(WEB + VIDEO + 300V 런타임; 한 호스트에서 수집·분석·알림)
+# Kylin ARM64에서는 .scripts/docker/install_linux_kylin.sh, 기타 ARM 호스트에서는 install_linux_arm.sh 사용
+sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=ascend300v bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh status
+```
+
+**Ascend 300V · 클러스터 배포(중앙 플랫폼 + 다중 300V 컴퓨트 노드)**
+
+```bash
+# 중앙 플랫폼: standard/full 중 선택, 통합 업무·작업 오케스트레이션·알림 집계
+sudo EASYAIOT_DEPLOY_PROFILE=standard bash .scripts/docker/install_linux.sh install
+bash .scripts/docker/install_linux.sh start
+
+# 각 300V 컴퓨트 노드: CANN/드라이버 설치 후 런타임을 /opt/easyaiot/RUNTIME-ASCEND-310P에 빌드·배치(노드에 전체 중앙 플랫폼 중복 배포 불필요)
+bash RUNTIME-ASCEND-310P/install_linux.sh build
+bash RUNTIME-ASCEND-310P/install_linux.sh preflight   # 노드 측 확인: ASCEND_PREFLIGHT_OK Ascend310P3 VDEC_OK
+bash RUNTIME-ASCEND-310P/scripts/convert_om.sh RUNTIME/models/yolov8n.onnx RUNTIME-ASCEND-310P/models/yolov8n.om Ascend310P3 images 640 640
+sudo bash RUNTIME-ASCEND-310P/install_linux.sh install-runtime
+
+# 중앙 WEB: 클러스터 관리 → 서버 노드 → SSH로 노드 추가, 플랫폼이 Agent 자동 설치 및 관리
+# 중앙 WEB: 알고리즘 작업 → 새 실시간 영상 분석(저지연) → 런타임 Ascend 300V · DVPP + AscendCL
+#   → Ascend310P3 OM 선택 → 스케줄링 정책 지정 노드 선택 및 300V 노드 지정 → 시작
+# 알림과 작업 하트비트는 노드가 HTTP로 중앙 VIDEO에 전송, 300V 박스를 추가해 병렬 분석 스트림 확장
+```
+
+**비즈니스 가치**: Atlas 300V(Phytium D2000, Kylin V10 ARM64, Ascend310P3)는 Ascend 310P와 `RUNTIME-ASCEND-310P` 및 DVPP VDEC / VPC / AIPP + AscendCL 툴체인을 공유합니다. 단독 배포는 RTSP 수집, 하드웨어 디코딩, 전처리, 추론, 로컬 알림 폐쇄 루프를 한 대의 박스에 담으며, 런타임 전용 모드는 Docker나 중앙 플랫폼 없이 독립 실행되어 격리 네트워크와 무인 현장에 적합합니다. 단일 박스 플랫폼 버전은 WEB/VIDEO 카메라 등록, 작업·모델 관리, 알림 표시를 더해 매장·생산라인 등 단일 지점의 빠른 검증에 적합합니다. 클러스터 배포는 하나의 중앙 플랫폼(standard/full)이 여러 300V 노드의 작업·모델·알림을 통합 관리하며, 영상은 엣지에서 디코딩·분석하고 알림·하트비트·증거만 전송해 업링크 대역폭과 중앙 컴퓨팅 부담을 줄이고 데이터 현지화 요구를 충족합니다. `ascend300v` 제품 대상은 `ascend310p`와 분리되어 작업과 OM 모델을 제품별로 정확히 라우팅하며, 런타임 소스 코드는 하나로 공유해 310P/300V 버전 분기를 방지합니다. 실제 300V 박스(Phytium D2000, Kylin V10 ARM64)에서 YOLOv8n OM 변환, 984프레임 전체 디코딩·추론 오류 0건, VDEC 감지와 FFmpeg 소프트웨어 디코딩 폴백을 검증했습니다.
+
 **로컬 VIDEO에 연결**
 
 대상 호스트에 CANN과 Huawei Ascend Docker Runtime을 설치한 뒤 칩에 맞는 VIDEO 설치 명령을 실행합니다. WEB에서 저지연 실시간 영상 분석 작업을 만들고 해당 Ascend 런타임, 로컬 배포 및 OM 모델을 선택합니다.
