@@ -120,6 +120,8 @@
       >
         <a-form-item label="目标平台" v-if="selectedFormat === 'rknn'">
           <a-select v-model:value="exportForm.target_platform">
+            <a-select-option value="rk3568">RK3568</a-select-option>
+            <a-select-option value="rk3576">RK3576</a-select-option>
             <a-select-option value="rk3588">RK3588</a-select-option>
             <a-select-option value="rk3566">RK3566</a-select-option>
             <a-select-option value="rk3399">RK3399</a-select-option>

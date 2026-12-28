@@ -346,14 +346,15 @@ function formatTaskTypeLabel(item: { task_type?: string; executor?: string; runt
   const ex = String(item.executor || 'python').toLowerCase();
   if (ex === 'cpp' || ex === 'c++' || ex === 'runtime' || ex === 'cxx') {
     const target = String(item.runtime_target || '').toLowerCase();
-    if (target === 'rk3588') {
-      return `${base}（低时延 · RK3588）`;
+    if (target === 'rk3568' || target === 'rk3576' || target === 'rk3588') {
+      return `${base}（低时延 · ${target.toUpperCase()}）`;
     }
     if (target === 'bm1684' || target === 'bm1688') {
       return `${base}（低时延 · ${target.toUpperCase()}）`;
     }
-    if (target === 'ascend310b' || target === 'ascend310p' || target === 'ascend300v') {
-      return `${base}（低时延 · 昇腾 ${target.slice(-4).toUpperCase()}）`;
+    if (target === 'ascend310b' || target === 'ascend310p' || target === 'ascend300v' || target === 'ascend300iduo') {
+      const label = target === 'ascend300iduo' ? '300I DUO' : target.slice(-4).toUpperCase();
+      return `${base}（低时延 · 昇腾 ${label}）`;
     }
     if (target === 'ascend') return `${base}（低时延 · 昇腾）`;
     return `${base}（低时延）`;

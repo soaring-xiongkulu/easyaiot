@@ -112,7 +112,11 @@ function progressColor(value: number) {
   return '#1677ff';
 }
 
-const runtimeTarget = computed(() => metrics.value?.runtime.target === 'rk3588'
+const runtimeTarget = computed(() => metrics.value?.runtime.target === 'rk3568'
+  ? 'RUNTIME-RK3568 · MPP + RGA + 单核 RKNN NPU'
+  : metrics.value?.runtime.target === 'rk3576'
+  ? 'RUNTIME-RK3576 · MPP + RGA + 双核 RKNN NPU'
+  : metrics.value?.runtime.target === 'rk3588'
   ? 'RUNTIME-RK3588 · MPP + RGA + 三核 RKNN NPU'
   : metrics.value?.runtime.target === 'bm1684'
     ? 'RUNTIME-BM1684 · VPU + BMCV + TPU'
@@ -124,7 +128,9 @@ const runtimeTarget = computed(() => metrics.value?.runtime.target === 'rk3588'
           ? 'RUNTIME-ASCEND-310P · DVPP + AscendCL'
           : metrics.value?.runtime.target === 'ascend300v'
             ? 'RUNTIME-ASCEND-310P · Atlas 300V DVPP + AscendCL'
-            : (metrics.value?.runtime.target || '自动识别'));
+            : metrics.value?.runtime.target === 'ascend300iduo'
+              ? 'RUNTIME-ASCEND-300I-DUO · DVPP + AscendCL'
+              : (metrics.value?.runtime.target || '自动识别'));
 const runtimeStatus = computed(() => metrics.value?.runtime.ready ? `${runtimeTarget.value} 已就绪` : '算法运行时未就绪');
 const hostSummary = computed(() => metrics.value
   ? `${metrics.value.host.hostname} · ${metrics.value.host.architecture} · 已连续运行 ${Math.floor(metrics.value.host.uptimeSec / 3600)} 小时`

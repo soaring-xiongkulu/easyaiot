@@ -184,11 +184,15 @@ const runtimeInfoTaskMode = ref<string>('realtime_cpp');
  * VIDEO 宿主机芯片运行时，只由不带 target 参数的 runtime/info 查询刷新。
  * 编辑已有任务时查询的是任务自身 target，不能覆盖宿主机检测结果。
  */
-type AscendRuntime = 'ascend310b' | 'ascend310p' | 'ascend300v';
-type RuntimeProfile = 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | AscendRuntime | 'generic' | '';
+type AscendRuntime = 'ascend310b' | 'ascend310p' | 'ascend300v' | 'ascend300iduo';
+type RuntimeProfile = 'rk3568' | 'rk3576' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | AscendRuntime | 'generic' | '';
 const hostRuntimeTarget = ref<RuntimeProfile>('');
+function isRockchipRuntime(target: string): boolean {
+  return target === 'rk3568' || target === 'rk3576' || target === 'rk3588';
+}
+
 function isHardwareRuntimeTarget(target: string): boolean {
-  return target === 'rk3588' || isRealtimeOnlyRuntime(target);
+  return isRockchipRuntime(target) || isRealtimeOnlyRuntime(target);
 }
 
 function isRealtimeOnlyRuntime(target: string): boolean {
@@ -200,15 +204,15 @@ function isSophonRuntime(target: string): boolean {
 }
 
 function isAscendRuntime(target?: string): target is AscendRuntime {
-  return target === 'ascend310b' || target === 'ascend310p' || target === 'ascend300v';
+  return target === 'ascend310b' || target === 'ascend310p' || target === 'ascend300v' || target === 'ascend300iduo';
 }
 
 function hardwareRuntimeLabel(target: string): string {
-  if (isAscendRuntime(target)) return `昇腾 ${target.slice(-4).toUpperCase()}`;
+  if (isAscendRuntime(target)) return ({ ascend310b: '昇腾 310B', ascend310p: '昇腾 310P', ascend300v: '昇腾 300V', ascend300iduo: '昇腾 300I DUO' } as Record<AscendRuntime, string>)[target];
   if (target === 'ascend') return '昇腾（历史任务）';
   if (isSophonRuntime(target)) return target.toUpperCase();
   if (target === 'nvidia') return 'NVIDIA';
-  return 'RK3588';
+  return target === 'rk3568' ? 'RK3568' : target === 'rk3576' ? 'RK3576' : 'RK3588';
 }
 
 function placementRuntimeTarget(values: any): string {
@@ -250,7 +254,7 @@ const runtimeVersionBanner = computed(() => {
   const label = scope === 'node' ? (nodeId ? `节点 #${nodeId}` : '指定节点')
     : scope === 'auto' ? '自动调度' : '本机';
   if (scope === 'node' && !nodeId) return '请选择执行节点，以检查该节点的运行时和模型';
-  if (scope === 'node' && formValues.value?.runtime_target === 'ascend') return '请明确选择昇腾 310B、310P 或 300V';
+  if (scope === 'node' && formValues.value?.runtime_target === 'ascend') return '请明确选择昇腾 310B、310P、300V 或 300I DUO';
   if (!info) return `${label}的运行时状态查询中…`;
   if (info.scope === 'auto') return `${label} · ${info.message}`;
   const module = info.module || '运行时';
@@ -373,14 +377,17 @@ const taskModeOptions = [
   { label: '事件抓拍分析（全功能）', value: 'snap' },
   { label: '周期巡检分析（全功能）', value: 'patrol' },
 ];
-const rk3588TaskModeOptions = taskModeOptions.filter((option) => String(option.value).endsWith('_cpp'));
+const rockchipTaskModeOptions = taskModeOptions.filter((option) => String(option.value).endsWith('_cpp'));
 const realtimeCppTaskModeOptions = taskModeOptions.filter((option) => option.value === 'realtime_cpp');
 const ascend310bRuntimeOption = { label: '昇腾 310B · DVPP + AscendCL', value: 'ascend310b' };
 const ascend310pRuntimeOption = { label: '昇腾 310P · DVPP + AscendCL', value: 'ascend310p' };
 const ascend300vRuntimeOption = { label: '昇腾 300V · DVPP + AscendCL', value: 'ascend300v' };
+const ascend300iduoRuntimeOption = { label: '昇腾 300I DUO · DVPP + AscendCL', value: 'ascend300iduo' };
 const bm1684RuntimeOption = { label: 'BM1684 · VPU + BMCV + TPU', value: 'bm1684' };
 const runtimeTargetOptions = [
   { label: '自动（本机识别芯片，远程使用通用运行时）', value: 'auto' },
+  { label: 'RK3568 · MPP + RGA + 单核 RKNN NPU', value: 'rk3568' },
+  { label: 'RK3576 · MPP + RGA + 双核 RKNN NPU', value: 'rk3576' },
   { label: 'RK3588 · MPP + RGA + 三核 RKNN NPU', value: 'rk3588' },
   bm1684RuntimeOption,
   { label: 'BM1688 · VPU + VPSS/BMCV + 双核 TPU', value: 'bm1688' },
@@ -388,6 +395,7 @@ const runtimeTargetOptions = [
   ascend310bRuntimeOption,
   ascend310pRuntimeOption,
   ascend300vRuntimeOption,
+  ascend300iduoRuntimeOption,
   { label: '通用 RUNTIME · ONNX / CUDA', value: 'generic' },
 ];
 const gbChannelOptionMap = ref<Map<string, { deviceId: string; channelId: string; name: string; label: string }>>(new Map());
@@ -472,7 +480,7 @@ function isModelCompatibleWithProfile(model: any, profile: string): boolean {
   if (isAscendRuntime(profile)) return hasOm;
   // 模型元数据缺失时不做猜测，交给后端契约校验
   if (!hasRknn && !hasBmodel && !hasTensorRt && !hasGeneric && !hasOm) return true;
-  if (profile === 'rk3588') return hasRknn;
+  if (isRockchipRuntime(profile)) return hasRknn;
   if (isSophonRuntime(profile)) return hasBmodel;
   if (profile === 'nvidia') return hasTensorRt;
   return (!hasRknn && !hasBmodel && !hasOm) || hasGeneric;
@@ -493,7 +501,7 @@ function modelOptionLabel(model: any, profile: string): string {
     if (model?.runtime_artifacts?.[profile]) return `${base}（已导出原生权重）`;
     if (id > 0 && !isModelCompatibleWithProfile(model, profile)) return `${base}（待校验权重）`;
   }
-  if (profile === 'rk3588' && modelHasRknnWeights(model)) {
+  if (isRockchipRuntime(profile) && modelHasRknnWeights(model)) {
     return `${base}（RKNN）`;
   }
   if (isSophonRuntime(profile) && modelHasBmodelWeights(model)) {
@@ -517,8 +525,8 @@ const availableDbModels = ref<any[]>([]); // 数据库返回的全部业务模�
 const modelMap = ref<Map<number, any>>(new Map()); // 存储完整的模型信息
 
 function modelHelpForProfile(profile: RuntimeProfile): string {
-  if (profile === 'rk3588') {
-    return '请选择内置 yolov8n 或 RK3588 的 .rknn 权重。执行节点可使用已有缓存，也可加载模型库登记的权重。';
+  if (isRockchipRuntime(profile)) {
+    return `请选择内置 yolov8n 或 ${hardwareRuntimeLabel(profile)} 的 .rknn 权重。执行节点可使用已有缓存，也可加载模型库登记的权重。`;
   }
   if (profile === 'bm1684') {
     return '请上传为 BM1684 编译的 .bmodel。使用内置 YOLOv8n 前需先部署对应的 BM1684 模型文件。';
@@ -535,7 +543,7 @@ function modelHelpForProfile(profile: RuntimeProfile): string {
   return '选择要使用的模型列表，模型文件本地没有会自动下载';
 }
 
-/** 全功能任务走 Python/AI，不受本机 RK3588 硬件运行时模型契约限制 */
+/** 全功能任务走 Python/AI，不受本机硬件运行时模型契约限制 */
 function activeModelProfile(target?: string): RuntimeProfile {
   const mode = String(runtimeInfoTaskMode.value || formValues.value?.task_mode || '');
   if (mode && !mode.endsWith('_cpp')) return 'generic';
@@ -543,7 +551,7 @@ function activeModelProfile(target?: string): RuntimeProfile {
     ...formValues.value,
     runtime_target: target ?? formValues.value?.runtime_target,
   });
-  return ['rk3588', 'bm1684', 'bm1688', 'nvidia', 'ascend310b', 'ascend310p', 'ascend300v', 'generic'].includes(effective)
+  return ['rk3568', 'rk3576', 'rk3588', 'bm1684', 'bm1688', 'nvidia', 'ascend310b', 'ascend310p', 'ascend300v', 'ascend300iduo', 'generic'].includes(effective)
     ? effective as RuntimeProfile
     : '';
 }
@@ -1251,7 +1259,7 @@ const [registerForm, { setFieldsValue, validate, resetFields, updateSchema, getF
       componentProps: {
         options: runtimeTargetOptions,
       },
-      helpMessage: 'VIDEO 统一编排任务，下层按芯片运行时执行。RK3588 接受 RKNN，BM1684 / BM1688 接受各自芯片的 BModel，NVIDIA 接受静态 TensorRT engine；专用运行时都不会回退 ONNX 或 CPU。',
+      helpMessage: 'VIDEO 统一编排任务，下层按芯片运行时执行。RK3568 / RK3576 / RK3588 接受各自芯片的 RKNN，BM1684 / BM1688 接受各自芯片的 BModel，NVIDIA 接受静态 TensorRT engine；专用运行时都不会回退 ONNX 或 CPU。',
       ifShow: ({ values }) => String(values.task_mode || '').endsWith('_cpp'),
     },
     {
@@ -2085,7 +2093,7 @@ function applyRuntimeOptions(values: any) {
   const cpp = String(values.task_mode || '').endsWith('_cpp');
   const modes = cpp && isRealtimeOnlyRuntime(target)
     ? realtimeCppTaskModeOptions
-    : cpp && target === 'rk3588' ? rk3588TaskModeOptions : taskModeOptions;
+    : cpp && isRockchipRuntime(target) ? rockchipTaskModeOptions : taskModeOptions;
   const allowedModes = taskModeOptions.filter((option) =>
     modes.some((mode) => mode.value === option.value) || option.value === values.task_mode ||
     !String(option.value).endsWith('_cpp'));
