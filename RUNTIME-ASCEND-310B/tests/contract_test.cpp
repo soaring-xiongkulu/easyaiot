@@ -70,6 +70,11 @@ void mediaContract() {
     const auto expected = is310P ? p310 : b310;
     require(actual.widthAlignment == expected.widthAlignment &&
             actual.decoderChannels == expected.decoderChannels, "incorrect selected DVPP profile");
+    if (!is310P) {
+        const auto b4 = mediaProfileForSoc("Ascend310B4");
+        require(b4.widthAlignment == expected.widthAlignment &&
+                b4.decoderChannels == expected.decoderChannels, "incorrect Ascend310B4 DVPP profile");
+    }
     reject([&] { mediaProfileForSoc(is310P ? "Ascend310B1" : "Ascend310P1"); },
            "sibling Ascend family accepted");
     reject([] { mediaProfileForSoc("Ascend310"); }, "original Ascend 310 accepted");

@@ -1,12 +1,12 @@
 # RUNTIME-ASCEND-310B
 
-面向 Atlas 200I/500 A2 等昇腾 310B 设备的本机实时视频运行时。使用对应的 CANN Toolkit、驱动与算子包。VDEC 通道编号为 0 到 127，`vdec_channel=auto` 时自动选取空闲通道。
+面向 Atlas 200I/500 A2、Orange Pi AIpro 等昇腾 310B 设备（如 `Ascend310B1`、`Ascend310B4`）的本机实时视频运行时。使用对应的 CANN Toolkit、驱动与算子包。VDEC 通道编号为 0 到 127，`vdec_channel=auto` 时自动选取空闲通道。
 
 ## 构建和独立部署
 
 在目标机准备对应芯片的 CANN Toolkit、驱动和算子包。构建需要 C++17、CMake、pkg-config、FFmpeg、libcurl 和 JsonCpp 开发包。从完整仓库构建时可使用仓库里的 cpp-httplib 头文件。只拷贝本模块时，安装提供 `cpp-httplib` pkg-config 配置的开发包，或构建时传入 `-DEASYAIOT_HTTPLIB_DIR=/包含httplib.h的目录`。非默认 CANN 安装可用 `ASCEND_CANN_ENV` 指定 `set_env.sh`。
 
-通过 `npu-smi info` 确认具体 SoC，并用对应型号编译 OM。下列 ATC 命令中的 `Ascend310B1` 是示例型号，请按设备实际型号替换。
+通过 `npu-smi info` 确认具体 SoC，并用对应型号编译 OM。下列 ATC 命令中的 `Ascend310B1` 是示例型号，请按设备实际型号替换（如 `Ascend310B4`）。`atc` 依赖带 numpy 的 Python；若默认 `python3` 缺少 numpy（部分 Orange Pi AIpro 镜像的 `/usr/bin/python3` 未安装），先将带 numpy 的 Python 目录加入 `PATH`，例如 `export PATH=/usr/local/miniconda3/bin:$PATH`，再运行转换脚本。
 
 ```bash
 bash RUNTIME-ASCEND-310B/install_linux.sh build
