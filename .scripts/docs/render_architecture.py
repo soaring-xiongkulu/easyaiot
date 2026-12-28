@@ -1,8 +1,7 @@
-"""Rebuild README diagrams with Python 3, Pillow and Noto Sans CJK SC.
+"""Render the platform and inference diagrams with Pillow and Noto Sans CJK SC.
 
 Run python3 .scripts/docs/render_architecture.py from the repository root.
-Chip targets follow AI/app/services/model_conversion_service.py and
-VIDEO/app/services/{runtime_config_service,runtime_placement_service}.py.
+The three original workflow illustrations (iframe1/3/4) are static assets.
 """
 
 from functools import lru_cache
@@ -13,118 +12,135 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / ".image"
 FONT = Path("/usr/share/fonts/opentype/noto")
-NAVY, INK, TEXT = "#102D52", "#102F53", "#34516D"
-BLUE, TEAL, VIOLET = "#135CC0", "#006F69", "#5844A3"
-SKY, MINT = "#E7F1FF", "#DFF6F1"
-LINE, PAPER, WHITE = "#C7D9EB", "#F3F7FC", "#FFFFFF"
-W, X, S = 1440, 44, 2
-SPAN = W - 2 * X
+NAVY, TEXT, BLUE = "#172C50", "#334D72", "#1C5292"
+BORDER, WHITE, PAPER = "#A6BEDF", "#FFFFFF", "#F4F8FC"
+HEAD, BODY, LIGHT = "#DCE9FA", "#E8F0FB", "#CFE2FC"
+PURPLE, GREEN = "#6738A3", "#006B66"
+S = 2
 
 
 @lru_cache(None)
-def face(size, bold):
+def font(size, bold):
     weight = "Bold" if bold else "Regular"
     return ImageFont.truetype(str(FONT / f"NotoSansCJK-{weight}.ttc"), size * S, index=2)
 
 
-class Chart:
-    def __init__(self, height, title, subtitle, topic):
-        self.image = Image.new("RGB", (W * S, height * S), PAPER)
-        self.pen = ImageDraw.Draw(self.image)
-        self.box(0, 0, W, 128, NAVY)
-        self.box(0, 124, W, 4, "#3DA7FF")
-        self.label(X, 44, title, 40, WHITE, True, 1030)
-        self.label(X, 94, subtitle, 22, "#CEE2FA", limit=1300)
-        self.label(W - X, 44, "EasyAIoT", 29, WHITE, True, right=True)
-        self.label(W - X, 93, topic, 18, "#91DDE6", True, right=True)
-        for y, color in [(50, "#6EACFF"), (40, "#50DCD2"), (30, "#E2F6FF")]:
-            self.pen.polygon(
-                [(x * S, v * S) for x, v in [(1215, y), (1236, y + 9), (1215, y + 18), (1194, y + 9)]], color
-            )
+class Diagram:
+    def __init__(self, height, title, subtitle, width=1800, hardware=""):
+        self.width = width
+        self.image = Image.new("RGB", (width * S, height * S), PAPER)
+        self.draw = ImageDraw.Draw(self.image)
+        self.rect(0, 0, width, 130, NAVY)
+        self.rect(0, 128, width, 2, "#3177C4")
+        if hardware:
+            for i in range(1120, width + 130, 72):
+                self.line([(i, 0), (i - 56, 127)], "#254165", 1)
+            for y in range(28, 128, 32):
+                self.line([(1070, y), (width, y)], "#254165", 1)
+            self.text(50, 47, title, 49, WHITE, True, 1240)
+            self.text(50, 98, subtitle, 23, LIGHT, True, 1330)
+            self.text(width - 50, 64, hardware, 31, WHITE, True, 425, "right")
+        else:
+            self.rect(44, 33, 6, 49, "#89BFF6")
+            self.text(64, 52, title, 45, WHITE, True, 1350)
+            self.text(64, 103, subtitle, 23, LIGHT, limit=1600)
 
-    def label(self, x, y, value, size=21, color=TEXT, bold=False, limit=None, right=False, center=False):
-        f = face(size, bold)
-        l, t, r, b = f.getbbox(value)
-        width = (r - l) / S
-        if (limit and width > limit) or (not right and x + width > W - X + 1):
-            raise ValueError(f"{value} needs {width} at x={x}, available {limit}")
-        self.pen.text(
-            (round(x * S - ((l + r) / 2 if center else r if right else l)), round(y * S - (t + b) / 2)),
-            value,
-            color,
-            font=f,
-        )
+    def text(self, x, y, value, size=21, color=TEXT, bold=False, limit=None, align="left"):
+        f = font(size, bold)
+        left, top, right, bottom = f.getbbox(value)
+        width = (right - left) / S
+        if limit and width > limit:
+            raise ValueError(f"{value} requires {width}px, available {limit}px")
+        start = x - {"left": 0, "right": width, "center": width / 2}[align]
+        if start < 0 or start + width > self.width or y + (bottom - top) / (2 * S) > self.image.height / S:
+            raise ValueError(f"{value} outside diagram at {x},{y}")
+        self.draw.text((round(start * S - left), round(y * S - (top + bottom) / 2)), value, color, font=f)
 
-    def box(self, x, y, w, h, fill=WHITE, border=None, radius=0):
-        self.pen.rounded_rectangle(
+    def rect(self, x, y, w, h, fill=WHITE, border=None, radius=0):
+        self.draw.rounded_rectangle(
             (x * S, y * S, (x + w) * S - 1, (y + h) * S - 1), radius * S, fill, border, S
         )
 
-    def line(self, points, color=LINE, width=2):
-        self.pen.line([(x * S, y * S) for x, y in points], color, width * S, joint="curve")
+    def line(self, points, color=BORDER, weight=2):
+        self.draw.line([(x * S, y * S) for x, y in points], color, weight * S, joint="curve")
 
-    def arrow(self, points, color=BLUE):
+    def arrow(self, points, color=BLUE, dashed=False):
         x, y = points[-1]
         a, b = points[-2]
         dx, dy = (x > a) - (x < a), (y > b) - (y < b)
-        self.line(points[:-1] + [(x - dx * 9, y - dy * 9)], color, 3)
-        wings = [(x - 11 * dx + k * dy, y - 11 * dy + k * dx) for k in (-7, 7)]
-        self.pen.polygon([(x * S, y * S) for x, y in [(x, y)] + wings], color)
+        if dashed:
+            for d in range(0, abs(x - a) + abs(y - b) - 10, 13):
+                self.line([(a + d * dx, b + d * dy), (a + (d + 7) * dx, b + (d + 7) * dy)], color, 2)
+        else:
+            self.line(points[:-1] + [(x - dx * 8, y - dy * 8)], color, 2)
+        wings = [(x - 10 * dx + k * dy, y - 10 * dy + k * dx) for k in (-5, 5)]
+        self.draw.polygon([(a * S, b * S) for a, b in [(x, y)] + wings], color)
 
-    def heading(self, y, title, hint=""):
-        self.box(X, y - 11, 6, 23, BLUE, radius=2)
-        self.label(X + 18, y, title, 25, INK, True, 660)
+    def legend(self):
+        for x, title, dashed in [(self.width - 435, "指令下发", False), (self.width - 222, "数据回传", True)]:
+            self.arrow([(x, 66), (x + 68, 66)], LIGHT, dashed)
+            self.text(x + 82, 66, title, 20, LIGHT)
+
+    def panel(self, x, y, w, h, title, hint="", fill=BODY):
+        self.rect(x, y, w, h, fill, BORDER)
+        self.rect(x + 1, y + 1, w - 2, 49, HEAD)
+        self.line([(x, y + 50), (x + w, y + 50)], BORDER, 1)
+        self.text(x + 18, y + 25, title, 25, NAVY, True, w - 34)
         if hint:
-            self.label(W - X, y, hint, 20, TEXT, right=True, limit=668)
+            self.text(x + w - 18, y + 25, hint, 20, TEXT, False, w - 40, "right")
 
-    def card(self, x, y, w, h, title, *lines, accent=BLUE, fill=WHITE):
-        self.box(x, y, w, h, fill, LINE, 12)
-        top = y + (h - 34 * len(lines)) / 2 - 3
-        self.label(x + 19, top, title, 24, accent, True, w - 36)
+    def node(self, x, y, w, h, title, *lines, fill=WHITE):
+        self.rect(x, y, w, h, fill, BORDER)
+        title_y = y + (h - 29 * len(lines)) / 2 - 2
+        self.text(x + 15, title_y, title, 25, NAVY, True, w - 28)
         for i, value in enumerate(lines):
-            self.label(x + 19, top + 39 + 32 * i, value, 21, TEXT, limit=w - 36)
+            self.text(x + 15, title_y + 35 + 28 * i, value, 21, TEXT, limit=w - 28)
 
-    def row(self, y, cards, h=126, flow=False, reverse=False, x=X, span=SPAN, accent=BLUE):
-        gap = 42 if flow else 16
-        width = (span - gap * (len(cards) - 1)) // len(cards)
-        for i, item in enumerate(cards):
-            left = x + i * (width + gap)
-            self.card(left, y, width, h, *item, accent=accent)
-            if flow and i:
-                ends = [(left - gap + 5, y + h // 2), (left - 5, y + h // 2)]
-                self.arrow(ends[::-1] if reverse else ends, accent)
-
-    def table(self, y, widths, headers, rows, height=64, focus=-1):
-        assert sum(widths) == SPAN
-        self.box(X, y, SPAN, 54, NAVY, radius=9)
-        self.box(X, y + 36, SPAN, 18, NAVY)
-        for i, values in enumerate([headers] + rows):
-            assert len(values) == len(widths)
-            top = y if not i else y + 54 + (i - 1) * height
-            center = top + (height / 2 if i else 27)
+    def strip(self, x, y, w, h, items, fill=WHITE):
+        self.rect(x, y, w, h, fill, BORDER)
+        for i, (name, sub) in enumerate(items):
+            start = x + i * w // len(items)
+            width = x + (i + 1) * w // len(items) - start
             if i:
-                self.box(X, top, SPAN, height, WHITE if i % 2 else "#EAF1FA")
-                self.line([(X, top + height), (W - X, top + height)], LINE, 1)
-            left = X
-            for j, (value, width) in enumerate(zip(values, widths)):
-                color = WHITE if not i else (TEAL if j == focus else INK if j == 0 else TEXT)
-                self.label(left + 17, center, value, 21, color, not i or j in (0, focus), width - 27)
-                left += width
+                self.line([(start, y + 12), (start, y + h - 12)], BORDER, 1)
+            self.text(start + 14, y + h / 2 - 16, name, 24, NAVY, True, width - 24)
+            self.text(start + 14, y + h / 2 + 18, sub, 20, TEXT, limit=width - 24)
 
-    def band(self, y, title, text, accent=TEAL, fill=MINT):
-        self.box(X, y, SPAN, 74, fill, radius=10)
-        self.label(X + 20, y + 37, title, 22, accent, True, 215)
-        self.line([(X + 244, y + 18), (X + 244, y + 56)], accent, 1)
-        self.label(X + 266, y + 37, text, 21, INK, limit=SPAN - 285)
+    def grid(self, x, y, widths, headers, rows, heights, focus=0):
+        rows = [headers] + list(rows)
+        assert len(heights) == len(rows)
+        for i, (row, h) in enumerate(zip(rows, heights)):
+            assert len(row) == len(widths)
+            left = x
+            self.rect(x, y, sum(widths), h, HEAD if i == 0 else WHITE if i % 2 else BODY)
+            for j, (value, w) in enumerate(zip(row, widths)):
+                self.line([(left, y), (left, y + h)], BORDER, 1)
+                emphasis = i == 0 or j == focus
+                self.text(
+                    left + 13,
+                    y + h / 2,
+                    value,
+                    21,
+                    NAVY if not i else BLUE if emphasis else TEXT,
+                    emphasis,
+                    w - 22,
+                )
+                left += w
+            self.line([(left, y), (left, y + h)], BORDER, 1)
+            self.line([(x, y), (left, y)], BORDER, 1)
+            y += h
+        self.line([(x, y), (left, y)], BORDER, 1)
 
-    def save(self, filename, bottom):
-        assert (bottom + 36) * S <= self.image.height, filename
-        result = self.image.crop((0, 0, W * S, (bottom + 36) * S))
+    def footer(self, y, caption):
+        self.line([(44, y), (self.width - 44, y)], BORDER, 1)
+        self.text(44, y + 29, caption, 21, TEXT, limit=self.width - 88)
+
+    def save(self, filename):
         path = OUT / filename
         if path.suffix == ".jpg":
-            result.save(path, quality=90, subsampling=0, optimize=True)
+            self.image.save(path, quality=94, subsampling=0, optimize=True)
         else:
-            result.save(path, optimize=True)
+            self.image.save(path, optimize=True)
 
 
 # Platform, runtime target, binary directory, registered model, execution path.
@@ -138,758 +154,706 @@ CHIPS = [
     ("昇腾 310B1 / 310B4", "ascend310b", "RUNTIME-ASCEND-310B", ".om", "DVPP → VPC → AscendCL"),
     ("昇腾 310P", "ascend310p", "RUNTIME-ASCEND-310P", ".om", "VDEC 探测与软解回退"),
     ("Atlas 300V", "ascend300v", "RUNTIME-ASCEND-310P", ".om", "Ascend310P4 独立目标"),
-    ("Atlas 300I Duo", "ascend300iduo", "RUNTIME-ASCEND-300I-DUO", ".om", "两颗 Ascend310P3 轮询"),
+    ("Atlas 300I Duo", "ascend300iduo", "RUNTIME-ASCEND-300I-DUO", ".om", "双 Ascend310P3 · 按路轮询"),
     ("NVIDIA RTX", "nvidia", "RUNTIME-NVIDIA", ".engine", "NVDEC → CUDA → TensorRT"),
     ("Jetson AGX Orin", "nvidia", "RUNTIME-NVIDIA", ".engine", "NVMM → VIC → EGL"),
 ]
 
 
-def mapping():
-    table_bottom = 304 + 54 + 60 * len(CHIPS)
-    c = Chart(
-        table_bottom + 150,
-        "异构推理运行时与模型映射",
-        "按实际执行设备选择目标，核对运行时目录、权重格式和硬件路径。",
-        "RUNTIME MAP",
-    )
-    c.row(
-        162,
-        [
-            ("VIDEO 解析任务", "选定执行位置与目标芯片"),
-            ("运行环境检查", "核对驱动、SDK 与二进制"),
-            ("模型匹配", "按目标读取权重和类别"),
-            ("RUNTIME 执行", "加载模型并启动视频任务"),
-        ],
-        110,
-        True,
-    )
-    c.table(
-        304,
-        [238, 208, 344, 230, 332],
-        ["设备 / 平台", "运行时目标", "模块目录", "模型", "执行特征"],
-        CHIPS,
-        60,
-        3,
-    )
-    c.band(
-        table_bottom + 26,
-        "共用模块",
-        "Atlas 300V 复用 310P 模块，按独立目标登记模型。RTX 与 Jetson 共用 NVIDIA 模块，在各自设备构建引擎。",
-    )
-    c.save("easyaiot-runtime-architecture.png", table_bottom + 100)
-
-
 def platform():
-    c = Chart(1550, "云边端一体化平台总体架构", "设备接入、模型交付、视频分析与业务联动", "PLATFORM")
-    c.heading(170, "业务应用与运维入口")
-    c.row(
-        202,
+    c = Diagram(1723, "EasyAIoT 总体架构", "从平台入口到现场设备，沿箭头查看控制、模型交付与数据回传", 1960)
+    c.legend()
+    c.rect(44, 150, 1420, 126, WHITE, BORDER)
+    c.text(64, 177, "客户端与业务应用", 25, NAVY, True)
+    c.strip(
+        53,
+        197,
+        1402,
+        76,
         [
-            ("WEB / APP", "任务配置与告警处置"),
-            ("VISUALIZE / TWIN", "组态大屏与数字孪生"),
-            ("PANEL / TERMINAL", "交付、巡检与远程运维"),
-            ("HARNESS / IDEA", "智能助手与在线开发"),
+            ("WEB", "平台管控台"),
+            ("APP", "Android / iOS / HarmonyOS"),
+            ("VISUALIZE", "可视化大屏与组态"),
+            ("TWIN", "三维数字孪生"),
         ],
-        102,
     )
-    c.arrow([(206, 304), (206, 366)])
-    c.label(225, 334, "业务 API", 20, BLUE, True)
-    c.arrow([(1228, 366), (1228, 304)], TEAL)
-    c.label(1208, 334, "状态与告警", 20, TEAL, True, right=True)
-    c.box(X, 366, SPAN, 276, SKY, LINE, 14)
-    c.label(68, 403, "平台服务", 25, INK, True)
-    c.label(242, 403, "DEVICE / iot-gateway     统一鉴权与 API 路由", 22, BLUE, True)
-    c.row(
-        438,
+    c.arrow([(445, 276), (445, 325)])
+    c.text(461, 300, "平台 API", 20, BLUE)
+    c.rect(44, 325, 1420, 558, BODY, BORDER)
+    c.text(66, 355, "平台控制面", 27, NAVY, True)
+    c.rect(65, 383, 1378, 50, HEAD, BORDER)
+    c.text(80, 408, "DEVICE / iot-gateway", 23, NAVY, True)
+    c.text(1426, 408, "API 接入、身份认证与系统管理", 21, TEXT, align="right")
+    modules = [
+        (65, 291, "DEVICE", "设备、物模型与规则", "iot-node · 算力调度"),
+        (421, 308, "VIDEO", "视频接入与流媒体管理", "算法任务编排与模型选用"),
+        (790, 319, "AI", "数据标注与模型训练", "模型登记与导出"),
+        (1131, 312, "POST", "场景规则研判", "生成业务事件"),
+    ]
+    for x, w, name, a, b in modules:
+        c.arrow([(x + w // 2, 433), (x + w // 2, 464)])
+        c.node(x, 464, w, 130, name, a, b)
+    c.arrow([(421, 542), (356, 542)])
+    c.text(388, 520, "调度", 19, BLUE, align="center")
+    c.arrow([(729, 542), (790, 542)])
+    c.text(760, 520, "模型", 19, BLUE, align="center")
+    c.arrow([(575, 594), (575, 623), (1287, 623), (1287, 594)])
+    c.text(922, 608, "编排后处理任务", 19, BLUE, align="center")
+    c.rect(65, 640, 1378, 143, WHITE, BORDER)
+    c.text(80, 667, "MODEL-CONVERTER  模型转换与导出", 24, NAVY, True)
+    c.text(1425, 667, "AI 按型号登记产物，VIDEO 按任务目标取用", 20, TEXT, align="right")
+    for i, (name, model) in enumerate(
         [
-            ("DEVICE / iot-node", "设备管理与规则", "算力节点调度"),
-            ("VIDEO", "视频接入与任务编排", "权重匹配与告警管理"),
-            ("AI", "数据标注与训练", "模型登记与导出"),
-            ("POST", "场景规则研判", "生成业务事件"),
-            ("TRANSFORM", "事件路由与投递", "对接 MES / ERP"),
-        ],
-        126,
-        x=64,
-        span=1312,
-    )
-    c.label(82, 602, "AI", 22, BLUE, True)
-    c.arrow([(123, 602), (184, 602)])
-    c.label(205, 602, "MODEL-CONVERTER   按芯片编译", 22, INK, True)
-    c.arrow([(587, 602), (650, 602)])
-    c.label(670, 602, "AI   登记目标产物", 22, INK, True)
-    c.arrow([(906, 602), (968, 602)])
-    c.label(991, 602, "VIDEO   按任务选用权重", 22, INK, True)
-    c.arrow([(206, 642), (206, 717)])
-    c.label(225, 678, "任务配置、模型与启停指令", 21, BLUE, True)
-    c.arrow([(1228, 717), (1228, 642)], TEAL)
-    c.label(1208, 678, "心跳、遥测、检测结果与告警", 21, TEAL, True, right=True)
-    c.box(X, 717, SPAN, 334, "#E1F4F3", LINE, 14)
-    c.label(68, 754, "边缘执行与现场接入", 25, INK, True)
-    c.label(1370, 754, "RUNTIME   ·   本机执行或指定算力节点", 21, TEAL, True, right=True)
-    c.row(
-        790,
+            ("瑞芯微 RK35 系列", "RKNN Toolkit2 · .rknn"),
+            ("算能 BM1684 / BM1688", "TPU-MLIR · .bmodel"),
+            ("昇腾 / Atlas", "CANN / ATC · .om"),
+            ("NVIDIA / Jetson", "TensorRT · .engine"),
+            ("通用主机", "ONNX / OpenVINO IR"),
+        ]
+    ):
+        x = 65 + i * 276
+        c.rect(x, 690, 274, 39, HEAD)
+        c.text(x + 12, 710, name, 21, NAVY, True, 252)
+        c.text(x + 12, 755, model, 19, BLUE, limit=252)
+        if i:
+            c.line([(x, 689), (x, 782)], BORDER, 1)
+    c.node(65, 797, 677, 70, "HARNESS  ·  平台智能助手与大模型辅助标注")
+    c.node(763, 797, 680, 70, "TRANSFORM  ·  业务数据路由与外部系统联动")
+    for y, section, entries in [
+        (
+            150,
+            "平台基础组件",
+            [
+                ("服务发现与配置", "Nacos"),
+                ("消息与事件", "EMQX / Kafka", "iot-sink / iot-message"),
+                ("数据与检索", "PostgreSQL / Redis", "TDengine / Milvus"),
+                ("媒体与存储", "SRS / ZLMediaKit", "RustFS / NFS"),
+            ],
+        ),
+        (
+            538,
+            "交付、开发与运维",
+            [
+                ("SITE", "官网、选型与下载"),
+                ("PANEL", "交付与现场值守"),
+                ("TERMINAL", "多协议运维终端"),
+                ("IDEA", "在线开发与共创"),
+                ("COMPILE", "构建与安装包"),
+            ],
+        ),
+    ]:
+        c.panel(1490, y, 426, 365 if y == 150 else 345, section)
+        h = 77 if y == 150 else 57
+        for i, (title, *lines) in enumerate(entries):
+            top = y + 50 + i * h
+            c.text(1506, top + 30, title, 20, NAVY, True, 165)
+            for j, line in enumerate(lines):
+                c.text(1683, top + 27 + j * 28, line, 19, TEXT, limit=224)
+            if i:
+                c.line([(1506, top), (1899, top)], BORDER, 1)
+    c.arrow([(205, 883), (205, 987)])
+    c.text(228, 923, "任务、模型与配置下发", 24, BLUE, True)
+    c.text(228, 958, "集群由 iot-node 与 SENTINEL 协同执行", 20)
+    c.arrow([(940, 987), (940, 883)], dashed=True)
+    c.text(965, 923, "视频、遥测、检测结果与告警回传", 24, BLUE, True)
+    c.text(965, 958, "媒体流 → SRS    HTTP → VIDEO    MQTT → iot-sink", 20)
+    c.rect(44, 987, 1872, 458, BODY, BORDER)
+    c.text(65, 1017, "边缘执行与设备接入", 27, NAVY, True)
+    for i, node in enumerate(
         [
-            ("SENTINEL", "节点就绪检查与工作负载管理"),
-            ("RTC", "消费级摄像机桥接与转流"),
-            ("EDGE", "工业协议采集与 MQTT 上报"),
-        ],
-        100,
-        x=64,
-        span=1312,
-        accent=TEAL,
-    )
-    c.row(
-        906,
+            ("SENTINEL", "节点能力探测、工作负载部署与启停"),
+            ("RTC", "消费级摄像头桥接  ·  go2rtc / P2P 转 RTSP"),
+            ("EDGE", "工业采集  ·  Modbus / OPC UA / MQTT"),
+        ]
+    ):
+        c.node(65 + 615 * i, 1049, 600, 90, *node)
+    c.panel(65, 1157, 1830, 266, "RUNTIME  原生视频执行", "按任务目标加载匹配的运行时和权重")
+    c.grid(
+        66,
+        1208,
+        [275, 460, 373, 396, 324],
+        ["算力平台", "执行设备", "推理后端", "运行时模块", "模型与目标"],
         [
-            ("通用主机", "x86_64 / ARM", "ONNX Runtime"),
-            ("瑞芯微", "RK3568 / RK3576", "RK3588  ·  RKNN"),
-            ("算能", "BM1684 / BM1688", "CV186X  ·  BModel"),
-            ("昇腾 / Atlas", "310B / 310P", "300V / 300I Duo"),
-            ("NVIDIA", "RTX 独立显卡", "Jetson AGX Orin"),
+            ("通用主机", "x86_64 / ARM", "ONNX Runtime", "RUNTIME", ".onnx · CPU / CUDA"),
+            (
+                "瑞芯微",
+                "RK3568 / RK3576 / RK3588",
+                "MPP / RGA / RKNN",
+                "RUNTIME-RK3568 / 3576 / 3588",
+                ".rknn · 按板型编译",
+            ),
+            (
+                "算能",
+                "BM1684 / BM1688（CV186X）",
+                "VPU / BMCV / BMRuntime",
+                "RUNTIME-BM1684 / BM1688",
+                ".bmodel · 按芯片编译",
+            ),
+            (
+                "昇腾 / Atlas",
+                "310B / 310P / 300V / 300I Duo",
+                "DVPP / AscendCL",
+                "310B / 310P / 300I-DUO 模块",
+                ".om · 300V 用 310P4",
+            ),
+            (
+                "NVIDIA",
+                "RTX 系列 / Jetson AGX Orin",
+                "NVDEC / CUDA / TensorRT",
+                "RUNTIME-NVIDIA",
+                ".engine · 目标机构建",
+            ),
         ],
-        126,
-        x=64,
-        span=1312,
-        accent=TEAL,
+        [34, 36, 36, 36, 36, 36],
     )
-    c.arrow([(720, 1113), (720, 1051)], TEAL)
-    c.label(743, 1082, "视频流与设备数据", 21, TEAL, True)
-    c.row(
-        1113,
+    c.arrow([(341, 1496), (341, 1445)], dashed=True)
+    c.text(360, 1471, "现场视频与设备数据", 20, BLUE)
+    c.panel(44, 1496, 1872, 131, "现场设备与外部系统")
+    c.strip(
+        45,
+        1547,
+        1870,
+        79,
         [
-            ("摄像机 / NVR", "RTSP · ONVIF · GB28181"),
-            ("消费级摄像机", "P2P 桥接至 RTSP"),
-            ("无人机与机场", "航拍视频与飞行状态"),
-            ("PLC / 仪表 / 传感器", "Modbus · OPC UA · MQTT"),
+            ("IPC / NVR", "GB28181 / ONVIF / RTSP"),
+            ("消费级摄像头", "摄像机、门铃与 P2P 接入"),
+            ("无人机 / 机场", "空中视频与飞行状态"),
+            ("PLC / 仪表 / 传感器", "工业协议与 MQTT"),
+            ("MES / ERP / CRM / WMS", "TRANSFORM 业务联动"),
         ],
-        104,
     )
-    c.heading(1262, "平台基础设施", "按部署规格启用")
-    c.row(
-        1294,
-        [
-            ("注册与消息", "Nacos · EMQX · Kafka"),
-            ("业务数据与检索", "PostgreSQL · Redis", "TDengine · Milvus"),
-            ("媒体与文件", "SRS · ZLMediaKit", "RustFS · NFS"),
-            ("开发与交付", "SITE · COMPILE", "安装包与交付工具"),
-        ],
-        122,
+    c.footer(
+        1650,
+        "部署形态      edge  单机分析       /       mini  站点管理       /       standard  中心调度       /       full  完整业务与外部联动",
     )
-    c.save("easyaiot-platform-architecture.png", 1416)
+    c.save("easyaiot-platform-architecture.png")
 
 
 def delivery():
-    c = Chart(
-        1100,
-        "多芯片模型交付架构",
-        "编译环境按目标独立部署，模型记录保留原始权重与各目标产物。",
-        "MODEL DELIVERY",
+    c = Diagram(1010, "多芯片模型交付架构", "从一次导出到按目标登记权重，再由 VIDEO 匹配执行节点")
+    c.panel(44, 151, 398, 756, "平台导出入口")
+    c.panel(488, 151, 715, 756, "按目标独立部署的编译环境")
+    c.panel(1249, 151, 507, 756, "产物登记与任务部署")
+    c.node(62, 223, 362, 145, "WEB / 已登记模型", "选择 PT 或 ONNX 与类别文件", "指定芯片和校准样本")
+    c.arrow([(243, 368), (243, 427)])
+    c.node(
+        62,
+        427,
+        362,
+        168,
+        "AI 导出编排",
+        "检查目标环境，提交异步任务",
+        "硬件导出按需生成静态 ONNX",
+        "通用 ONNX 由 AI 直接导出",
     )
-    c.row(
-        162,
+    c.arrow([(243, 595), (243, 710)], dashed=True)
+    c.text(258, 652, "进度与错误", 20, BLUE)
+    c.node(62, 710, 362, 143, "导出记录", "查看任务状态与失败原因", "按记录下载已生成的模型")
+    c.arrow([(424, 508), (505, 508)])
+    c.text(508, 233, "MODEL-CONVERTER", 29, NAVY, True)
+    c.text(508, 278, "按目标加载 SDK，在 AI 宿主机或独立容器内运行。", 22)
+    c.grid(
+        506,
+        313,
+        [330, 195, 156],
+        ["目标平台", "编译工具链", "导出产物"],
         [
-            ("WEB 选择模型", "已登记的 PT / ONNX", "指定导出目标与类别"),
-            ("AI 编排导出", "校验参数与校准数据", "提交异步转换任务"),
-            ("MODEL-CONVERTER", "加载目标 SDK", "按型号生成模型文件"),
-            ("AI 登记产物", "保存原模型与目标的关联", "记录状态和失败原因"),
+            ("RK3568 / RK3576 / RK3588", "RKNN Toolkit2", "INT8 .rknn"),
+            ("BM1684", "TPU-MLIR", ".bmodel"),
+            ("BM1688 / CV186X", "TPU-MLIR", "单核 .bmodel"),
+            ("昇腾 310B1 / 310B4", "CANN / ATC", ".om"),
+            ("昇腾 310P", "CANN / ATC", ".om"),
+            ("Atlas 300V · Ascend310P4", "CANN / ATC", ".om"),
+            ("Atlas 300I Duo · 双 310P3", "CANN / ATC", ".om"),
+            ("RTX / Jetson AGX Orin", "TensorRT", ".engine"),
+            ("OpenVINO", "OpenVINO", "IR 压缩包"),
         ],
-        140,
-        True,
+        [49] + [55] * 9,
     )
-    c.heading(353, "模型编译与导出", "同一后缀可对应多个编译目标")
-    c.table(
-        389,
-        [268, 505, 285, 294],
-        ["工具链", "目标芯片 / 平台", "导出产物", "部署约束"],
-        [
-            ("ONNX / OpenVINO", "通用主机 · x86_64 / ARM", ".onnx / IR 压缩包", "按推理后端选择格式"),
-            ("RKNN Toolkit2", "RK3568 / RK3576 / RK3588", "INT8  .rknn", "按板型转换与校准"),
-            ("TPU-MLIR", "BM1684 / BM1688（CV186X）", ".bmodel", "BM1688 单核编译"),
-            ("CANN / ATC", "310B1 / 310B4 / 310P", ".om", "匹配目标 SoC"),
-            ("CANN / ATC", "Atlas 300V · Ascend310P4", ".om", "按 ascend300v 登记"),
-            ("CANN / ATC", "Atlas 300I Duo · 双 Ascend310P3", ".om", "按 ascend300iduo 登记"),
-            ("TensorRT / CUDA", "NVIDIA RTX / Jetson AGX Orin", ".engine", "在目标设备构建"),
-        ],
-        60,
-        2,
+    c.arrow([(1203, 296), (1267, 296)])
+    c.node(
+        1267, 223, 471, 145, "AI 模型与导出记录", "以原模型和芯片目标登记产物", "保存文件位置、类别与模型版本"
     )
-    c.heading(909, "从模型记录到执行节点")
-    c.row(
-        944,
-        [
-            ("AI 模型库", "按原模型与目标登记"),
-            ("VIDEO 解析权重", "读取目标产物与类别"),
-            ("部署前校验", "核对执行位置和文件"),
-            ("RUNTIME 加载", "启动对应芯片的推理任务"),
-        ],
-        108,
-        True,
-        accent=TEAL,
+    c.arrow([(1502, 368), (1502, 460)])
+    c.text(1517, 413, "读取目标产物", 21, BLUE)
+    c.node(1267, 460, 471, 145, "VIDEO 算法任务", "按运行时目标解析权重与类别", "检查节点能力和产物是否可用")
+    c.arrow([(1502, 605), (1502, 710)])
+    c.text(1517, 656, "任务配置与权重", 21, BLUE)
+    c.node(
+        1267, 710, 471, 143, "目标节点 RUNTIME", "加载匹配芯片的模型并启动推理", "结果、心跳和告警回传平台"
     )
-    c.save("easyaiot-model-delivery-architecture.png", 1052)
+    c.footer(
+        933,
+        "同为 .om 文件，Atlas 300V 按 ascend300v 登记，300I Duo 按 ascend300iduo 登记。TensorRT 引擎在目标设备上构建。",
+    )
+    c.save("easyaiot-model-delivery-architecture.png")
 
 
-def deployment():
-    c = Chart(1140, "云边部署与任务调度", "根据部署规格、任务类型与运行时能力选择执行位置。", "DEPLOYMENT")
-    c.heading(175, "部署规格")
-    c.row(
-        209,
+def mapping():
+    table_bottom = 412 + 53 + 54 * len(CHIPS)
+    c = Diagram(
+        table_bottom + 118,
+        "视频任务与异构运行时映射",
+        "按任务目标选择可执行模块，再核对模型格式和设备侧推理路径",
+    )
+    c.panel(44, 151, 1712, 194, "VIDEO 任务准备")
+    for i, node in enumerate(
         [
-            ("edge", "本机视频接入与推理", "本地告警、录像与回放"),
-            ("mini", "站点视频分析与管理", "EMQX 与 iot-sink 汇聚"),
-            ("standard", "中心业务与算力调度", "iot-node 与 SENTINEL"),
-            ("full", "完整业务与外部流转", "可视化与多端应用"),
-        ],
-        134,
-    )
-    c.heading(394, "中心调度与节点执行", "standard / full")
-    for y, left, right, direction, caption in [
-        (
-            430,
-            ("DEVICE / iot-node", "纳管节点，汇总可用资源"),
-            ("SENTINEL", "探测算力、驱动与运行时"),
-            -1,
-            "节点就绪与能力",
-        ),
-        (
-            565,
-            ("WEB / VIDEO / AI", "选择摄像头、运行时与模型"),
-            ("节点工作负载", "读取任务配置，校验目标模型"),
-            1,
-            "任务与配置下发",
-        ),
-        (
-            700,
-            ("VIDEO / iot-sink", "汇聚任务状态、告警与证据索引"),
-            ("通用或专用 RUNTIME", "在目标节点拉流、推理并生成事件"),
-            -1,
-            "心跳与业务事件",
-        ),
-    ]:
-        c.card(X, y, 486, 106, *left)
-        c.card(910, y, 486, 106, *right, accent=TEAL)
-        ends = [(540, y + 65), (900, y + 65)]
-        c.arrow(ends if direction == 1 else ends[::-1], BLUE if direction == 1 else TEAL)
-        c.label(720, y + 34, caption, 21, INK, True, center=True)
-    c.arrow([(1153, 671), (1153, 700)], TEAL)
-    c.heading(855, "执行位置与存储边界")
-    c.row(
-        892,
-        [
-            ("通用主机", "通用 RUNTIME 可按策略", "自动调度或指定节点"),
-            ("专用设备", "按运行时支持选择本机或指定节点", "RTX 与 Jetson 由本机 VIDEO 编排"),
-            ("录像与模型", "录像和抓拍可写本地目录或 NFS", "模型文件按导出记录存入对象存储"),
-        ],
-        137,
-        accent=TEAL,
-    )
-    c.save("easyaiot-edge-deployment-architecture.png", 1029)
-
-
-def rockchip():
-    c = Chart(
-        1000,
-        "瑞芯微 RK3568 / RK3576 / RK3588 推理架构",
-        "视频帧经 MPP 和 RGA 处理后，交给各板型匹配的 RKNN 运行时执行。",
-        "ROCKCHIP",
-    )
-    c.heading(175, "片上视频处理与推理")
-    c.row(
-        211,
-        [
-            ("FFmpeg 解复用", "RTSP / H.264 / H.265", "分离压缩视频码流"),
-            ("MPP 硬件解码", "生成 NV12 帧", "复用 DMA-BUF 缓冲区"),
-            ("RGA 图像预处理", "等比缩放与色彩转换", "写入模型输入缓冲区"),
-            ("RKNN 推理", "NPU 执行目标检测", "解码输出并筛选检测框"),
-        ],
-        142,
-        True,
-    )
-    c.heading(402, "按芯片分配推理任务", "每个运行时使用匹配板型的 .rknn")
-    c.table(
-        440,
-        [217, 314, 282, 539],
-        ["目标芯片", "运行时", "NPU 执行单元", "帧调度方式"],
-        [
-            ("RK3568", "RUNTIME-RK3568", "单核  ·  Core 0", "单个工作实例按队列顺序处理视频帧"),
-            ("RK3576", "RUNTIME-RK3576", "双核  ·  Core 0 / 1", "每模型可配置 1 或 2 个推理工作线程"),
-            ("RK3588", "RUNTIME-RK3588", "三核  ·  Core 0 / 1 / 2", "每核独立队列，优先投递到最短队列"),
-        ],
-        68,
-        2,
-    )
-    c.heading(745, "本地处理与可选的平台接入", "INT8 .rknn  ·  独立任务清单")
-    c.row(
-        784,
-        [
-            ("本地运行", "按视频流监管任务进程", "读取本机清单与模型"),
-            ("带框视频", "按需启用硬件编码", "通过 RTMP 输出检测画面"),
-            ("设备纳管", "MQTT → EMQX → iot-sink", "汇聚设备温度、负载与状态"),
-        ],
-        134,
-        accent=TEAL,
-    )
-    c.save("rk3588/rk3588-architecture.jpg", 918)
-
-
-def sophon():
-    c = Chart(
-        1000,
-        "算能 BM1684 与 BM1688 推理架构",
-        "VPU 硬解后在设备侧预处理，BMRuntime 加载目标芯片的 BModel。",
-        "SOPHON",
-    )
-    c.heading(175, "视频帧处理链路")
-    c.row(
-        210,
-        [
-            ("RTSP 视频流", "H.264 / H.265", "Sophon OpenCV"),
-            ("Sophon VPU", "硬解输出设备帧", "保留 YUV 图像"),
-            ("图像预处理", "等比缩放与填充", "色彩转换与输入量化"),
-            ("BMRuntime", "在 TPU 上执行推理", "汇聚多模型检测结果"),
-        ],
-        136,
-        True,
-    )
-    c.heading(394, "芯片与模型约束", "按目标分别编译 .bmodel")
-    c.row(
-        430,
-        [
-            ("RUNTIME-BM1684", "BM1684 · SoC 或 PCIe 主机", "BMCV 预处理，校验芯片 ID 与模型输入"),
-            ("RUNTIME-BM1688", "BM1688 / CV186X · 双核 TPU", "VPSS / BMCV 预处理，每核加载一份单核模型"),
-        ],
-        134,
-    )
-    c.heading(613, "BM1688 双核分帧", "固定容量队列在拥塞时丢弃旧帧")
-    split(
-        c,
-        650,
-        ("解码队列", "缓存设备帧", "按帧分发任务"),
-        [("TPU Core 0", "独立推理队列与模型实例"), ("TPU Core 1", "独立推理队列与模型实例")],
-        ("结果队列", "合并推理输出", "按任务发布检测结果"),
-    )
-    c.band(878, "事件出口", "集群通过 MQTT 将告警送入 iot-sink，edge 单体可通过 HTTP 将告警直接交给 VIDEO。")
-    c.save("bm1688/bm1688-architecture.png", 952)
-
-
-def ascend():
-    c = Chart(
-        1120,
-        "昇腾与 Atlas 视频推理架构",
-        "按产品目标选择运行时与 OM 模型，每路视频独立绑定进程和解码通道。",
-        "ASCEND",
-    )
-    c.row(
-        164,
-        [
-            ("FFmpeg", "解复用 RTSP 码流", "H.264 / H.265"),
-            ("DVPP VDEC", "设备端视频解码", "输出 NV12 图像"),
-            ("VPC / AIPP", "等比缩放与填充", "色彩转换与归一化"),
-            ("AscendCL", "加载 .om 并异步推理", "CPU 映射检测框"),
-        ],
-        134,
-        True,
-    )
-    c.heading(347, "目标路由与模型匹配", "310P 与 300V 共用模块，按独立目标选择模型")
-    c.table(
-        383,
-        [288, 236, 395, 433],
-        ["设备", "VIDEO 目标", "运行时模块", "模型与设备绑定"],
-        [
-            ("昇腾 310B1 / 310B4", "ascend310b", "RUNTIME-ASCEND-310B", "按实际 310B 型号编译 OM"),
-            ("昇腾 310P", "ascend310p", "RUNTIME-ASCEND-310P", "按目标 SoC 加载一个或多个 OM"),
-            ("Atlas 300V", "ascend300v", "RUNTIME-ASCEND-310P", "Ascend310P4 专用 OM"),
-            ("Atlas 300I Duo", "ascend300iduo", "RUNTIME-ASCEND-300I-DUO", "两颗 Ascend310P3 · 复用 P3 OM"),
-        ],
-        61,
+            ("任务与设备", "选择视频流、执行位置和芯片目标"),
+            ("节点可用性", "检查驱动、SDK 与运行时程序"),
+            ("目标权重", "按芯片查找已登记产物和类别文件"),
+            ("执行进程", "启动视频任务，加载对应权重"),
+        ]
+    ):
+        x = 62 + 430 * i
+        c.node(x, 220, 386, 107, *node)
+        if i:
+            c.arrow([(x - 44, 274), (x, 274)])
+    c.arrow([(255, 345), (255, 412)])
+    c.text(273, 377, "按运行时目标选择下方对应行", 21, BLUE)
+    c.grid(
+        44,
+        412,
+        [325, 251, 475, 252, 409],
+        ["执行设备", "VIDEO 目标", "运行时目录", "权重格式", "硬件路径与约束"],
+        CHIPS,
+        [53] + [54] * len(CHIPS),
         1,
     )
-    c.heading(731, "Atlas 300I Duo 双芯片任务分配", "VIDEO 默认按视频流轮询，每个进程绑定一颗芯片")
-    split(
-        c,
-        770,
-        ("VIDEO 任务编排", "示例为四路视频输入", "每路启动独立进程"),
-        [("device_id = 0", "视频流 A、C  ·  Ascend310P3"), ("device_id = 1", "视频流 B、D  ·  Ascend310P3")],
-        ("结果回传", "HTTP 告警与心跳", "本机健康检查与指标"),
+    c.footer(
+        table_bottom + 32,
+        "Atlas 300V 与 310P 共用运行时模块，模型单独登记。RTX 与 Jetson 使用同一执行模块，各自在目标设备上构建 TensorRT 引擎。",
     )
-    c.band(
-        999,
-        "解码策略",
-        "自动模式优先探测 VDEC，硬解不可用时回退到 FFmpeg 软解。后续图像预处理和推理仍在设备上执行。",
-    )
-    c.save("ascend/ascend-310b-architecture.png", 1073)
+    c.save("easyaiot-runtime-architecture.png")
 
 
-def nvidia():
-    c = Chart(
-        1040,
-        "NVIDIA RTX 与 Jetson 推理架构",
-        "两类设备共用 RUNTIME-NVIDIA，按实际硬件选择解码与显存访问方式。",
-        "NVIDIA",
-    )
-    c.heading(174, "独立显卡主机", "RTX 2080 Ti / 3090 / 4090 D / 5060 Ti")
-    c.row(
-        212,
+# Each stage describes its input processing and the buffer passed to the next stage.
+def pipeline(filename, title, subtitle, badge, device, stages, variants, model, output):
+    c = Diagram(836, title, subtitle, hardware=badge)
+    c.rect(371, 158, 1058, 336, BODY, BORDER, 20)
+    c.text(48, 191, "主机 CPU  ·  视频接入", 25, BLUE, True, 305)
+    c.text(391, 191, device, 25, BLUE, True, 1010)
+    c.text(1441, 191, "主机 CPU  ·  检测后处理", 25, BLUE, True, 326)
+    colors = [BLUE, "#175FB1", GREEN, PURPLE, BLUE]
+    fills = [BODY, "#DEECFF", "#D9F4EF", "#EFE7FA", BODY]
+    if len(stages) != 5:
+        raise ValueError("The inference pipeline expects five stages")
+    for i, (name, action, first, second, result) in enumerate(stages):
+        x = 48 + i * 348
+        c.rect(x + 3, 235, 310, 236, "#D6E2EF", radius=17)
+        c.rect(x, 230, 310, 236, WHITE, BORDER, 17)
+        c.rect(x + 13, 243, 284, 62, fills[i], radius=12)
+        c.text(x + 155, 274, name, 28, colors[i], True, 276, "center")
+        c.text(x + 19, 334, action, 23, NAVY, True, 275)
+        c.text(x + 19, 370, first, 20, TEXT, limit=275)
+        c.text(x + 19, 400, second, 20, TEXT, limit=275)
+        c.line([(x + 18, 421), (x + 292, 421)], BORDER, 1)
+        c.text(x + 19, 442, result, 20, colors[i], True, 275)
+        if i:
+            c.arrow([(x - 36, 347), (x - 2, 347)], "#4B77AC")
+    c.arrow([(1147, 545), (1147, 470)], PURPLE, True)
+    c.arrow([(1595, 470), (1595, 545)], BLUE)
+    c.rect(48, 545, 1006, 239, WHITE, BORDER, 18)
+    for i, (name, *lines) in enumerate(variants):
+        x = 48 + 1006 * i // len(variants)
+        width = 1006 // len(variants)
+        if i:
+            c.line([(x, 565), (x, 765)], BORDER)
+        c.text(x + 21, 586, name, 24, NAVY, True, width - 38)
+        for j, value in enumerate(lines):
+            c.text(x + 21, 636 + j * 36, value, 21, TEXT, limit=width - 36)
+    for x, (name, *lines), accent, fill, stroke in [
+        (1092, model, PURPLE, "#F4EFFB", "#CDB9EA"),
+        (1440, output, NAVY, WHITE, BORDER),
+    ]:
+        c.rect(x, 545, 310, 239, fill, stroke, 18)
+        c.text(x + 20, 586, name, 25, accent, True, 273)
+        for i, value in enumerate(lines):
+            c.text(x + 20, 636 + i * 36, value, 20, TEXT, limit=273)
+    c.save(filename)
+
+
+def silicon():
+    pipeline(
+        "rk3588/rk3588-architecture.jpg",
+        "RK3568 / RK3576 / RK3588 边缘 AI 推理架构",
+        "RUNTIME-RK3568  /  RUNTIME-RK3576  /  RUNTIME-RK3588    ·    按板型独立构建",
+        "Rockchip NPU",
+        "瑞芯微  ·  片上视频与推理通路",
         [
-            ("FFmpeg", "RTSP 解复用", "压缩视频包"),
-            ("NVDEC", "硬件视频解码", "生成 NV12 surface"),
-            ("CUDA 预处理", "缩放、填充与归一化", "直接写入输入张量"),
-            ("TensorRT", "独立 CUDA Stream", "静态引擎用 CUDA Graph"),
+            ("FFmpeg", "RTSP 或本地视频", "解复用 H.264 / H.265", "将压缩包送入 MPP", "压缩视频包"),
+            ("Rockchip MPP", "视频硬件解码", "复用固定容量帧池", "输出 NV12 设备帧", "NV12 DMA-BUF"),
+            ("RGA", "图像预处理", "等比缩放与色彩转换", "写入 RKNN 输入缓冲", "预分配模型输入"),
+            ("RKNN Runtime", "NPU 推理", "按板型和核数调度", "运行 INT8 检测模型", "量化输出张量"),
+            ("YOLO + NMS", "检测后处理", "解析检测框与类别", "还原到原始画面坐标", "检测结果"),
         ],
-        132,
-        True,
-    )
-    c.heading(394, "Jetson AGX Orin", "ARM64 / JetPack")
-    c.row(
-        432,
         [
-            ("GStreamer", "nvv4l2decoder 硬解", "输出 NVMM 设备帧"),
-            ("nvvidconv / VIC", "调整 NV12 内存布局", "保持帧在设备侧"),
-            ("EGL / CUDA", "映射 Y 与 UV 平面", "执行融合预处理"),
-            ("TensorRT", "加载盒端构建的引擎", "在本机 GPU 完成推理"),
+            (
+                "RK3568  ·  单核",
+                "单个推理工作线程",
+                "固定 npu_workers=1",
+                "读取本机任务清单",
+                "按视频流监管进程",
+            ),
+            (
+                "RK3576  ·  双核",
+                "每模型默认两个线程",
+                "分别绑定 Core 0 / 1",
+                "可设置 1 或 2 个线程",
+                "多路视频并行分析",
+            ),
+            (
+                "RK3588  ·  三核",
+                "每核独立任务队列",
+                "优先分配至最短队列",
+                "RGA 绘制检测框",
+                "可选硬件编码推流",
+            ),
         ],
-        132,
-        True,
-        accent=TEAL,
+        ("RKNN 模型", "按芯片转换 .rknn", "使用样本做 INT8 校准", "按板型加载权重", "核对输入尺寸与类别"),
+        ("告警与观测", "本地告警与抓拍", "可选 RTMP 带框视频", "MQTT 上报设备状态", "/health 健康检查"),
     )
-    c.heading(615, "引擎构建与任务启动", "每台设备独立构建和验收")
-    c.row(
-        651,
+    pipeline(
+        "bm1688/bm1688-architecture.png",
+        "BM1684 / BM1688 边缘 AI 推理架构",
+        "RUNTIME-BM1684  /  RUNTIME-BM1688    ·    两种芯片分别构建、编译模型与部署",
+        "SOPHONSDK",
+        "算能 BM1684 / BM1688（CV186X）  ·  设备侧硬件通路",
         [
-            ("ONNX 与类别文件", "确认输入尺寸和类别顺序"),
-            ("目标 GPU 构建", "匹配 GPU 架构与 TensorRT"),
-            ("本机 VIDEO 或独立任务", "指定 .engine 与类别文件"),
-            ("结果与监控", "告警、心跳与运行指标"),
+            ("Sophon OpenCV", "RTSP 视频接入", "Sophon FFmpeg 拉流", "交给硬件解码后端", "压缩视频流"),
+            ("Sophon VPU", "视频硬件解码", "解码 H.264 / H.265", "保留设备侧图像引用", "设备侧 YUV 帧"),
+            ("BMCV / VPP", "设备侧预处理", "等比缩放、填充与转色", "按模型要求转换输入", "模型输入张量"),
+            ("BMRuntime", "TPU 推理", "按目标加载静态 BModel", "复用模型输入输出缓冲", "检测输出张量"),
+            ("YOLO 后处理", "解析检测结果", "按输出格式执行 NMS", "将坐标映射回原图", "原图坐标检测框"),
         ],
-        110,
-        True,
+        [
+            (
+                "RUNTIME-BM1684",
+                "SoC / PCIe 设备，单推理通道",
+                "BMCV 缩放与预处理",
+                "按 BM1684 校验芯片 ID",
+                "加载为 BM1684 编译的 BModel",
+            ),
+            (
+                "RUNTIME-BM1688",
+                "BM1688 / CV186X  ·  双核 TPU",
+                "VPSS / BMCV 处理设备帧",
+                "按帧分发到 Core 0 / Core 1",
+                "每核独立队列与模型实例",
+            ),
+        ],
+        (
+            "BModel 模型",
+            "按型号编译 .bmodel",
+            "BM1688 单核编译",
+            "每个 TPU 核各载入一份",
+            "每路可挂载多个模型",
+        ),
+        (
+            "告警与观测",
+            "MQTT 告警 → iot-sink",
+            "HTTP 回调 → VIDEO",
+            "/health  ·  /metrics",
+            "可选 H.264 推流",
+        ),
     )
-    c.band(
-        796,
-        "推理与内存",
-        "启动时预分配显存，帧队列与结果队列容量固定。每条推理流使用独立的 TensorRT 执行上下文。",
+    pipeline(
+        "ascend/ascend-310b-architecture.png",
+        "昇腾 310B / 310P 与 Atlas 300V / 300I Duo 推理架构",
+        "RUNTIME-ASCEND-310B  /  RUNTIME-ASCEND-310P  /  RUNTIME-ASCEND-300I-DUO",
+        "CANN / ATC",
+        "昇腾设备侧硬件通路   ·   每路视频独立进程，按目标加载 OM",
+        [
+            ("FFmpeg", "RTSP 或本地视频", "解复用 H.264 / H.265", "处理 Annex B 码流", "压缩视频包"),
+            ("DVPP VDEC", "视频硬件解码", "提交压缩帧并管理通道", "自动模式支持软解回退", "NV12 视频帧"),
+            ("DVPP VPC", "设备侧预处理", "等比缩放与填充", "按对齐要求写入缓冲", "NV12 模型输入"),
+            ("AscendCL", "NPU 异步推理", "AIPP 转色与归一化", "复用输入与输出缓冲", "FP32 输出张量"),
+            ("YOLO + NMS", "检测后处理", "按置信度筛选检测框", "去除填充并还原坐标", "原图坐标检测框"),
+        ],
+        [
+            (
+                "昇腾 310B / 310P",
+                "310B1 / 310B4 独立编译",
+                "310B 解码通道 0–127",
+                "310P 解码通道 0–255",
+                "按实际 SoC 选用 OM",
+            ),
+            ("Atlas 300V", "Ascend310P4", "共用 310P 运行时模块", "独立目标 ascend300v", "按 310P4 编译 OM"),
+            (
+                "Atlas 300I Duo",
+                "两颗 Ascend310P3",
+                "VIDEO 按视频流轮询",
+                "一进程绑定一颗芯片",
+                "device_id = 0 或 1",
+            ),
+        ],
+        ("离线模型转换", "ONNX → ATC → .om", "按目标 SoC 编译", "内嵌静态 AIPP", "按产品目标登记权重"),
+        ("HTTP 接口", "/health  ·  /metrics", "任务心跳与告警", "通过 HTTP 上报 VIDEO", "盒端可查询运行状态"),
     )
-    c.band(
-        887,
-        "多站点部署",
-        "各站点由本机 VIDEO 启动任务，中心汇聚告警与状态。原始视频可保留在现场。",
-        BLUE,
-        SKY,
+    pipeline(
+        "nvidia/nvidia-architecture.png",
+        "NVIDIA RTX / Jetson AGX Orin 边缘 AI 推理架构",
+        "RUNTIME-NVIDIA    ·    RTX 2080 Ti / 3090 / 4090 D / 5060 Ti    ·    Jetson AGX Orin",
+        "TensorRT 10+",
+        "NVIDIA GPU  ·  帧保留在设备内存中，主机读取推理结果",
+        [
+            (
+                "RTSP 视频接入",
+                "按主机选择后端",
+                "RTX 使用 FFmpeg",
+                "Jetson 使用 GStreamer",
+                "H.264 / H.265 码流",
+            ),
+            ("NVDEC", "硬件视频解码", "RTX 生成 CUDA surface", "Jetson 输出 NVMM 帧", "设备侧 NV12 图像"),
+            ("CUDA", "融合图像预处理", "缩放、填充和归一化", "直接写入输入张量", "TensorRT 输入张量"),
+            ("TensorRT", "多流并发推理", "每条流独立执行上下文", "静态引擎用 CUDA Graph", "检测输出张量"),
+            ("YOLO + NMS", "检测后处理", "从显存读取推理结果", "还原原图坐标", "检测结果"),
+        ],
+        [
+            (
+                "RTX 独立显卡",
+                "FFmpeg 解复用，NVDEC 硬解",
+                "解码队列传递显存帧引用",
+                "推理结束后释放解码帧",
+                "固定容量队列隔离告警延迟",
+            ),
+            (
+                "Jetson AGX Orin  ·  ARM64 / JetPack",
+                "nvv4l2decoder 硬解至 NVMM",
+                "nvvidconv 调用 VIC 转换帧布局",
+                "EGL 映射 Y 与 UV 平面给 CUDA",
+                "本机 VIDEO 编排，推理留在盒端",
+            ),
+        ],
+        (
+            "TensorRT 模型",
+            "ONNX → .engine / .plan",
+            "按实际 GPU 架构构建",
+            "匹配 TensorRT 版本",
+            "在各自目标设备验收",
+        ),
+        (
+            "告警与观测",
+            "MQTT 告警 → iot-sink",
+            "HTTP 回调 → VIDEO",
+            "任务心跳与告警结果",
+            "/health  ·  /metrics",
+        ),
     )
-    c.save("nvidia/nvidia-architecture.png", 961)
-
-
-def split(c, y, source, branches, sink):
-    """Fan out to two independent execution lanes and merge their outputs."""
-    c.card(X, y, 338, 204, *source)
-    c.card(1058, y, 338, 204, *sink, accent=TEAL)
-    for i, branch in enumerate(branches):
-        mid = y + 46 + 112 * i
-        c.card(476, mid - 46, 488, 92, *branch, accent=TEAL)
-        c.arrow([(382, y + 102), (429, y + 102), (429, mid), (471, mid)])
-        c.line([(964, mid), (1011, mid), (1011, y + 102)], TEAL, 3)
-    c.arrow([(1011, y + 102), (1053, y + 102)], TEAL)
 
 
 def technology():
-    c = Chart(1050, "技术架构与语言分工", "从业务接口、模型编译到原生推理和工业采集", "TECHNOLOGY")
-    for i, (title, role, items) in enumerate(
-        [
-            (
-                "Java",
-                "平台服务与数据集成",
-                [("DEVICE / iot-node", "设备模型、网关与节点调度"), ("TRANSFORM", "业务路由与外部系统投递")],
-            ),
-            (
-                "Python",
-                "模型生命周期与视频编排",
-                [("AI / VIDEO", "标注、训练与算法任务编排"), ("MODEL-CONVERTER", "目标探测与厂商工具链调用")],
-            ),
-            (
-                "C++",
-                "原生视频处理与推理",
-                [("RUNTIME", "通用主机 ONNX 推理"), ("芯片专用运行时", "硬件解码、图像处理与推理")],
-            ),
-            (
-                "Go",
-                "协议桥接与事件研判",
-                [("RTC / POST", "摄像机桥接与场景规则处理"), ("TERMINAL", "多协议终端与远程运维")],
-            ),
-            (
-                "TypeScript",
-                "管控与可视化",
-                [("WEB / APP / SITE", "管理台、移动端与官网"), ("VISUALIZE / TWIN", "可视化组态与数字孪生")],
-            ),
-            (
-                "C#",
-                "工业现场采集",
-                [("EDGE", "采集器插件与本地任务调度"), ("协议接入", "Modbus、OPC UA 与 MQTT")],
-            ),
-        ]
-    ):
-        x, y = X + 456 * (i % 3), 164 + (i // 3) * 263
-        c.box(x, y, 440, 245, WHITE, LINE, 12)
-        c.box(x + 1, y + 1, 438, 62, SKY, radius=11)
-        c.label(x + 17, y + 32, title, 27, BLUE, True)
-        c.label(x + 421, y + 32, role, 20, INK, right=True)
-        for k, (name, desc) in enumerate(items):
-            c.label(x + 19, y + 93 + 84 * k, name, 22, INK, True)
-            c.label(x + 19, y + 128 + 84 * k, desc, 21)
-        c.line([(x + 18, y + 152), (x + 422, y + 152)])
-    c.heading(718, "C++ 推理后端", "按目标硬件独立构建")
-    c.row(
-        752,
-        [
-            ("通用与瑞芯微", "x86_64 / ARM", "RK3568 / RK3576 / RK3588"),
-            ("算能", "BM1684 / BM1688", "CV186X"),
-            ("昇腾与 Atlas", "310B / 310P", "300V / 300I Duo"),
-            ("NVIDIA", "RTX 独显", "Jetson AGX Orin"),
-        ],
-        130,
-        accent=TEAL,
-    )
-    c.band(
-        913,
-        "工程与交付",
-        "SENTINEL 管理节点，COMPILE 构建安装包，PANEL 负责运维，IDEA 与 HARNESS 提供开发工具。",
-    )
-    c.save("iframe2.jpg", 987)
-
-
-def data_flow():
-    c = Chart(1110, "模块数据流转", "控制指令、视频帧、设备遥测与算法事件沿各自的通道流转。", "DATA FLOW")
-    lanes = [
+    c = Diagram(1055, "EasyAIoT 技术架构", "六种主要语言按职责分工，芯片适配集中在 C++ 视频执行层")
+    groups = [
         (
-            "任务控制",
-            "配置与启停",
+            "Java",
+            "平台业务与数据集成",
             [
-                ("WEB", "摄像机与算法任务", "模型、规则与策略"),
-                ("DEVICE / Gateway", "统一 API 入口", "鉴权与转发"),
-                ("VIDEO / AI", "编排视频任务", "按目标匹配模型"),
-                ("RUNTIME", "本机或节点执行", "HTTP 心跳回 VIDEO"),
+                ("DEVICE", "统一网关、设备管理"),
+                ("iot-node", "集群节点与任务调度"),
+                ("TRANSFORM", "业务路由与外部系统对接"),
             ],
         ),
         (
-            "视频媒体",
-            "原画与检测流",
+            "Python",
+            "AI 与视频任务编排",
             [
-                ("摄像机 / NVR", "RTSP / GB28181", "RTC 桥接与无人机"),
-                ("VIDEO / RUNTIME", "接入与原画转发", "可选带框推流"),
-                ("SRS / ZLMediaKit", "分发直播流", "SRS DVR 录像"),
-                ("WEB / APP", "实时预览与分屏", "按索引回放录像"),
+                ("AI", "模型训练、登记与导出编排"),
+                ("VIDEO", "视频接入与算法任务编排"),
+                ("MODEL-CONVERTER", "按目标探测和加载厂商 SDK"),
             ],
         ),
         (
-            "设备遥测",
-            "采集与上报",
+            "C++",
+            "原生视频与推理执行",
             [
-                ("现场设备", "PLC / 仪表 / 传感器", "Modbus / OPC UA"),
-                ("EDGE", "采集与测点映射", "按物模型封装消息"),
-                ("EMQX / iot-sink", "MQTT 消息接入", "归一化与入库"),
-                ("DEVICE / WEB", "设备状态与历史值", "规则处理与展示"),
+                ("RUNTIME", "通用主机 · ONNX Runtime"),
+                ("芯片专用运行时", "RK35 系列、算能、昇腾、NVIDIA"),
+                ("帧级执行", "硬件解码、推理与推流"),
             ],
         ),
         (
-            "算法事件",
-            "检测与告警",
+            "Go",
+            "协议桥接与事件处理",
             [
-                ("RUNTIME", "检测框、抓拍与告警", "携带设备和任务标识"),
-                ("EMQX / iot-sink", "订阅算法总线", "归档与证据关联"),
-                ("数据与媒体存储", "数据库保存索引", "文件系统保存媒体"),
-                ("WEB / APP", "告警查询与回放", "确认与处置"),
+                ("RTC", "go2rtc 摄像头桥接"),
+                ("POST", "推理结果研判与业务事件"),
+                ("TERMINAL", "多协议终端与远程运维"),
+            ],
+        ),
+        (
+            "TypeScript",
+            "管控与可视化",
+            [
+                ("WEB / APP", "Web 管控台与移动端"),
+                ("VISUALIZE / TWIN", "可视化组态与数字孪生"),
+                ("SITE", "官网、硬件选型与下载"),
+            ],
+        ),
+        (
+            "C#",
+            "工业设备采集",
+            [
+                ("EDGE", ".NET 边缘采集与本地调度"),
+                ("采集插件", "Modbus RTU / TCP · OPC UA"),
+                ("云边接入", "MQTT 数据上报"),
             ],
         ),
     ]
-    for i, (title, desc, steps) in enumerate(lanes):
-        y = 165 + i * 183
-        c.box(X, y, 185, 156, SKY if i % 2 == 0 else MINT, radius=11)
-        color = BLUE if i % 2 == 0 else TEAL
-        c.label(X + 19, y + 55, title, 25, color, True)
-        c.label(X + 19, y + 100, desc, 20)
-        c.row(y, steps, 156, True, x=248, span=1148, accent=color)
-    c.band(
-        899,
-        "模型交付",
-        "AI 调用 MODEL-CONVERTER 按芯片导出，VIDEO 选取目标权重，执行节点加载匹配的运行时。",
-        BLUE,
-        SKY,
-    )
-    c.band(991, "edge 单体", "WEB 直接访问 VIDEO，算法告警经 HTTP 在本机落库，录像与抓拍可在现场查阅。")
-    c.save("iframe3.jpg", 1065)
-
-
-def labeling():
-    c = Chart(
-        960, "零样本标注与小模型接力", "首批样本经人工抽检后训练 YOLO，再对剩余图片自动回标。", "LABELING"
-    )
-    c.heading(175, "生成候选标注", "按任务类型选择标注方式")
-    split(
-        c,
-        210,
-        ("WEB 数据集", "上传图片或视频抽帧", "选取首批未标注样本"),
-        [("SAM3 视觉提示", "按目标词生成检测框或掩膜"), ("HARNESS 场景描述", "按动作、关系与条件生成候选框")],
-        ("AI 保存候选结果", "记录识别率与类别", "写入待复核数据集"),
-    )
-    c.arrow([(1227, 414), (1227, 502)])
-    c.label(1250, 458, "人工复核", 21, BLUE, True)
-    c.heading(465, "抽检与训练")
-    c.row(
-        502,
-        [
-            ("AI 登记与绑定", "保存模型版本和权重", "绑定原始数据集"),
-            ("YOLO 训练", "使用审核通过的样本", "跟踪任务与训练结果"),
-            ("WEB 确认样本", "修正类别与标注框", "检查识别率和质量"),
-        ],
-        130,
-        True,
-        True,
-    )
-    c.arrow([(255, 632), (255, 717)], TEAL)
-    c.label(278, 674, "启用接力", 21, TEAL, True)
-    c.row(
+    for i, (title, subtitle, rows) in enumerate(groups):
+        x, y = 44 + i % 3 * 578, 154 + i // 3 * 256
+        c.panel(x, y, 556, 232, title, subtitle, WHITE)
+        for j, (module, duty) in enumerate(rows):
+            top = y + 50 + 60 * j
+            if j:
+                c.line([(x + 16, top), (x + 540, top)], BORDER, 1)
+            c.text(x + 16, top + 30, module, 21, NAVY, True, 219)
+            c.text(x + 234, top + 30, duty, 20, TEXT, limit=316)
+    c.panel(44, 666, 1712, 154, "专用运行时的硬件分工", "按实际执行设备选择模块")
+    c.strip(
+        45,
         717,
+        1710,
+        102,
         [
-            ("小模型回标", "预测剩余图片", "按置信度筛选候选框"),
-            ("人工复核与修订", "抽查难例和误检", "保存修订后的标注"),
-            ("扩充数据集", "合并审核通过的样本", "用于下一轮训练"),
+            ("瑞芯微 RK35 系列", "RK3568 / RK3576 / RK3588"),
+            ("算能", "BM1684 / BM1688 / CV186X"),
+            ("昇腾", "310B / 310P"),
+            ("Atlas", "300V / 300I Duo"),
+            ("NVIDIA", "RTX 系列 / Jetson AGX Orin"),
         ],
-        136,
-        True,
-        accent=TEAL,
     )
-    c.arrow([(1175, 717), (1175, 680), (720, 680), (720, 632)], TEAL)
-    c.label(1194, 677, "再训练", 21, TEAL, True)
-    c.save("iframe4.jpg", 853)
+    c.panel(44, 844, 1712, 155, "交付、开发与运维")
+    c.strip(
+        45,
+        895,
+        1710,
+        103,
+        [
+            ("SENTINEL", "节点就绪检查与工作负载"),
+            ("COMPILE", "构建与安装包"),
+            ("PANEL", "现场交付与值守"),
+            ("IDEA", "在线开发与共创"),
+            ("HARNESS", "平台助手与标注"),
+        ],
+    )
+    c.save("iframe2.jpg")
 
 
-def evidence():
-    c = Chart(
-        1050, "告警与取证联动", "以设备、任务和时间关联检测事件、现场抓拍与录像片段。", "ALERTS & EVIDENCE"
-    )
-    c.heading(174, "告警事件", "启用 DEVICE 事件服务的部署")
-    c.row(
-        208,
+def deployment():
+    c = Diagram(985, "云边部署与任务调度", "从节点能力上报到任务下发与结果回传，按运行时支持选择执行位置")
+    c.legend()
+    c.panel(44, 150, 1712, 195, "部署形态")
+    for i, item in enumerate(
         [
-            ("RUNTIME", "实时、抓拍或巡检", "生成事件与证据引用"),
-            ("MQTT / EMQX", "接收算法事件", "按主题分发消息"),
-            ("iot-sink", "归档告警与关联证据", "写入数据库索引"),
-            ("WEB / 通知", "查询告警并处置", "按配置发送消息"),
-        ],
-        134,
-        True,
-    )
-    c.heading(395, "可选业务处理")
-    c.row(
-        432,
+            ("edge", "单体运行 WEB / VIDEO / RUNTIME", "集群模式作为算力节点接入中心"),
+            ("mini", "站点管理与本地推理", "Gateway / iot-sink / EMQX 汇聚"),
+            ("standard", "业务主干、任务调度与研判", "iot-node / SENTINEL / POST"),
+            ("full", "中心调度与完整业务能力", "增加可视化、多端与对外流转"),
+        ]
+    ):
+        c.node(61 + 425 * i, 218, 403, 108, *item)
+    c.panel(44, 372, 759, 383, "中心平台", "standard / full")
+    c.panel(1026, 372, 730, 383, "纳管的算力节点")
+    for i, (control, edge, label) in enumerate(
         [
             (
-                "POST 场景研判",
-                "standard / full 按任务订阅推理事件",
-                "过滤或生成业务告警，结果经消息总线回到 iot-sink",
+                ("DEVICE / iot-node", "纳管节点，记录硬件能力、负载与就绪状态"),
+                ("SENTINEL", "探测算力、驱动与运行时，定期上报节点资源"),
+                "就绪与能力上报",
             ),
             (
-                "TRANSFORM 业务投递",
-                "full 按规则向 MES、ERP 或 WMS 发送业务事件",
-                "保留交付记录，跟踪投递结果",
+                ("WEB / VIDEO / AI", "选择摄像头、模型与调度策略，核对芯片权重"),
+                ("工作负载", "接收部署指令、配置和权重，启动本机运行时"),
+                "任务部署与启停",
             ),
-        ],
-        136,
-        accent=VIOLET,
+            (
+                ("VIDEO / iot-sink", "接收任务心跳、检测事件、告警与录像索引"),
+                ("通用 / 芯片专用 RUNTIME", "拉流、解码和推理，按任务策略回传结果"),
+                "心跳与业务回传",
+            ),
+        ]
+    ):
+        y = 437 + 103 * i
+        c.node(62, y, 723, 85, *control)
+        c.node(1044, y, 694, 85, *edge)
+        ends = [(804, y + 53), (1025, y + 53)]
+        c.arrow(ends if i == 1 else ends[::-1], dashed=i != 1)
+        c.text(914, y + 30, label, 20, BLUE, align="center")
+    c.panel(44, 779, 1712, 111, "存储边界")
+    c.text(
+        63,
+        857,
+        "录像和抓拍可写入本地目录或共享 NFS。平台对象存储保存模型产物与归档文件，站点可按需独立规划存储节点。",
+        22,
     )
-    c.heading(620, "媒体取证", "按任务与时间定位原始证据")
-    c.row(
-        655,
-        [
-            ("录像与抓拍", "SRS DVR 录像", "RUNTIME 抓拍告警画面"),
-            ("现场媒体文件", "写入本地目录或共享 NFS", "按策略归档到对象存储"),
-            ("媒体索引", "记录设备、任务与时间", "关联告警与媒体位置"),
-            ("WEB 查询与回放", "查看告警图片", "定位相关录像片段"),
-        ],
-        134,
-        True,
-        accent=TEAL,
+    c.footer(
+        917,
+        "通用 RUNTIME 支持自动调度。芯片任务按运行时能力选择本机或指定节点，BM1688、RTX 与 Jetson 由本机 VIDEO 编排。",
     )
-    c.band(829, "edge 单体", "VIDEO 接收本机 HTTP 告警与录像回调，在现场完成告警查询和录像回放。")
-    c.save("iframe1.jpg", 903)
+    c.save("easyaiot-edge-deployment-architecture.png")
 
 
 def topology():
-    c = Chart(
-        1090, "云边端协同架构", "按现场设备的任务入口、管理协议与数据回传方式选择接入路径。", "EDGE TOPOLOGY"
-    )
-    c.heading(174, "中心平台", "按需启用节点调度、设备纳管和事件服务")
-    c.row(
-        212,
+    c = Diagram(978, "云边端协同架构", "从上到下看任务由谁启动，从下到上看哪些数据回到中心")
+    c.legend()
+    c.panel(44, 152, 1712, 178, "中心平台", "三种接入方式可在不同站点并存")
+    c.panel(44, 426, 1712, 309, "现场执行", "视频解码、预处理和推理在任务所在节点完成")
+    c.panel(44, 809, 1712, 115, "现场视频源")
+    for i, (center, down, up, edge, example, source) in enumerate(
         [
-            ("集群管理", "WEB / VIDEO / iot-node", "选择算力节点和任务策略"),
-            ("边缘计算", "WEB / VIDEO / iot-sink", "设备状态、温度与推理管线"),
-            ("业务汇聚", "VIDEO / DEVICE", "共享业务配置与告警查询"),
-        ],
-        141,
-    )
-    for i, (down, up) in enumerate(
-        [("下发任务", "节点能力与心跳"), ("纳管配置", "MQTT 遥测"), ("业务配置", "告警与状态")]
+            (
+                ("集群管理  ·  standard / full", "WEB / VIDEO / iot-node", "选择算力节点和调度策略"),
+                "部署与启停",
+                "就绪与心跳",
+                ("中心调度的算力节点", "SENTINEL 接收任务并拉起 RUNTIME", "按任务目标校验模块、模型和驱动"),
+                ("通用主机与专用节点", "CPU 节点可自动调度，昇腾按目标指定节点"),
+                ("摄像机 / NVR", "RTSP、ONVIF 或 GB28181"),
+            ),
+            (
+                ("边缘计算  ·  mini 及以上", "EMQX / iot-sink / VIDEO", "查看设备温度、负载和推理状态"),
+                "纳管配置",
+                "MQTT 遥测",
+                ("独立运行时盒子", "本机清单配置视频流和模型", "本地服务管理进程，Agent 上报遥测"),
+                ("瑞芯微盒子", "RK3568 / RK3576 / RK3588"),
+                ("门店与园区摄像机", "本地持续检测，按需回传结果"),
+            ),
+            (
+                ("中心业务服务  ·  standard / full", "VIDEO / DEVICE", "集中查询站点状态与业务告警"),
+                "业务配置",
+                "告警与状态",
+                ("本机编排的站点一体机", "在站点 WEB 创建任务", "本机 VIDEO 启动芯片专用运行时"),
+                ("BM1688 / RTX / Jetson AGX Orin", "绑定本机设备和对应的模型文件"),
+                ("工业与移动摄像机", "靠近视频源完成检测与抓拍"),
+            ),
+        ]
     ):
-        x = X + i * 456
-        c.arrow([(x + 40, 353), (x + 40, 455)])
-        c.label(x + 55, 404, down, 20, BLUE, True)
-        c.arrow([(x + 400, 455), (x + 400, 353)], TEAL)
-        c.label(x + 381, 404, up, 20, TEAL, True, right=True)
-    c.row(
-        455,
-        [
-            ("算力节点", "由中心发起任务", "SENTINEL 启动节点工作负载"),
-            ("独立运行时盒子", "本地任务清单负责启动", "MQTT Agent 上报设备状态"),
-            ("站点一体机", "本机 WEB 创建任务", "本机 VIDEO 编排视频与算法"),
-        ],
-        142,
-        accent=TEAL,
-    )
-    c.row(
-        614,
-        [
-            ("通用主机与指定节点", "通用 CPU 节点可自动调度", "昇腾按目标指定执行设备"),
-            ("瑞芯微现场盒子", "RK3568 / RK3576 / RK3588", "可连接 mini 及以上中心"),
-            ("本机专用运行时", "BM1688、RTX、Jetson AGX Orin", "权重按设备匹配或在本机构建"),
-        ],
-        140,
-        accent=TEAL,
-    )
-    for x in (264, 720, 1176):
-        c.arrow([(x, 829), (x, 754)], TEAL)
-        c.label(x + 20, 790, "现场视频", 20, TEAL, True)
-    c.row(
-        829,
-        [
-            ("摄像机与 NVR", "按任务就近拉流"),
-            ("门店与园区摄像机", "本地持续检测"),
-            ("工业与移动摄像机", "本机解码、预处理与推理"),
-        ],
-        103,
-    )
-    c.band(
-        963,
-        "离线部署",
-        "仅在现场运行时，可使用独立任务配置或 edge 单体。接入中心后，按部署方式回传告警、遥测或心跳。",
-    )
-    c.save("iframe5.png", 1037)
+        x = 62 + i * 566
+        c.node(x, 215, 542, 101, *center)
+        c.arrow([(x + 80, 330), (x + 80, 426)])
+        c.text(x + 96, 378, down, 21, BLUE, True)
+        c.arrow([(x + 462, 426), (x + 462, 330)], dashed=True)
+        c.text(x + 446, 378, up, 21, BLUE, True, align="right")
+        c.node(x, 493, 542, 118, *edge)
+        c.arrow([(x + 271, 611), (x + 271, 636)])
+        c.node(x, 636, 542, 82, *example)
+        c.arrow([(x + 130, 809), (x + 130, 735)], dashed=True)
+        c.text(x + 148, 773, "现场视频", 20, BLUE)
+        c.text(x + 9, 891, source[0] + "  ·  " + source[1], 20, TEXT, limit=532)
+        if i:
+            c.line([(x - 12, 867), (x - 12, 914)], BORDER, 1)
+    c.save("iframe5.png")
 
 
 if __name__ == "__main__":
-    runtime_dirs = {row[2] for row in CHIPS}
-    available_dirs = {path.name for path in ROOT.glob("RUNTIME*") if path.is_dir()}
+    runtime_dirs = {item[2] for item in CHIPS}
+    available_dirs = {p.name for p in ROOT.glob("RUNTIME*") if p.is_dir()}
     if runtime_dirs != available_dirs:
         raise ValueError(f"Check runtime map against repository: {runtime_dirs ^ available_dirs}")
     platform()
     mapping()
-    rockchip()
-    sophon()
-    ascend()
-    nvidia()
+    silicon()
     delivery()
     deployment()
     technology()
-    data_flow()
-    labeling()
-    evidence()
     topology()

@@ -95,8 +95,6 @@ The platform comprises core modules including <strong>WEB, APP, DEVICE, EDGE, SE
 | **NVIDIA GPU** (RTX 2080 Ti / 3090 / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA`; TensorRT `.engine` | NVDEC hardware decode, fused CUDA preprocessing, TensorRT + CUDA Graph | Upgrade existing GPU servers/workstations; high-compute, high-accuracy multi-stream inference and on-premises deployment |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack; on-box TensorRT `.engine` | On-device `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` pipeline | Robotics, drones, mobile inspection, and weak-network sites; data stays on-box, low latency, network-resilient |
 
-![Hardware, runtime targets and model artifacts](.image/easyaiot-runtime-architecture.png)
-
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
 <strong>Platform-level business value:</strong> One WEB/VIDEO/DEVICE business foundation plus one model-export and task-orchestration workflow abstracts away differences in SDKs, decoding, and inference across chips. New sites choose silicon by cost, power, compute, and compliance; later expansion or hardware replacement requires no rebuild of business systems. Export models once, convert for the target chip, schedule tasks uniformly, and aggregate alerts centrally—significantly lowering integration, operations, and migration costs for mixed-chip deployments.
 </p>
@@ -1284,6 +1282,8 @@ SAM3 uses target terms to propose boxes or masks on an initial batch of images. 
 AI manages asynchronous exports and registers completed chip artifacts by source model and target. Each compiler environment can be deployed independently. VIDEO resolves the weights and labels for the selected runtime when preparing an algorithm task.
 
 ![Multi-chip model delivery](.image/easyaiot-model-delivery-architecture.png)
+
+[Hardware, runtime targets and model artifacts](.image/easyaiot-runtime-architecture.png)
 
 <a name="architecture-deployment"></a>
 

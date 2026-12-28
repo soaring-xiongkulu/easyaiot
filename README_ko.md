@@ -95,8 +95,6 @@ EasyAIoT는 통합 데이터·이벤트 기반 위에서 현장 장치, 엣지 �
 | **NVIDIA GPU** (RTX 2080 Ti / 3090 / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA`; TensorRT `.engine` | NVDEC 하드웨어 디코딩, CUDA 융합 전처리, TensorRT + CUDA Graph | 기존 GPU 서버/워크스테이션 업그레이드; 고성능·고정밀 다중 스트림 추론과 프라이빗 배포 |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack; 박스에서 TensorRT `.engine` 빌드 | `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` 로컬 파이프라인 | 로봇·드론·이동 점검·약한 네트워크 현장; 데이터는 박스 안에, 저지연, 단절 내성 |
 
-![칩별 런타임과 모델 파일 대응표](.image/easyaiot-runtime-architecture.png)
-
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
 <strong>플랫폼 차원의 비즈니스 가치:</strong> 하나의 WEB/VIDEO/DEVICE 업무 기반과 하나의 모델 내보내기·작업 오케스트레이션 흐름이 칩별 SDK, 디코딩, 추론 차이를 추상화합니다. 새 현장은 비용·전력·컴퓨팅·컴플라이언스 요구에 따라 칩을 선택하고, 이후 확장이나 하드웨어 교체 시에도 업무 시스템을 다시 만들 필요가 없습니다. 모델을 한 번 내보내고 대상 칩에 맞춰 변환하며, 작업을 통합 스케줄링하고 알림을 한곳에 모아 멀티 칩 혼합 배포의 통합·운영·마이그레이션 비용을 크게 절감합니다.
 </p>
@@ -1264,6 +1262,8 @@ SAM3는 대상 단어를 바탕으로 첫 이미지 묶음의 후보 상자나 �
 AI는 내보내기를 비동기로 처리하고 완료된 칩별 결과물을 원본 모델과 대상별로 등록합니다. 컴파일 환경은 대상별로 독립 배포할 수 있습니다. VIDEO는 알고리즘 작업을 준비할 때 선택한 런타임에 맞는 가중치와 클래스 정보를 가져옵니다.
 
 ![멀티칩 모델 배포](.image/easyaiot-model-delivery-architecture.png)
+
+[칩별 런타임과 모델 파일 대응표](.image/easyaiot-runtime-architecture.png)
 
 <a name="architecture-deployment"></a>
 

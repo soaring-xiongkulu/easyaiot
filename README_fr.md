@@ -95,8 +95,6 @@ La plateforme comprend notamment les modules <strong>WEB, APP, DEVICE, EDGE, SEN
 | **NVIDIA GPU** (RTX 2080 Ti / 3090 / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA` ; TensorRT `.engine` | Décodage matériel NVDEC, prétraitement CUDA fusionné, TensorRT + CUDA Graph | Mise à niveau de serveurs/postes GPU existants ; inférence multi-flux à haute puissance et haute précision, déploiement privé |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack ; `.engine` TensorRT construit sur le boîtier | Pipeline local `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` | Robotique, drones, inspection mobile et sites à réseau faible ; données confinées au boîtier, faible latence, tolérance aux coupures |
 
-![Correspondance entre puces, environnements d’exécution et modèles](.image/easyaiot-runtime-architecture.png)
-
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
 <strong>Valeur métier de la plateforme :</strong> une base métier WEB/VIDEO/DEVICE unique et un flux unique d'export de modèles et d'orchestration des tâches masquent les différences de SDK, de décodage et d'inférence entre puces. Les nouveaux sites choisissent leur puce selon le coût, la consommation, la puissance de calcul et la conformité ; toute extension ou tout remplacement matériel ultérieur ne demande pas de refaire les applications métier. Exporter une fois un modèle, le convertir pour la puce cible, planifier les tâches et agréger les alertes de manière uniforme réduit nettement les coûts d'intégration, d'exploitation et de migration des déploiements multi-puces.
 </p>
@@ -1263,6 +1261,8 @@ SAM3 propose des cadres ou des masques pour un premier lot d’images à partir 
 AI gère les exports asynchrones et rattache chaque fichier produit au modèle source et à la puce cible. Chaque environnement de compilation se déploie indépendamment. VIDEO sélectionne les poids et les classes adaptés au runtime lors de la préparation d’une tâche d’analyse.
 
 ![Livraison de modèles pour plusieurs types de puces](.image/easyaiot-model-delivery-architecture.png)
+
+[Correspondance entre puces, environnements d’exécution et modèles](.image/easyaiot-runtime-architecture.png)
 
 <a name="architecture-deployment"></a>
 

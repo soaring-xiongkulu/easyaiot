@@ -95,8 +95,6 @@ EasyAIoT 以统一数据与事件底座贯通现场设备、边缘执行、平�
 | **NVIDIA GPU**（RTX 2080 Ti / 3090 / 4090 D / 5060 Ti） | `RUNTIME-NVIDIA`；TensorRT `.engine` | NVDEC 硬解、CUDA 融合预处理、TensorRT + CUDA Graph | 存量 GPU 服务器/工作站升级；高算力、高精度多路推理与私有化部署 |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack；盒端构建 TensorRT `.engine` | `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` 本机流水线 | 机器人、无人机、移动巡检与弱网现场；数据不出盒、低时延、耐断网 |
 
-![芯片、运行时目标与模型产物映射](.image/easyaiot-runtime-architecture.png)
-
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
 <strong>平台级业务价值：</strong>一套 WEB/VIDEO/DEVICE 业务底座 + 一套模型导出与任务编排流程，屏蔽不同芯片的 SDK、解码与推理差异；新点位可按成本、功耗、算力和合规要求选芯片，后续扩容或替换硬件时无需重做业务系统。模型一次导出、按目标芯片转换，任务统一调度，告警统一汇聚，显著降低多芯片混合部署的集成、运维与迁移成本。
 </p>
@@ -1327,6 +1325,8 @@ SAM3 按目标词为首批图片生成候选框或掩膜。HARNESS 接收自然�
 AI 异步执行导出任务，将成功的芯片产物按原模型和目标型号登记。各编译环境可独立部署，VIDEO 在准备算法任务时按选定运行时解析权重和类别。
 
 ![多芯片模型交付](.image/easyaiot-model-delivery-architecture.png)
+
+[芯片、运行时目标与模型产物映射](.image/easyaiot-runtime-architecture.png)
 
 <a name="architecture-deployment"></a>
 
