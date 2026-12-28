@@ -255,6 +255,10 @@ public final class RuntimeCppDeployUtil {
 
     public static HardwareRuntime hardwareRuntime(String target) {
         return switch (target) {
+            case "rk3568" -> new HardwareRuntime("RUNTIME-RK3568", "rknn",
+                    "yolov8n-rk3568-int8.rknn", "rk3568_preflight.sh");
+            case "rk3576" -> new HardwareRuntime("RUNTIME-RK3576", "rknn",
+                    "yolov8n-rk3576-int8.rknn", "rk3576_preflight.sh");
             case "rk3588" -> new HardwareRuntime("RUNTIME-RK3588", "rknn",
                     "yolov8n-rk3588-int8.rknn", "rk3588_preflight.sh");
             case "bm1684" -> new HardwareRuntime("RUNTIME-BM1684", "bmodel",
@@ -266,6 +270,7 @@ public final class RuntimeCppDeployUtil {
             case "ascend310b" -> new HardwareRuntime("RUNTIME-ASCEND-310B", "om", "yolov8n.om", "");
             case "ascend310p" -> new HardwareRuntime("RUNTIME-ASCEND-310P", "om", "yolov8n.om", "");
             case "ascend300v" -> new HardwareRuntime("RUNTIME-ASCEND-310P", "om", "yolov8n.om", "");
+            case "ascend300iduo" -> new HardwareRuntime("RUNTIME-ASCEND-300I-DUO", "om", "yolov8n.om", "");
             default -> throw new IllegalArgumentException("不支持的芯片运行时");
         };
     }

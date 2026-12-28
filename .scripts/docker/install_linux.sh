@@ -27,10 +27,12 @@
 #   check      - 检查 Docker 和 Docker Compose 安装状态
 #   profile    - 显示当前部署形态与服务范围
 #   site [子命令] - 官方网站 SITE 独立部署
+#   rk3576 [子命令] - RUNTIME-RK3576 盒子独立部署
+#   rk3568 [子命令] - RUNTIME-RK3568 盒子独立部署
 #   rk3588 [子命令] - RUNTIME-RK3588 盒子独立部署（不启动其他模块）
 #   bm1684 / bm1688 [子命令] - Sophon 硬件运行时独立部署（不启动其他模块）
 #   nvidia [子命令] - RUNTIME-NVIDIA 盒子独立部署（不启动其他模块）
-#   ascend310b / ascend310p / ascend300v [子命令] - 部署对应芯片的昇腾运行时
+#   ascend310b / ascend310p / ascend300v / ascend300iduo [子命令] - 部署对应芯片的昇腾运行时
 #   mobile [子命令] - 移动端 APP 三端打包（Android/iOS/HarmonyOS）：status|build|bump|artifacts|clean（委托 .scripts/docker/mobile.sh）
 #   runtime|runtime-integrated - 兼容别名：等价于 install 中选择「云边一体形态」
 #   build-runtime-cpp [target] - RUNTIME C++ 离线包矩阵构建（容器内按 OS 编译，与 COMPILE 对齐）
@@ -2274,7 +2276,8 @@ show_help() {
     echo "  3) 官网 — SITE 官方网站独立部署"
     echo "  4) 移动端 — APP 三端打包（Android/iOS/HarmonyOS）"
     echo "  5) RK3588 — 边缘 AI 盒子独立部署"
-    echo "  6) BM1688 — 算丰边缘 AI 盒子独立部署"
+    echo "  6) RK3576 — 边缘 AI 盒子独立部署"
+    echo "  7) RK3568 — 边缘 AI 盒子独立部署"
     echo ""
     echo "可用命令:"
     echo "  install         - 安装并启动所有服务（首次运行）"
@@ -2298,6 +2301,8 @@ show_help() {
     echo "  check           - 检查 Docker 和 Docker Compose 安装状态"
     echo "  profile         - 显示当前部署形态与服务范围"
     echo "  site [子命令]   - 官方网站 SITE 独立部署（默认 install）"
+    echo "  rk3576 [子命令] [任务清单或任务ID] - RK3576 盒子独立部署"
+    echo "  rk3568 [子命令] [任务清单或任务ID] - RK3568 盒子独立部署"
     echo "  rk3588 [子命令] [任务清单或任务ID] - RK3588 盒子独立部署（不依赖其他模块）"
     echo "  bm1684 [子命令] [参数] - BM1684 独立部署"
     echo "  bm1688 [子命令] [参数] - BM1688 盒子独立部署（不依赖其他模块）"
@@ -2305,6 +2310,7 @@ show_help() {
     echo "  ascend310b [子命令] [参数] - 昇腾 310B 独立部署"
     echo "  ascend310p [子命令] [参数] - 昇腾 310P 独立部署"
     echo "  ascend300v [子命令] [参数] - Atlas 300V 独立部署（共用 RUNTIME-ASCEND-310P）"
+    echo "  ascend300iduo [子命令] [参数] - 昇腾 300I DUO 独立部署"
     echo "  mobile [子命令] - 移动端 APP 三端打包管理（委托 .scripts/docker/mobile.sh）"
     echo "  build-runtime-cpp [target|--all|--compile-target NAME] - RUNTIME C++ 离线包矩阵构建"
     echo "  preflight-runtime-cpp [--node N | os_family [arch]] - 分发前预检本地 tarball"
@@ -2320,12 +2326,12 @@ show_help() {
     echo "  也可直接: cd SITE && ./install_linux.sh <子命令>"
     echo "  默认端口: http://localhost:8090"
     echo ""
-    echo "RK3588 子命令（./install_linux.sh rk3588 <子命令>）:"
+    echo "RK3568 / RK3576 / RK3588 子命令（./install_linux.sh <芯片> <子命令>）:"
     echo "  install <清单> | update [清单] | config-check <清单> | probe <清单|任务ID> | list"
     echo "  start | stop | restart | status | logs | verify（这些命令可再跟任务ID）"
     echo "  test-feed <install|start|stop|status|uninstall>（本机 GStreamer RTSP 测试流）"
     echo "  preflight | deps | build | uninstall"
-    echo "  只部署 RUNTIME-RK3588；不启动 WEB / AI / VIDEO / MQTT / Docker 等其他模块"
+    echo "  只部署所选芯片的独立模块；不启动 WEB / AI / VIDEO / MQTT / Docker 等其他模块"
     echo "  清单约定: 多路 RTSP + 模型库；每路任务可绑定一个或多个 RKNN 模型"
     echo "  部署/启动前自动探测 RTSP 连通性与视频编码，失败会给出修改位置与修复命令"
     echo ""
@@ -2368,9 +2374,9 @@ show_help() {
     echo "  GATEWAY_URL                  - 云边一体：中心网关地址（如 http://192.168.1.10:48080）"
     echo "  MQTT_BROKER_URLS             - 云边一体：中心消息总线地址"
     echo "  EASYAIOT_RUNTIME_INSTALL_DIR - 云边一体：边缘算力安装目录（默认 /opt/easyaiot/RUNTIME）"
-    echo "  EASYAIOT_RK3588_MANIFEST     - RK3588 独立部署：多流多模型任务清单路径"
-    echo "  EASYAIOT_RK3588_SKIP_STREAM_CHECK=1 - RK3588 暂时跳过 RTSP 预检（仅建议摄像头离线时安装用）"
-    echo "  EASYAIOT_RK3588_RTSP_URL / MODEL_PATH / MODEL_URL - 旧版单任务参数（仅兼容）"
+    echo "  EASYAIOT_RK3568/RK3576/RK3588_MANIFEST - 对应芯片独立部署：多流多模型任务清单路径"
+    echo "  EASYAIOT_RK3568/RK3576/RK3588_SKIP_STREAM_CHECK=1 - 暂时跳过 RTSP 预检（仅建议摄像头离线时安装用）"
+    echo "  EASYAIOT_RK3568/RK3576/RK3588_RTSP_URL / MODEL_PATH / MODEL_URL - 旧版单任务参数（仅兼容）"
     echo "  EASYAIOT_VERIFY_ALERT_ON_VERIFY=0 - verify 时跳过告警 MQTT/共享盘验收"
     echo "  EASYAIOT_VERIFY_ALERT_STRICT=1    - verify-alert 前置缺失时按失败退出"
     echo "  MQTT_BROKER_URLS / ALERT_IMAGES_DIR / VERIFY_DEVICE_ID - 告警验收覆盖项"
@@ -2408,22 +2414,25 @@ run_edge_profile_install() { run_edge_entry "$@"; }
 run_runtime_integrated() { run_edge_integrated_install "$@"; }
 run_runtime_atomic() { run_edge_integrated_install "$@"; }
 
-# RK3588 盒子专用：只委托 RUNTIME-RK3588 自己的主机服务，不进入 Docker/平台模块流程。
-run_rk3588_module() {
+# Rockchip 独立部署入口：只委托对应芯片模块的主机服务，不进入 Docker/平台模块流程。
+run_rockchip_module() {
+    local chip="${1^^}"
+    chip="${chip%-RUNTIME}"
+    shift
     local rk_cmd="${1:-install}"
     shift || true
-    local rk_dir="${PROJECT_ROOT}/RUNTIME-RK3588"
+    local rk_dir="${PROJECT_ROOT}/RUNTIME-${chip}"
     local rk_script="${rk_dir}/install_linux.sh"
 
     if [ ! -f "$rk_script" ]; then
-        print_error "未找到 RK3588 独立部署脚本: ${rk_script}"
+        print_error "未找到 ${chip} 独立部署脚本: ${rk_script}"
         return 1
     fi
 
     case "$rk_cmd" in
         install|update|config-check|check-config|validate-config|probe|probe-streams|test-feed|list|preflight|deps|build|start|stop|restart|status|logs|verify|uninstall|help|-h|--help)
-            print_section "RUNTIME-RK3588 盒子独立部署（${rk_cmd}）"
-            print_info "仅处理 RK3588 硬件运行时，不启动其他 EasyAIoT 模块"
+            print_section "RUNTIME-${chip} 盒子独立部署（${rk_cmd}）"
+            print_info "仅处理 ${chip} 硬件运行时，不启动其他 EasyAIoT 模块"
             case "$rk_cmd" in
                 install|update|config-check|check-config|validate-config|probe|probe-streams|preflight|build)
                     (
@@ -2437,7 +2446,7 @@ run_rk3588_module() {
             esac
             ;;
         *)
-            print_error "未知 RK3588 子命令: ${rk_cmd}"
+            print_error "未知 ${chip} 子命令: ${rk_cmd}"
             echo "可用: install | update | config-check | probe | test-feed | list | preflight | build | start | stop | restart | status | logs | verify | uninstall"
             return 1
             ;;
@@ -2674,9 +2683,9 @@ main() {
         site|website|官网)
             run_site_module "${2:-install}"
             ;;
-        rk3588|runtime-rk3588|rk3588-runtime)
+        rk3568|runtime-rk3568|rk3568-runtime|rk3576|runtime-rk3576|rk3576-runtime|rk3588|runtime-rk3588|rk3588-runtime)
             local rk_status=0
-            run_rk3588_module "${@:2}" || rk_status=$?
+            run_rockchip_module "${1#runtime-}" "${@:2}" || rk_status=$?
             finish_script_log
             return "$rk_status"
             ;;
@@ -2698,17 +2707,21 @@ main() {
         ascend300v|ascend-300v|runtime-ascend-300v|atlas300v|atlas-300v)
             bash "${PROJECT_ROOT}/RUNTIME-ASCEND-310P/install_linux.sh" "${@:2}"
             ;;
+        ascend300iduo|ascend-300iduo|ascend-300i-duo|ascend300i|runtime-ascend-300i-duo|runtime-ascend-300iduo|atlas300i-duo|atlas-300i-duo|atlas300iduo)
+            bash "${PROJECT_ROOT}/RUNTIME-ASCEND-300I-DUO/install_linux.sh" "${@:2}"
+            ;;
         ascend|runtime-ascend|ascend-runtime)
             source "${PROJECT_ROOT}/VIDEO/scripts/detect_ascend_target.sh"
             local target chip
             target="$(detect_ascend_target)" || {
-                print_error "请明确指定 ascend310b、ascend310p 或 ascend300v"
+                print_error "请明确指定 ascend310b、ascend310p、ascend300v 或 ascend300iduo"
                 return 1
             }
             case "$target" in
                 ascend310b) chip=310B ;;
                 ascend310p) chip=310P ;;
                 ascend300v) chip=310P ;;
+                ascend300iduo) chip=300I-DUO ;;
                 *) print_error "不支持的昇腾运行时: $target"; return 1 ;;
             esac
             bash "${PROJECT_ROOT}/RUNTIME-ASCEND-${chip}/install_linux.sh" "${@:2}"

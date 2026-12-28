@@ -3,9 +3,9 @@ set -euo pipefail
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 case "${1:-}" in
-  all) targets=(rk3588 bm1684 bm1688 ascend310b ascend310p ascend300v nvidia openvino) ;;
-  rk3588|bm1684|bm1688|ascend310b|ascend310p|ascend300v|nvidia|openvino) targets=("$1") ;;
-  *) echo "Usage: $0 <all|rk3588|bm1684|bm1688|ascend310b|ascend310p|ascend300v|nvidia|openvino> [install-root]" >&2; exit 2 ;;
+  all) targets=(rk3568 rk3576 rk3588 bm1684 bm1688 ascend310b ascend310p ascend300v ascend300iduo nvidia openvino) ;;
+  rk3568|rk3576|rk3588|bm1684|bm1688|ascend310b|ascend310p|ascend300v|ascend300iduo|nvidia|openvino) targets=("$1") ;;
+  *) echo "Usage: $0 <all|rk3568|rk3576|rk3588|bm1684|bm1688|ascend310b|ascend310p|ascend300v|ascend300iduo|nvidia|openvino> [install-root]" >&2; exit 2 ;;
 esac
 prefix="${2:-$root/build}"
 staging="$(mktemp -d)"
@@ -16,8 +16,8 @@ for target in "${targets[@]}"; do
   install -m 0644 "$root/protocol.py" "$staging/protocol.py"
   install -m 0644 "$root/$target/converter.py" "$staging/__main__.py"
   case "$target" in
-    rk3588)
-      install -m 0644 "$root/../RUNTIME-RK3588/scripts/"{optimize_yolo_onnx,convert_rknn_model}.py "$module/libexec/"
+    rk3568|rk3576|rk3588)
+      install -m 0644 "$root/../RUNTIME-${target^^}/scripts/"{optimize_yolo_onnx,convert_rknn_model}.py "$module/libexec/"
       ;;
     ascend310b|ascend310p)
       chip="${target^^}"
@@ -25,6 +25,9 @@ for target in "${targets[@]}"; do
       ;;
     ascend300v)
       install -m 0644 "$root/../RUNTIME-ASCEND-310P/scripts/"{cann_env,convert_om}.sh "$module/libexec/"
+      ;;
+    ascend300iduo)
+      install -m 0644 "$root/../RUNTIME-ASCEND-300I-DUO/scripts/"{cann_env,convert_om}.sh "$module/libexec/"
       ;;
     nvidia)
       install -m 0644 "$root/../RUNTIME-NVIDIA/scripts/build_engine.sh" "$module/libexec/"

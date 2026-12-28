@@ -1,19 +1,22 @@
 # 模型转换模块
 
-模型导出支持通用 ONNX、OpenVINO 和七种芯片运行时。每个转换模块有自己的源码、可执行 Python zipapp 和厂商环境。AI 服务按目标探测并调用模块。硬件产物登记在原模型下的对应芯片条目，VIDEO 创建算法任务时按运行时目标取用。
+模型导出支持通用 ONNX、OpenVINO 和多种芯片运行时。每个转换模块有自己的源码、可执行 Python zipapp 和厂商环境。AI 服务按目标探测并调用模块。硬件产物登记在原模型下的对应芯片条目，VIDEO 创建算法任务时按运行时目标取用。
 
 | 模块 | 工具链 | 默认产物 |
 | --- | --- | --- |
+| `rk3568` | Rockchip RKNN Toolkit2 | 单核 NPU，INT8 `.rknn`，任务需提供 JPEG/PNG 校准样本 |
+| `rk3576` | Rockchip RKNN Toolkit2 | 双核 NPU，INT8 `.rknn`，任务需提供 JPEG/PNG 校准样本 |
 | `rk3588` | Rockchip RKNN Toolkit2 | INT8 `.rknn`，任务需提供 JPEG/PNG 校准样本 |
 | `bm1684` | 支持 BM1684 的 TPU-MLIR | FP32 `.bmodel` |
 | `bm1688` | 支持 BM1688 的 TPU-MLIR | FP32 单核编译 `.bmodel`，供运行时在两个 TPU 核上分别加载 |
 | `ascend310b` | 支持目标 310B SoC 的 CANN Toolkit / ATC | 含 NV12 AIPP、FP32 输出的 `.om` |
 | `ascend310p` | 支持目标 310P SoC 的 CANN Toolkit / ATC | 含 NV12 AIPP、FP32 输出的 `.om` |
 | `ascend300v` | 支持目标 Atlas 300V（SoC `Ascend310P3`）的 CANN Toolkit / ATC | 含 NV12 AIPP、FP32 输出的 `.om` |
+| `ascend300iduo` | 支持目标 Atlas 300I Duo（SoC `Ascend310P3`）的 CANN Toolkit / ATC | 含 NV12 AIPP、FP32 输出的 `.om` |
 | `nvidia` | 对应部署 GPU 和版本的 TensorRT / CUDA | 静态 FP16 `.engine` |
 | `openvino` | Intel OpenVINO，PT 导出环境同时需 Ultralytics 与 PyTorch | FP32 IR 目录，下载为 ZIP |
 
-硬件转换支持静态 YOLO 检测模型。PT 权重先导出为 batch 1、640 像素、未融合 NMS 的 ONNX。直接上传 ONNX 时需登记完整类别，并使用静态 RGB FP32 NCHW 输入。选择 RK3588 时，模块会将 YOLO 检测头改写成 RK3588 运行时需要的布局。
+硬件转换支持静态 YOLO 检测模型。PT 权重先导出为 batch 1、640 像素、未融合 NMS 的 ONNX。直接上传 ONNX 时需登记完整类别，并使用静态 RGB FP32 NCHW 输入。选择 RK3568、RK3576 或 RK3588 时，模块会改写 YOLO 检测头，再按指定芯片编译独立的 RKNN 文件。
 
 ## 构建和探测
 
@@ -33,7 +36,7 @@ export MODEL_CONVERTER_SOC=Ascend310B4
 
 Atlas 300V 的 SoC 为 `Ascend310P3`，构建 `ascend300v` 时设置 `export MODEL_CONVERTER_SOC=Ascend310P3`，转换脚本复用 `RUNTIME-ASCEND-310P` 的 ATC 配置。
 
-BM1684 和 BM1688 可以分别在各自的 `env.sh` 中激活匹配的 TPU-MLIR 环境。NVIDIA 的 `env.sh` 应提供与部署节点匹配的 `trtexec` 和 GPU，使用 `CUDA_VISIBLE_DEVICES` 选择构建卡。RK3588 和 OpenVINO 可通过 `PATH` 指向各自的 Python 虚拟环境。OpenVINO 从 ONNX 转换时还需要 `onnx` 和 `PyYAML`。
+BM1684 和 BM1688 可以分别在各自的 `env.sh` 中激活匹配的 TPU-MLIR 环境。NVIDIA 的 `env.sh` 应提供与部署节点匹配的 `trtexec` 和 GPU，使用 `CUDA_VISIBLE_DEVICES` 选择构建卡。RK3568、RK3576、RK3588 和 OpenVINO 可通过 `PATH` 指向各自的 Python 虚拟环境。OpenVINO 从 ONNX 转换时还需要 `onnx` 和 `PyYAML`。
 
 ## 接入 AI
 
