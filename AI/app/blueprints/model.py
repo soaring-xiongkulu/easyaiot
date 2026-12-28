@@ -424,7 +424,7 @@ def upload_model_file():
 @model_bp.route('/upload', methods=['POST'])
 def upload_custom_model():
     """
-    上传用户自定义YOLO/RKNN模型（支持 yolov8、yolov11、yolov26 与 RK3588 RKNN）
+    上传用户自定义YOLO/RKNN模型（支持 yolov8、yolov11、yolov26 与 RK3568/RK3576/RK3588 RKNN）
     
     请求参数:
     - file: 模型文件（.pt、.onnx、.rknn、.bmodel 或 .om，multipart/form-data）
@@ -499,7 +499,7 @@ def upload_custom_model():
                 }), 400
         elif ext == '.rknn':
             # RKNN 文件无法在通用 AI 容器内做张量契约校验，只检查文件头；
-            # 1 输入/9 输出 INT8 契约由 RK3588 运行时加载时强制校验。
+            # 1 输入/9 输出 INT8 契约由 Rockchip 运行时加载时强制校验。
             try:
                 from app.utils.rknn_validator import validate_rknn_model
                 rknn_info = validate_rknn_model(temp_path)

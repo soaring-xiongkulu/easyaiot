@@ -128,7 +128,7 @@ def api_export_model(model_id, target):
         root = conversion.workspace()
         root.mkdir(parents=True, exist_ok=True)
         job = Path(tempfile.mkdtemp(prefix="job-", dir=root))
-        if target == "rk3588":
+        if conversion.TARGETS[target][1] == ".rknn":
             conversion.save_calibration(request.files.getlist("calibration"), job)
         record = ExportRecord(
             model_id=model_id, model_name=model.name, format=target, status="PENDING",

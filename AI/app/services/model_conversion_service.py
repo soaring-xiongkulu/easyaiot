@@ -15,12 +15,15 @@ from urllib.parse import urlencode
 TARGETS = {
     "onnx": ("通用 ONNX", ".onnx"),
     "openvino": ("Intel OpenVINO", ".zip"),
+    "rk3568": ("瑞芯微 RK3568", ".rknn"),
+    "rk3576": ("瑞芯微 RK3576", ".rknn"),
     "rk3588": ("瑞芯微 RK3588", ".rknn"),
     "bm1684": ("算能 BM1684", ".bmodel"),
     "bm1688": ("算能 BM1688", ".bmodel"),
     "ascend310b": ("昇腾 310B", ".om"),
     "ascend310p": ("昇腾 310P", ".om"),
     "ascend300v": ("昇腾 300V", ".om"),
+    "ascend300iduo": ("昇腾 300I DUO", ".om"),
     "nvidia": ("NVIDIA TensorRT", ".engine"),
 }
 HARDWARE_TARGETS = tuple(target for target in TARGETS if target not in ("onnx", "openvino"))
@@ -100,9 +103,9 @@ def target_capability(target, *, probe=False):
     installed = target == "onnx" or converter_address(target) is not None
     capability = {
         "target": target, "label": label, "extension": extension,
-        "installed": installed, "requires_calibration": target == "rk3588",
-        "precision": {"rk3588": "INT8", "bm1684": "FP32", "bm1688": "FP32",
-                      "ascend310b": "FP32 输出", "ascend310p": "FP32 输出", "ascend300v": "FP32 输出",
+        "installed": installed, "requires_calibration": extension == ".rknn",
+        "precision": {"rk3568": "INT8", "rk3576": "INT8", "rk3588": "INT8", "bm1684": "FP32", "bm1688": "FP32",
+                      "ascend310b": "FP32 输出", "ascend310p": "FP32 输出", "ascend300v": "FP32 输出", "ascend300iduo": "FP32 输出",
                       "nvidia": "FP16", "openvino": "FP32"}.get(target),
     }
     if target == "onnx":
@@ -119,7 +122,7 @@ def save_calibration(files, job):
     from PIL import Image, UnidentifiedImageError
 
     if not 1 <= len(files) <= 100:
-        raise ValueError("RK3588 INT8 需要上传 1 至 100 张 JPEG 或 PNG 校准图片")
+        raise ValueError("RKNN INT8 需要上传 1 至 100 张 JPEG 或 PNG 校准图片")
     calibration = job / "calibration"
     calibration.mkdir()
     total = 0
