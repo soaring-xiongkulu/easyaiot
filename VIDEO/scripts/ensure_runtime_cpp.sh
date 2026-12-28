@@ -8,8 +8,8 @@
 #   bash VIDEO/scripts/ensure_runtime_cpp.sh skip-check
 #
 # 目标芯片:
-#   EASYAIOT_RUNTIME_TARGET=auto|generic|rk3588|bm1684|bm1688|nvidia|ascend310b|ascend310p
-#   auto（默认）识别 RK3588 / BM1684 SoC / BM1688 / NVIDIA / 昇腾 310B 与 310P
+#   EASYAIOT_RUNTIME_TARGET=auto|generic|rk3588|bm1684|bm1688|nvidia|ascend310b|ascend310p|ascend300v
+#   auto（默认）识别 RK3588 / BM1684 SoC / BM1688 / NVIDIA / 昇腾 310B、310P 与 300V
 #
 # 依赖环境变量（可由调用方设置）:
 #   EASYAIOT_ROOT          仓库根（默认由本脚本推断）
@@ -48,13 +48,17 @@ detect_runtime_target() {
     echo "ascend${BASH_REMATCH[3]}"
     return 0
   fi
+  if [[ "$requested" =~ ^((runtime-)?ascend-?)?300v$ || "$requested" =~ ^atlas-?300v$ ]]; then
+    echo "ascend300v"
+    return 0
+  fi
   case "$requested" in
     rk3588|rknn-rk3588|runtime-rk3588|rockchip-rk3588) echo "rk3588"; return 0 ;;
     bm1684|sophon-bm1684|runtime-bm1684|sophgo-bm1684) echo "bm1684"; return 0 ;;
     bm1688|cv186x|sophon-bm1688|runtime-bm1688|sophgo-bm1688) echo "bm1688"; return 0 ;;
     nvidia|runtime-nvidia|tensorrt|nvdec) echo "nvidia"; return 0 ;;
     ascend|runtime-ascend)
-      probe_ascend_target || { print_error "请明确设置 ascend310b 或 ascend310p" >&2; return 1; }
+      probe_ascend_target || { print_error "请明确设置 ascend310b、ascend310p 或 ascend300v" >&2; return 1; }
       return 0 ;;
     generic|runtime|onnx|cpu|cuda) echo "generic"; return 0 ;;
   esac
@@ -99,7 +103,7 @@ detect_runtime_target() {
   else
     status=$?
     if [[ "$status" == 2 ]]; then
-      print_error "检测到两种昇腾芯片，请明确设置 ascend310b 或 ascend310p" >&2
+      print_error "检测到两种昇腾芯片，请明确设置 ascend310b、ascend310p 或 ascend300v" >&2
       return 1
     fi
   fi
@@ -206,7 +210,7 @@ wire_runtime_override() {
     wire_sophon_override "$target"
   elif [[ "$target" == "nvidia" ]]; then
     wire_nvidia_override
-  elif [[ "$target" == ascend310b || "$target" == ascend310p ]]; then
+  elif [[ "$target" == ascend310b || "$target" == ascend310p || "$target" == ascend300v ]]; then
     wire_ascend_override "$target"
   else
     wire_generic_runtime_override
@@ -472,9 +476,20 @@ wire_nvidia_override() {
   print_success "已配置 RUNTIME-NVIDIA 容器挂载与 NVIDIA Container Runtime ($override_file)"
 }
 
+ascend_runtime_suffix() {
+  case "$1" in
+    ascend310b) printf '310B\n' ;;
+    ascend310p|ascend300v) printf '310P\n' ;;
+    *) return 1 ;;
+  esac
+}
+
 wire_ascend_override() {
-  local target="$1" chip="${1: -4}"
-  chip="${chip^^}"
+  local target="$1" chip
+  chip="$(ascend_runtime_suffix "$target")" || {
+    print_error "不支持的昇腾运行时: $target"
+    return 1
+  }
   local module="RUNTIME-ASCEND-$chip"
   local module_dir="${EASYAIOT_ROOT}/$module"
   local container_dir="/opt/easyaiot/$module"
@@ -518,8 +533,11 @@ wire_ascend_override() {
 }
 
 ensure_ascend_runtime() {
-  local target="$1" chip="${1: -4}"
-  chip="${chip^^}"
+  local target="$1" chip
+  chip="$(ascend_runtime_suffix "$target")" || {
+    print_error "不支持的昇腾运行时: $target"
+    return 1
+  }
   local module_dir="${EASYAIOT_ROOT}/RUNTIME-ASCEND-$chip"
   local build_var="ASCEND_${chip}_BUILD_DIR"
   if [[ ! -x "${!build_var:-$module_dir/build}/RUNTIME" ]]; then
@@ -750,7 +768,7 @@ ensure_runtime_cpp() {
     rk3588) ensure_rk3588_runtime; return 0 ;;
     bm1684|bm1688) ensure_sophon_runtime "$target"; return ;;
     nvidia) ensure_nvidia_runtime; return 0 ;;
-    ascend310b|ascend310p) ensure_ascend_runtime "$target"; return ;;
+    ascend310b|ascend310p|ascend300v) ensure_ascend_runtime "$target"; return ;;
   esac
 
   local runtime_install="${EASYAIOT_ROOT}/RUNTIME/install_linux.sh"

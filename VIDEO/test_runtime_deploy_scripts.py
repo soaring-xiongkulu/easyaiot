@@ -27,21 +27,25 @@ class RuntimeComposeMountTest(unittest.TestCase):
             script.parent.mkdir(parents=True)
             shutil.copy2(VIDEO_DIR / 'scripts' / script.name, script)
             cann_env = _write_executable(root / 'cann' / 'set_env.sh')
-            for chip, alias in (('310B', 'ascend-310b'), ('310P', 'Ascend310P3')):
-                with self.subTest(chip=chip):
-                    module = root / f'RUNTIME-ASCEND-{chip}'
+            for env_chip, module_chip, target, alias in (
+                ('310B', '310B', 'ascend310b', 'ascend-310b'),
+                ('310P', '310P', 'ascend310p', 'Ascend310P3'),
+                ('310P', '310P', 'ascend300v', 'ascend300v'),
+            ):
+                with self.subTest(chip=env_chip):
+                    module = root / f'RUNTIME-ASCEND-{module_chip}'
                     helper = module / 'scripts' / 'cann_env.sh'
-                    helper.parent.mkdir(parents=True)
+                    helper.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(REPO_ROOT / module.name / 'scripts' / helper.name, helper)
-                    build_dir = root / f'custom {chip} build'
+                    build_dir = root / f'custom {env_chip} build'
                     _write_executable(build_dir / 'RUNTIME')
                     env = {
                         **os.environ,
                         'EASYAIOT_ROOT': str(root),
                         'EASYAIOT_RUNTIME_TARGET': alias,
                         'ASCEND_CANN_ENV': str(cann_env),
-                        f'ASCEND_{chip}_BUILD_DIR': str(build_dir),
-                        f'RUNTIME_ASCEND_{chip}_DEVICE_ID': '1',
+                        f'ASCEND_{env_chip}_BUILD_DIR': str(build_dir),
+                        f'RUNTIME_ASCEND_{env_chip}_DEVICE_ID': '1',
                         'ASCEND_VISIBLE_DEVICES': '3',
                     }
                     subprocess.run(['bash', str(script), 'wire'], check=True, env=env, capture_output=True, text=True)
@@ -55,9 +59,9 @@ class RuntimeComposeMountTest(unittest.TestCase):
                     self.assertIn(f'"{module}:/opt/easyaiot/{module.name}:ro"', override)
                     parent_mounts = [line for line in override.splitlines() if ':/opt/easyaiot/' in line]
                     self.assertEqual(len(parent_mounts), 3)
-                    self.assertIn(f'EASYAIOT_RUNTIME_TARGET=ascend{chip.lower()}', override)
-                    self.assertIn(f'RUNTIME_ASCEND_{chip}_DEVICE_ID=1', override)
-                    self.assertIn(f'RUNTIME_ASCEND_{chip}_BIN=/opt/easyaiot/{module.name}/build/RUNTIME', override)
+                    self.assertIn(f'EASYAIOT_RUNTIME_TARGET={target}', override)
+                    self.assertIn(f'RUNTIME_ASCEND_{env_chip}_DEVICE_ID=1', override)
+                    self.assertIn(f'RUNTIME_ASCEND_{env_chip}_BIN=/opt/easyaiot/{module.name}/build/RUNTIME', override)
                     self.assertNotIn('RUNTIME_ASCEND_BIN=', override)
 
     def test_bm1684_and_bm1688_wire_separate_builds_and_models(self):
@@ -124,6 +128,45 @@ class RuntimeComposeMountTest(unittest.TestCase):
                 f"{module_dir}:/opt/easyaiot/RUNTIME-NVIDIA:ro",
                 override.read_text(encoding="utf-8"),
             )
+
+
+class AscendTargetDetectTest(unittest.TestCase):
+    def _detect(self, npu_smi_script: str) -> subprocess.CompletedProcess:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_bin = Path(tmp) / 'bin'
+            _write_executable(fake_bin / 'npu-smi', npu_smi_script)
+            env = {**os.environ, 'PATH': f'{fake_bin}{os.pathsep}{os.environ.get("PATH", "")}'}
+            script = VIDEO_DIR / 'scripts' / 'detect_ascend_target.sh'
+            return subprocess.run(
+                ['bash', '-c', 'source "$1"; detect_ascend_target', '--', str(script)],
+                env=env, capture_output=True, text=True,
+            )
+
+    def test_atlas_300v_product_is_separated_from_generic_310p(self):
+        script = """#!/bin/bash
+case "$*" in
+  "info") printf '%s\n' '| Ascend310P3 |' ;;
+  "info -l") printf '%s\n' 'NPU ID : 24' ;;
+  "info -t product -i 24") printf '%s\n' 'Product Type : Atlas 300V' ;;
+  *) exit 1 ;;
+esac
+"""
+        result = self._detect(script)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'ascend300v')
+
+    def test_plain_310p_is_not_detected_as_300v(self):
+        script = """#!/bin/bash
+case "$*" in
+  "info") printf '%s\n' '| Ascend310P3 |' ;;
+  "info -l") printf '%s\n' 'NPU ID : 24' ;;
+  "info -t product -i 24") printf '%s\n' 'Product Type : Ascend 310P' ;;
+  *) exit 1 ;;
+esac
+"""
+        result = self._detect(script)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'ascend310p')
 
 
 class NvidiaPreflightTest(unittest.TestCase):
