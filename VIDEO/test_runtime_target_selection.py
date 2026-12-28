@@ -1,5 +1,6 @@
-"""芯片算法运行时选择（generic / RK3588 / BM1688 / NVIDIA）回归测试。"""
+"""芯片算法运行时选择（generic / RK3568 / RK3576 / RK3588 / BM1688 / NVIDIA）回归测试。"""
 import configparser
+import itertools
 import os
 import subprocess
 import tempfile
@@ -337,6 +338,44 @@ class RknnRuntimeIniTest(unittest.TestCase):
             )],
         )
 
+    def test_rk3568_detects_board_and_uses_its_own_model_and_one_core(self):
+        task = self._task()
+        task.runtime_target = 'rknn-rk3568'
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {}, clear=True):
+            probe = Path(tmp) / 'compatible'
+            probe.write_bytes(b'rockchip,rk3568-kickpi-k1a\0rockchip,rk3568\0')
+            with patch.object(rcs, '_HOST_CHIP_PROBE_PATHS', (str(probe),)):
+                self.assertEqual(rcs.resolve_runtime_target(None, 'auto'), 'rk3568')
+            self.assertEqual(rcs.runtime_bin_env_key('rk3568'), 'RUNTIME_RK3568_BIN')
+            os.environ['RUNTIME_RK3568_CONFIG_DIR'] = tmp
+            os.environ['RUNTIME_RK3588_MODEL_PATH'] = str(probe)
+            paths = rcs.generate_runtime_inis(task, log_path=tmp, write_local=True)
+            ini = configparser.ConfigParser()
+            ini.read(paths[0], encoding='utf-8')
+            self.assertEqual(ini['rk3568']['npu_workers'], '1')
+            self.assertEqual(ini['ai']['threads'], '1')
+            self.assertTrue(ini['ai']['model_path'].endswith('/RUNTIME-RK3568/models/yolov8n-rk3568-int8.rknn'))
+            self.assertNotIn('rk3588', ini)
+
+    def test_rk3576_detects_board_and_uses_its_own_model_and_two_cores(self):
+        task = self._task()
+        task.runtime_target = 'rknn-rk3576'
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {}, clear=True):
+            probe = Path(tmp) / 'compatible'
+            probe.write_bytes(b'rockchip,rk3576-evb1-v10\0rockchip,rk3576\0')
+            with patch.object(rcs, '_HOST_CHIP_PROBE_PATHS', (str(probe),)):
+                self.assertEqual(rcs.resolve_runtime_target(None, 'auto'), 'rk3576')
+            self.assertEqual(rcs.runtime_bin_env_key('rk3576'), 'RUNTIME_RK3576_BIN')
+            os.environ['RUNTIME_RK3576_CONFIG_DIR'] = tmp
+            os.environ['RUNTIME_RK3588_MODEL_PATH'] = str(probe)
+            paths = rcs.generate_runtime_inis(task, log_path=tmp, write_local=True)
+            ini = configparser.ConfigParser()
+            ini.read(paths[0], encoding='utf-8')
+            self.assertEqual(ini['rk3576']['npu_workers'], '2')
+            self.assertEqual(ini['ai']['threads'], '2')
+            self.assertTrue(ini['ai']['model_path'].endswith('/RUNTIME-RK3576/models/yolov8n-rk3576-int8.rknn'))
+            self.assertNotIn('rk3588', ini)
+
     def test_rk3588_ini_uses_rknn_and_npu_profile(self):
         with tempfile.TemporaryDirectory() as tmp:
             model_path = Path(tmp) / 'models' / 'yolov8n-rk3588-int8.rknn'
@@ -548,6 +587,21 @@ class AscendRuntimeTaskTest(unittest.TestCase):
                 patch.object(rcs.subprocess, 'run', side_effect=reply):
             self.assertEqual(rcs._host_ascend_targets.__wrapped__(), {'ascend300v'})
 
+    def test_detects_atlas_300i_duo_product_with_nonzero_npu_id(self):
+        def reply(args, **kwargs):
+            command = tuple(args[1:])
+            outputs = {
+                ('info',): '| Ascend310P3 |',
+                ('info', '-l'): 'NPU ID                         : 1',
+                ('info', '-t', 'product', '-i', '1'): 'Product Type : Atlas 300I Duo',
+            }
+            return SimpleNamespace(stdout=outputs[command])
+
+        with patch.object(rcs.shutil, 'which', return_value='/bin/npu-smi'), \
+                patch.object(Path, 'glob', return_value=[Path('/dev/davinci0')]), \
+                patch.object(rcs.subprocess, 'run', side_effect=reply):
+            self.assertEqual(rcs._host_ascend_targets.__wrapped__(), {'ascend300iduo'})
+
     def test_legacy_ascend_requires_an_unambiguous_family(self):
         task = SimpleNamespace(runtime_target='ascend')
         with patch.dict(os.environ, {}, clear=True), patch.object(
@@ -566,6 +620,8 @@ class AscendRuntimeTaskTest(unittest.TestCase):
             ('Ascend310P3', 'ascend310p', '310P', '310P'),
             ('ascend-300v', 'ascend300v', '310P', '310P'),
             ('atlas-300v', 'ascend300v', '310P', '310P'),
+            ('ascend-300i-duo', 'ascend300iduo', '300I-DUO', '300I_DUO'),
+            ('atlas300i', 'ascend300iduo', '300I-DUO', '300I_DUO'),
         ):
             with self.subTest(alias=alias):
                 self.assertEqual(rcs.parse_runtime_target(alias), target)
@@ -640,6 +696,93 @@ class AscendRuntimeTaskTest(unittest.TestCase):
             self.assertEqual(config['task']['target'], 'ascend300v')
             self.assertEqual(config['ascend']['device_id'], '2')
 
+    def test_local_300i_duo_ini_uses_its_own_env_and_target(self):
+        task = RknnRuntimeIniTest()._task()
+        task.runtime_target = 'ascend300iduo'
+        task.task_type = 'realtime'
+        task.model_ids = '[-2]'
+        task.devices[0].ai_rtmp_stream = None
+        with tempfile.TemporaryDirectory() as tmp:
+            model_path = Path(tmp) / 'yolov8n.om'
+            model_path.write_bytes(b'om')
+            names = Path(tmp) / 'coco.names'
+            names.write_text('person\n', encoding='utf-8')
+            with patch.dict(os.environ, {
+                'RUNTIME_ASCEND_300I_DUO_CONFIG_DIR': tmp,
+                'RUNTIME_ASCEND_300I_DUO_MODEL_PATH': str(model_path),
+                'RUNTIME_ASCEND_300I_DUO_CLASSES_PATH': str(names),
+                'RUNTIME_ASCEND_300I_DUO_DEVICE_ID': '1',
+                'RUNTIME_ASCEND_310P_MODEL_PATH': str(Path(tmp) / 'wrong-chip.om'),
+            }, clear=True):
+                paths = rcs.generate_runtime_inis(task, log_path=tmp)
+                config = configparser.ConfigParser()
+                config.read(paths[0], encoding='utf-8')
+            self.assertEqual(config['ai']['model_path'], str(model_path))
+            self.assertEqual(config['task']['target'], 'ascend300iduo')
+            self.assertEqual(config['ascend']['device_id'], '1')
+
+    def _generate_300i_duo_inis(self, tmp, camera_count, env_extra=None):
+        from types import SimpleNamespace
+        task = RknnRuntimeIniTest()._task()
+        task.runtime_target = 'ascend300iduo'
+        task.task_type = 'realtime'
+        task.model_ids = '[-2]'
+        task.devices = [SimpleNamespace(
+            id=f'cam-{index}',
+            name=f'cam-{index}',
+            source=f'rtsp://127.0.0.1/live{index}',
+            ai_rtmp_stream=None,
+        ) for index in range(camera_count)]
+        model_path = Path(tmp) / 'yolov8n.om'
+        model_path.write_bytes(b'om')
+        names = Path(tmp) / 'coco.names'
+        names.write_text('person\n', encoding='utf-8')
+        env = {
+            'RUNTIME_ASCEND_300I_DUO_CONFIG_DIR': tmp,
+            'RUNTIME_ASCEND_300I_DUO_MODEL_PATH': str(model_path),
+            'RUNTIME_ASCEND_300I_DUO_CLASSES_PATH': str(names),
+        }
+        env.update(env_extra or {})
+        with patch.dict(os.environ, env, clear=True):
+            paths = rcs.generate_runtime_inis(task, log_path=tmp)
+        configs = []
+        for path in paths:
+            config = configparser.ConfigParser()
+            config.read(path, encoding='utf-8')
+            configs.append(config)
+        return configs
+
+    def test_300i_duo_default_distributes_streams_across_both_chips(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(rcs, '_ascend_device_counter', itertools.count()):
+                configs = self._generate_300i_duo_inis(tmp, 2)
+        self.assertEqual([config['ascend']['device_id'] for config in configs], ['0', '1'])
+        self.assertEqual(len({config['task']['control_port'] for config in configs}), 2)
+
+    def test_300i_duo_explicit_device_id_pins_every_stream(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(rcs, '_ascend_device_counter', itertools.count()):
+                configs = self._generate_300i_duo_inis(
+                    tmp, 2, {'RUNTIME_ASCEND_300I_DUO_DEVICE_ID': '1'}
+                )
+        self.assertEqual([config['ascend']['device_id'] for config in configs], ['1', '1'])
+
+    def test_300i_duo_device_count_override_and_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(rcs, '_ascend_device_counter', itertools.count()):
+                configs = self._generate_300i_duo_inis(
+                    tmp, 3, {'RUNTIME_ASCEND_300I_DUO_DEVICE_COUNT': '3'}
+                )
+        self.assertEqual(
+            [config['ascend']['device_id'] for config in configs], ['0', '1', '2']
+        )
+        with patch.dict(os.environ, {'RUNTIME_ASCEND_300I_DUO_DEVICE_COUNT': '0'}, clear=True):
+            with self.assertRaisesRegex(ValueError, '1–16'):
+                rcs._ascend_device_count('ascend300iduo')
+        with patch.dict(os.environ, {'RUNTIME_ASCEND_300I_DUO_DEVICE_COUNT': 'two'}, clear=True):
+            with self.assertRaisesRegex(ValueError, '正整数'):
+                rcs._ascend_device_count('ascend300iduo')
+
     def test_cached_om_has_ordered_labels_when_model_service_is_unavailable(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
@@ -656,6 +799,7 @@ class AscendRuntimeTaskTest(unittest.TestCase):
                 ('310B', '310B', 'ascend310b'),
                 ('310P', '310P', 'ascend310p'),
                 ('310P', '310P', 'ascend300v'),
+                ('300I-DUO', '300I_DUO', 'ascend300iduo'),
             ):
                 module = root / f'RUNTIME-ASCEND-{module_chip}'
                 script = module / 'scripts' / 'cann_env.sh'

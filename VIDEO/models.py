@@ -1112,7 +1112,7 @@ class AlgorithmTask(db.Model):
     executor = db.Column(db.String(20), default='cpp', nullable=False,
                          comment='执行后端[python,cpp]，默认 cpp')
     runtime_target = db.Column(db.String(32), default='auto', nullable=False,
-                               comment='算法运行时目标[auto,generic,rk3588,bm1684,bm1688,nvidia,ascend310b,ascend310p,ascend300v]')
+                               comment='算法运行时目标[auto,generic,rk3568,rk3576,rk3588,bm1684,bm1688,nvidia,ascend310b,ascend310p,ascend300v,ascend300iduo]')
     runtime_bin_path = db.Column(db.String(500), nullable=True,
                                  comment='RUNTIME 二进制路径（空则用 RUNTIME_BIN 或仓库默认）')
     runtime_control_port = db.Column(db.Integer, nullable=True,
@@ -3539,7 +3539,7 @@ def ensure_alert_llm_columns(engine):
 
 
 def ensure_model_rknn_column(engine):
-    """老库 model 表无 rknn_model_path 列时补列（RUNTIME-RK3588 业务模型）。"""
+    """老库 model 表无 rknn_model_path 列时补列（Rockchip RUNTIME 业务模型）。"""
     import logging
     from sqlalchemy import inspect, text
 

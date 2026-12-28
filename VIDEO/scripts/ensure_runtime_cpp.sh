@@ -8,8 +8,8 @@
 #   bash VIDEO/scripts/ensure_runtime_cpp.sh skip-check
 #
 # 目标芯片:
-#   EASYAIOT_RUNTIME_TARGET=auto|generic|rk3588|bm1684|bm1688|nvidia|ascend310b|ascend310p|ascend300v
-#   auto（默认）识别 RK3588 / BM1684 SoC / BM1688 / NVIDIA / 昇腾 310B、310P 与 300V
+#   EASYAIOT_RUNTIME_TARGET=auto|generic|rk3568|rk3576|rk3588|bm1684|bm1688|nvidia|ascend310b|ascend310p|ascend300v|ascend300iduo
+#   auto（默认）识别 RK3568 / RK3576 / RK3588 / BM1684 SoC / BM1688 / NVIDIA / 昇腾 310B、310P、300V 与 300I DUO
 #
 # 依赖环境变量（可由调用方设置）:
 #   EASYAIOT_ROOT          仓库根（默认由本脚本推断）
@@ -52,13 +52,19 @@ detect_runtime_target() {
     echo "ascend300v"
     return 0
   fi
+  if [[ "$requested" =~ ^((runtime-)?ascend-?)?300i(-?duo)?$ || "$requested" =~ ^atlas-?300i(-?duo)?$ ]]; then
+    echo "ascend300iduo"
+    return 0
+  fi
   case "$requested" in
+    rk3568|rknn-rk3568|runtime-rk3568|rockchip-rk3568) echo "rk3568"; return 0 ;;
+    rk3576|rknn-rk3576|runtime-rk3576|rockchip-rk3576) echo "rk3576"; return 0 ;;
     rk3588|rknn-rk3588|runtime-rk3588|rockchip-rk3588) echo "rk3588"; return 0 ;;
     bm1684|sophon-bm1684|runtime-bm1684|sophgo-bm1684) echo "bm1684"; return 0 ;;
     bm1688|cv186x|sophon-bm1688|runtime-bm1688|sophgo-bm1688) echo "bm1688"; return 0 ;;
     nvidia|runtime-nvidia|tensorrt|nvdec) echo "nvidia"; return 0 ;;
     ascend|runtime-ascend)
-      probe_ascend_target || { print_error "请明确设置 ascend310b、ascend310p 或 ascend300v" >&2; return 1; }
+      probe_ascend_target || { print_error "请明确设置 ascend310b、ascend310p、ascend300v 或 ascend300iduo" >&2; return 1; }
       return 0 ;;
     generic|runtime|onnx|cpu|cuda) echo "generic"; return 0 ;;
   esac
@@ -69,6 +75,14 @@ detect_runtime_target() {
     /proc/device-tree/model \
     /sys/firmware/devicetree/base/model; do
     [[ -r "$probe" ]] || continue
+    if grep -qi 'rk3568' "$probe" 2>/dev/null; then
+      echo "rk3568"
+      return 0
+    fi
+    if grep -qi 'rk3576' "$probe" 2>/dev/null; then
+      echo "rk3576"
+      return 0
+    fi
     if grep -qi 'rk3588' "$probe" 2>/dev/null; then
       echo "rk3588"
       return 0
@@ -103,7 +117,7 @@ detect_runtime_target() {
   else
     status=$?
     if [[ "$status" == 2 ]]; then
-      print_error "检测到两种昇腾芯片，请明确设置 ascend310b、ascend310p 或 ascend300v" >&2
+      print_error "检测到两种昇腾芯片，请明确设置 ascend310b、ascend310p、ascend300v 或 ascend300iduo" >&2
       return 1
     fi
   fi
@@ -112,8 +126,9 @@ detect_runtime_target() {
 
 # Rockchip 用户态库通常只装在宿主机；VIDEO 容器内没有。收集到独立目录后
 # 只挂载这些厂商库，避免整目录挂载 /usr/lib 覆盖容器 glibc。
-stage_rk3588_libs() {
-  local dest="${VIDEO_DIR}/.runtime-rk3588-libs"
+stage_rockchip_libs() {
+  local target="$1"
+  local dest="${VIDEO_DIR}/.runtime-${target}-libs"
   local name lib found=0
   rm -rf "$dest"
   mkdir -p "$dest"
@@ -201,31 +216,43 @@ _set_env_docker_kv_local() {
   fi
 }
 
+# 切换硬件目标时清掉其他硬件运行时遗留的 .env.docker 配置，避免容器继承过期路径。
+_clear_other_hardware_env() {
+  local env_file="$1" keep="$2" prefix suffix
+  for prefix in RK3568 RK3576 RK3588 BM1684 BM1688 NVIDIA ASCEND_310B ASCEND_310P ASCEND_300V ASCEND_300I_DUO; do
+    [[ "$prefix" == "$keep" ]] && continue
+    for suffix in BIN CONFIG_DIR CLASSES_PATH MODEL_PATH DEVICE_ID DEVICE_COUNT; do
+      _set_env_docker_kv_local "$env_file" "RUNTIME_${prefix}_${suffix}" ""
+    done
+  done
+}
+
 wire_runtime_override() {
   local target
   target="$(detect_runtime_target)"
-  if [[ "$target" == "rk3588" ]]; then
-    wire_rk3588_override
+  if [[ "$target" == rk3568 || "$target" == rk3576 || "$target" == rk3588 ]]; then
+    wire_rockchip_override "$target"
   elif [[ "$target" == bm1684 || "$target" == bm1688 ]]; then
     wire_sophon_override "$target"
   elif [[ "$target" == "nvidia" ]]; then
     wire_nvidia_override
-  elif [[ "$target" == ascend310b || "$target" == ascend310p || "$target" == ascend300v ]]; then
+  elif [[ "$target" == ascend310b || "$target" == ascend310p || "$target" == ascend300v || "$target" == ascend300iduo ]]; then
     wire_ascend_override "$target"
   else
     wire_generic_runtime_override
   fi
 }
 
-wire_rk3588_override() {
-  local module_dir="${EASYAIOT_ROOT}/RUNTIME-RK3588"
+wire_rockchip_override() {
+  local target="$1" chip="${1^^}"
+  local module_dir="${EASYAIOT_ROOT}/RUNTIME-${chip}"
   local override_file="${VIDEO_DIR}/.docker-compose.runtime.override.yaml"
   local env_file="${VIDEO_DIR}/.env.docker"
   local runtime_bin="${module_dir}/build/RUNTIME"
 
   if [[ ! -x "$runtime_bin" ]]; then
     rm -f "$override_file"
-    print_warning "RK3588 运行时未编译: $runtime_bin（已清理旧挂载配置）"
+    print_warning "${chip} 运行时未编译: $runtime_bin（已清理旧挂载配置）"
     return 0
   fi
   if [[ ! -f "$env_file" ]]; then
@@ -239,28 +266,27 @@ wire_rk3588_override() {
   # runc cannot create a missing nested target after mounting module_dir :ro.
   mkdir -p "${module_dir}/config" "${module_dir}/lib"
   local libs_dir
-  libs_dir="$(stage_rk3588_libs)"
+  libs_dir="$(stage_rockchip_libs "$target")"
   if [[ -z "$libs_dir" ]]; then
-    print_warning "未在宿主机找到 librknnrt/librga/librockchip_mpp；容器内 RK3588 运行可能缺少厂商库"
+    print_warning "未在宿主机找到 librknnrt/librga/librockchip_mpp；容器内 ${chip} 运行可能缺少厂商库"
   fi
 
-  local model_path="/opt/easyaiot/RUNTIME-RK3588/models/yolov8n-rk3588-int8.rknn"
-  local classes_path="/opt/easyaiot/RUNTIME-RK3588/models/coco.names"
-  local ld_path="/opt/easyaiot/RUNTIME-RK3588/lib:/usr/local/lib:/usr/lib/aarch64-linux-gnu"
+  local model_path="/opt/easyaiot/RUNTIME-${chip}/models/yolov8n-${target}-int8.rknn"
+  local classes_path="/opt/easyaiot/RUNTIME-${chip}/models/coco.names"
+  local ld_path="/opt/easyaiot/RUNTIME-${chip}/lib:/usr/local/lib:/usr/lib/aarch64-linux-gnu"
 
-  _set_env_docker_kv_local "$env_file" EASYAIOT_RUNTIME_TARGET "rk3588"
-  _set_env_docker_kv_local "$env_file" RUNTIME_RK3588_BIN "$runtime_bin"
-  _set_env_docker_kv_local "$env_file" RUNTIME_RK3588_CONFIG_DIR "/opt/easyaiot/RUNTIME-RK3588/config"
-  _set_env_docker_kv_local "$env_file" RUNTIME_BM1688_BIN ""
-  _set_env_docker_kv_local "$env_file" RUNTIME_BM1688_CONFIG_DIR ""
+  _set_env_docker_kv_local "$env_file" EASYAIOT_RUNTIME_TARGET "${target}"
+  _set_env_docker_kv_local "$env_file" RUNTIME_${chip}_BIN "$runtime_bin"
+  _set_env_docker_kv_local "$env_file" RUNTIME_${chip}_CONFIG_DIR "/opt/easyaiot/RUNTIME-${chip}/config"
+  _clear_other_hardware_env "$env_file" "$chip"
   _set_env_docker_kv_local "$env_file" RUNTIME_BIN ""
   _set_env_docker_kv_local "$env_file" RUNTIME_CONFIG_DIR ""
-  _set_env_docker_kv_local "$env_file" RUNTIME_RK3588_CLASSES_PATH "$classes_path"
-  if [[ -f "${module_dir}/models/yolov8n-rk3588-int8.rknn" ]]; then
-    _set_env_docker_kv_local "$env_file" RUNTIME_RK3588_MODEL_PATH "$model_path"
+  _set_env_docker_kv_local "$env_file" RUNTIME_${chip}_CLASSES_PATH "$classes_path"
+  if [[ -f "${module_dir}/models/yolov8n-${target}-int8.rknn" ]]; then
+    _set_env_docker_kv_local "$env_file" RUNTIME_${chip}_MODEL_PATH "$model_path"
   else
-    _set_env_docker_kv_local "$env_file" RUNTIME_RK3588_MODEL_PATH ""
-    print_warning "未找到默认 RKNN 模型；可执行 RUNTIME-RK3588/scripts/prepare_yolov8n_rk3588.sh <calibration.txt> 生成"
+    _set_env_docker_kv_local "$env_file" RUNTIME_${chip}_MODEL_PATH ""
+    print_warning "未找到默认 RKNN 模型；可执行 RUNTIME-${chip}/scripts/prepare_yolov8n_${target}.sh <calibration.txt> 生成"
   fi
   _set_env_docker_kv_local "$env_file" LD_LIBRARY_PATH "$ld_path"
   _set_env_docker_kv_local "$env_file" USE_GPU "false"
@@ -274,37 +300,37 @@ wire_rk3588_override() {
   done
 
   {
-    echo "# Auto-generated by VIDEO/scripts/ensure_runtime_cpp.sh — RUNTIME-RK3588 芯片运行时挂载"
+    echo "# Auto-generated by VIDEO/scripts/ensure_runtime_cpp.sh — RUNTIME-${chip} 芯片运行时挂载"
     echo "services:"
     echo "  video-service:"
     echo "    volumes:"
-    echo "      - ${module_dir}:/opt/easyaiot/RUNTIME-RK3588:ro"
-    echo "      - ${module_dir}/config:/opt/easyaiot/RUNTIME-RK3588/config:rw"
+    echo "      - ${module_dir}:/opt/easyaiot/RUNTIME-${chip}:ro"
+    echo "      - ${module_dir}/config:/opt/easyaiot/RUNTIME-${chip}/config:rw"
     if [[ -n "$libs_dir" ]]; then
-      echo "      - ${libs_dir}:/opt/easyaiot/RUNTIME-RK3588/lib:ro"
+      echo "      - ${libs_dir}:/opt/easyaiot/RUNTIME-${chip}/lib:ro"
     fi
     if [[ -n "$devices_block" ]]; then
       echo "    devices:"
       printf '%s' "$devices_block"
     else
-      print_warning "未检测到 RK3588 设备节点（/dev/rknpu、/dev/rga、/dev/mpp_service、/dev/dma_heap、/dev/dri）"
+      print_warning "未检测到 ${chip} 设备节点（/dev/rknpu、/dev/rga、/dev/mpp_service、/dev/dma_heap、/dev/dri）"
     fi
     echo "    environment:"
-    echo "      - EASYAIOT_RUNTIME_TARGET=rk3588"
-    echo "      - RUNTIME_RK3588_BIN=/opt/easyaiot/RUNTIME-RK3588/build/RUNTIME"
-    echo "      - RUNTIME_RK3588_CONFIG_DIR=/opt/easyaiot/RUNTIME-RK3588/config"
+    echo "      - EASYAIOT_RUNTIME_TARGET=${target}"
+    echo "      - RUNTIME_${chip}_BIN=/opt/easyaiot/RUNTIME-${chip}/build/RUNTIME"
+    echo "      - RUNTIME_${chip}_CONFIG_DIR=/opt/easyaiot/RUNTIME-${chip}/config"
     echo "      - RUNTIME_BIN="
     echo "      - RUNTIME_CONFIG_DIR="
-    echo "      - RUNTIME_RK3588_CLASSES_PATH=${classes_path}"
-    if [[ -f "${module_dir}/models/yolov8n-rk3588-int8.rknn" ]]; then
-      echo "      - RUNTIME_RK3588_MODEL_PATH=${model_path}"
+    echo "      - RUNTIME_${chip}_CLASSES_PATH=${classes_path}"
+    if [[ -f "${module_dir}/models/yolov8n-${target}-int8.rknn" ]]; then
+      echo "      - RUNTIME_${chip}_MODEL_PATH=${model_path}"
     fi
     echo "      - LD_LIBRARY_PATH=${ld_path}"
     echo "      - USE_GPU=false"
     echo "      - RUNTIME_PREFER_GPU=false"
   } > "$override_file"
 
-  print_success "已配置 RUNTIME-RK3588 容器挂载 ($override_file)"
+  print_success "已配置 RUNTIME-${chip} 容器挂载 ($override_file)"
 }
 
 wire_sophon_override() {
@@ -356,8 +382,7 @@ wire_sophon_override() {
   _set_env_docker_kv_local "$env_file" "RUNTIME_${chip}_BIN" "${container_dir}/build/RUNTIME"
   _set_env_docker_kv_local "$env_file" "RUNTIME_${chip}_CONFIG_DIR" "${container_dir}/config"
   _set_env_docker_kv_local "$env_file" "RUNTIME_${chip}_CLASSES_PATH" "$classes_path"
-  _set_env_docker_kv_local "$env_file" RUNTIME_RK3588_BIN ""
-  _set_env_docker_kv_local "$env_file" RUNTIME_RK3588_CONFIG_DIR ""
+  _clear_other_hardware_env "$env_file" "$chip"
   _set_env_docker_kv_local "$env_file" RUNTIME_BIN ""
   _set_env_docker_kv_local "$env_file" RUNTIME_CONFIG_DIR ""
   if [[ -f "${module_dir}/models/${model_file}" ]]; then
@@ -439,8 +464,7 @@ wire_nvidia_override() {
   _set_env_docker_kv_local "$env_file" RUNTIME_NVIDIA_BIN "$runtime_bin"
   _set_env_docker_kv_local "$env_file" RUNTIME_NVIDIA_CONFIG_DIR "/opt/easyaiot/RUNTIME-NVIDIA/config"
   _set_env_docker_kv_local "$env_file" RUNTIME_NVIDIA_CLASSES_PATH "$classes_path"
-  _set_env_docker_kv_local "$env_file" RUNTIME_RK3588_BIN ""
-  _set_env_docker_kv_local "$env_file" RUNTIME_BM1688_BIN ""
+  _clear_other_hardware_env "$env_file" NVIDIA
   _set_env_docker_kv_local "$env_file" RUNTIME_BIN ""
   _set_env_docker_kv_local "$env_file" RUNTIME_CONFIG_DIR ""
   if [[ -f "${module_dir}/models/yolov8n-nvidia-fp16.engine" ]]; then
@@ -476,25 +500,37 @@ wire_nvidia_override() {
   print_success "已配置 RUNTIME-NVIDIA 容器挂载与 NVIDIA Container Runtime ($override_file)"
 }
 
-ascend_runtime_suffix() {
+ascend_runtime_module_suffix() {
   case "$1" in
     ascend310b) printf '310B\n' ;;
     ascend310p|ascend300v) printf '310P\n' ;;
+    ascend300iduo) printf '300I-DUO\n' ;;
+    *) return 1 ;;
+  esac
+}
+
+ascend_runtime_env_suffix() {
+  case "$1" in
+    ascend310b) printf '310B\n' ;;
+    ascend310p|ascend300v) printf '310P\n' ;;
+    ascend300iduo) printf '300I_DUO\n' ;;
     *) return 1 ;;
   esac
 }
 
 wire_ascend_override() {
-  local target="$1" chip
-  chip="$(ascend_runtime_suffix "$target")" || {
+  local target="$1" module_suffix env_suffix
+  module_suffix="$(ascend_runtime_module_suffix "$target")" || {
     print_error "不支持的昇腾运行时: $target"
     return 1
   }
-  local module="RUNTIME-ASCEND-$chip"
+  env_suffix="$(ascend_runtime_env_suffix "$target")" || return 1
+  local module="RUNTIME-ASCEND-$module_suffix"
   local module_dir="${EASYAIOT_ROOT}/$module"
   local container_dir="/opt/easyaiot/$module"
-  local build_var="ASCEND_${chip}_BUILD_DIR"
-  local device_var="RUNTIME_ASCEND_${chip}_DEVICE_ID"
+  local build_var="ASCEND_${env_suffix}_BUILD_DIR"
+  local device_var="RUNTIME_ASCEND_${env_suffix}_DEVICE_ID"
+  local device_count_var="RUNTIME_ASCEND_${env_suffix}_DEVICE_COUNT"
   local build_dir="${!build_var:-$module_dir/build}"
   local config_dir="$module_dir/config"
   local override_file="${VIDEO_DIR}/.docker-compose.runtime.override.yaml"
@@ -509,6 +545,16 @@ wire_ascend_override() {
   cann_env="$cann_dir/${cann_env##*/}"
   build_dir="$(cd "$build_dir" && pwd -P)" || return 1
   mkdir -p "$config_dir" "$module_dir/build"
+  local env_file="${VIDEO_DIR}/.env.docker"
+  if [[ ! -f "$env_file" ]]; then
+    if [[ -f "${VIDEO_DIR}/env.example" ]]; then cp "${VIDEO_DIR}/env.example" "$env_file"; else touch "$env_file"; fi
+  fi
+  _clear_other_hardware_env "$env_file" "ASCEND_${env_suffix}"
+  _set_env_docker_kv_local "$env_file" EASYAIOT_RUNTIME_TARGET "$target"
+  _set_env_docker_kv_local "$env_file" "RUNTIME_ASCEND_${env_suffix}_BIN" "$container_dir/build/RUNTIME"
+  _set_env_docker_kv_local "$env_file" "RUNTIME_ASCEND_${env_suffix}_CONFIG_DIR" "$container_dir/config"
+  _set_env_docker_kv_local "$env_file" RUNTIME_BIN ""
+  _set_env_docker_kv_local "$env_file" RUNTIME_CONFIG_DIR ""
   {
     echo "services:"
     echo "  video-service:"
@@ -522,24 +568,38 @@ wire_ascend_override() {
     printf '      - "%s:%s:ro"\n' "$cann_dir" "$cann_dir"
     echo "    environment:"
     printf '      - "ASCEND_CANN_ENV=%s"\n' "$cann_env"
-    printf '      - "ASCEND_VISIBLE_DEVICES=%s"\n' "${ASCEND_VISIBLE_DEVICES:-0}"
-    printf '      - "%s=%s"\n' "$device_var" "${!device_var:-${RUNTIME_ASCEND_DEVICE_ID:-0}}"
+    local visible_default="0"
+    if [[ "$target" == "ascend300iduo" ]]; then visible_default="0,1"; fi
+    printf '      - "ASCEND_VISIBLE_DEVICES=%s"\n' "${ASCEND_VISIBLE_DEVICES:-$visible_default}"
+    if [[ "$target" == "ascend300iduo" ]]; then
+      local explicit_device="${!device_var:-${RUNTIME_ASCEND_DEVICE_ID:-}}"
+      if [[ -n "$explicit_device" ]]; then
+        printf '      - "%s=%s"\n' "$device_var" "$explicit_device"
+      fi
+      local explicit_count="${!device_count_var:-${RUNTIME_ASCEND_DEVICE_COUNT:-}}"
+      if [[ -n "$explicit_count" ]]; then
+        printf '      - "%s=%s"\n' "$device_count_var" "$explicit_count"
+      fi
+    else
+      printf '      - "%s=%s"\n' "$device_var" "${!device_var:-${RUNTIME_ASCEND_DEVICE_ID:-0}}"
+    fi
     echo "      - ASCEND_ALLOW_LINK=True"
     echo "      - EASYAIOT_RUNTIME_TARGET=$target"
-    echo "      - RUNTIME_ASCEND_${chip}_BIN=$container_dir/build/RUNTIME"
-    echo "      - RUNTIME_ASCEND_${chip}_CONFIG_DIR=$container_dir/config"
+    echo "      - RUNTIME_ASCEND_${env_suffix}_BIN=$container_dir/build/RUNTIME"
+    echo "      - RUNTIME_ASCEND_${env_suffix}_CONFIG_DIR=$container_dir/config"
   } > "$override_file"
   print_success "已配置 $module 与 Ascend Docker Runtime ($override_file)"
 }
 
 ensure_ascend_runtime() {
-  local target="$1" chip
-  chip="$(ascend_runtime_suffix "$target")" || {
+  local target="$1" module_suffix env_suffix
+  module_suffix="$(ascend_runtime_module_suffix "$target")" || {
     print_error "不支持的昇腾运行时: $target"
     return 1
   }
-  local module_dir="${EASYAIOT_ROOT}/RUNTIME-ASCEND-$chip"
-  local build_var="ASCEND_${chip}_BUILD_DIR"
+  env_suffix="$(ascend_runtime_env_suffix "$target")" || return 1
+  local module_dir="${EASYAIOT_ROOT}/RUNTIME-ASCEND-$module_suffix"
+  local build_var="ASCEND_${env_suffix}_BUILD_DIR"
   if [[ ! -x "${!build_var:-$module_dir/build}/RUNTIME" ]]; then
     bash "$module_dir/install_linux.sh" build || return 1
   fi
@@ -554,18 +614,7 @@ wire_generic_runtime_override() {
   # 从芯片运行时切回通用运行时时清掉遗留配置。
   if [[ -f "$env_file" ]]; then
     _set_env_docker_kv_local "$env_file" EASYAIOT_RUNTIME_TARGET "generic"
-    _set_env_docker_kv_local "$env_file" RUNTIME_RK3588_BIN ""
-    _set_env_docker_kv_local "$env_file" RUNTIME_RK3588_CONFIG_DIR ""
-    _set_env_docker_kv_local "$env_file" RUNTIME_RK3588_CLASSES_PATH ""
-    _set_env_docker_kv_local "$env_file" RUNTIME_RK3588_MODEL_PATH ""
-    _set_env_docker_kv_local "$env_file" RUNTIME_BM1688_BIN ""
-    _set_env_docker_kv_local "$env_file" RUNTIME_BM1688_CONFIG_DIR ""
-    _set_env_docker_kv_local "$env_file" RUNTIME_BM1688_CLASSES_PATH ""
-    _set_env_docker_kv_local "$env_file" RUNTIME_BM1688_MODEL_PATH ""
-    _set_env_docker_kv_local "$env_file" RUNTIME_NVIDIA_BIN ""
-    _set_env_docker_kv_local "$env_file" RUNTIME_NVIDIA_CONFIG_DIR ""
-    _set_env_docker_kv_local "$env_file" RUNTIME_NVIDIA_CLASSES_PATH ""
-    _set_env_docker_kv_local "$env_file" RUNTIME_NVIDIA_MODEL_PATH ""
+    _clear_other_hardware_env "$env_file" ""
   fi
 
   if [[ ! -f "$deploy_env" ]]; then
@@ -654,29 +703,30 @@ wire_generic_runtime_override() {
   print_success "已配置 RUNTIME 容器挂载 ($override_file)"
 }
 
-ensure_rk3588_runtime() {
-  local runtime_install="${EASYAIOT_ROOT}/RUNTIME-RK3588/install_linux.sh"
-  local runtime_bin="${EASYAIOT_ROOT}/RUNTIME-RK3588/build/RUNTIME"
+ensure_rockchip_runtime() {
+  local target="$1" chip="${1^^}"
+  local runtime_install="${EASYAIOT_ROOT}/RUNTIME-${chip}/install_linux.sh"
+  local runtime_bin="${EASYAIOT_ROOT}/RUNTIME-${chip}/build/RUNTIME"
 
   if [[ ! -f "$runtime_install" ]]; then
-    print_warning "未找到 $runtime_install，跳过 RUNTIME-RK3588 编译"
+    print_warning "未找到 $runtime_install，跳过 RUNTIME-${chip} 编译"
     return 0
   fi
 
   if [[ "${EASYAIOT_RUNTIME_PREINSTALLED:-0}" == "1" ]] || [[ -x "$runtime_bin" ]]; then
-    print_info "检测到 RUNTIME-RK3588 已编译，仅配置 VIDEO 容器挂载..."
-    wire_rk3588_override
+    print_info "检测到 RUNTIME-${chip} 已编译，仅配置 VIDEO 容器挂载..."
+    wire_rockchip_override "$target"
     return 0
   fi
 
-  print_info "编译 RUNTIME-RK3588（Rockchip MPP + RGA + 三核 RKNN NPU）..."
-  local rt_log="${EASYAIOT_ROOT}/.scripts/docker/logs/runtime_rk3588_$(date +%Y%m%d_%H%M%S).log"
+  print_info "编译 RUNTIME-${chip}（Rockchip MPP + RGA + RKNN NPU）..."
+  local rt_log="${EASYAIOT_ROOT}/.scripts/docker/logs/runtime_${target}_$(date +%Y%m%d_%H%M%S).log"
   mkdir -p "$(dirname "$rt_log")" 2>/dev/null || true
-  print_info "RUNTIME-RK3588 编译日志: ${rt_log}"
+  print_info "RUNTIME-${chip} 编译日志: ${rt_log}"
   if ! bash "$runtime_install" build 2>&1 | tee "$rt_log"; then
-    print_warning "RUNTIME-RK3588 编译失败：RK3588 硬件任务将不可用，通用/普通算法任务不受影响"
+    print_warning "RUNTIME-${chip} 编译失败：${chip} 硬件任务将不可用，通用/普通算法任务不受影响"
     print_error "========================================"
-    print_error "  RUNTIME-RK3588 部署失败 — 详细日志"
+    print_error "  RUNTIME-${chip} 部署失败 — 详细日志"
     print_error "========================================"
     print_error "完整日志: ${rt_log}"
     print_error "日志末尾 (tail -80):"
@@ -691,7 +741,7 @@ ensure_rk3588_runtime() {
     return 0
   fi
 
-  wire_rk3588_override
+  wire_rockchip_override "$target"
 }
 
 ensure_sophon_runtime() {
@@ -765,10 +815,10 @@ ensure_runtime_cpp() {
   local target
   target="$(detect_runtime_target)"
   case "$target" in
-    rk3588) ensure_rk3588_runtime; return 0 ;;
+    rk3568|rk3576|rk3588) ensure_rockchip_runtime "$target"; return 0 ;;
     bm1684|bm1688) ensure_sophon_runtime "$target"; return ;;
     nvidia) ensure_nvidia_runtime; return 0 ;;
-    ascend310b|ascend310p|ascend300v) ensure_ascend_runtime "$target"; return ;;
+    ascend310b|ascend310p|ascend300v|ascend300iduo) ensure_ascend_runtime "$target"; return ;;
   esac
 
   local runtime_install="${EASYAIOT_ROOT}/RUNTIME/install_linux.sh"

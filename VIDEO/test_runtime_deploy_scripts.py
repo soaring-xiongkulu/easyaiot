@@ -24,13 +24,14 @@ class RuntimeComposeMountTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             script = root / 'VIDEO' / 'scripts' / 'ensure_runtime_cpp.sh'
-            script.parent.mkdir(parents=True)
+            script.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(VIDEO_DIR / 'scripts' / script.name, script)
             cann_env = _write_executable(root / 'cann' / 'set_env.sh')
             for env_chip, module_chip, target, alias in (
                 ('310B', '310B', 'ascend310b', 'ascend-310b'),
                 ('310P', '310P', 'ascend310p', 'Ascend310P3'),
                 ('310P', '310P', 'ascend300v', 'ascend300v'),
+                ('300I_DUO', '300I-DUO', 'ascend300iduo', 'ascend300iduo'),
             ):
                 with self.subTest(chip=env_chip):
                     module = root / f'RUNTIME-ASCEND-{module_chip}'
@@ -64,11 +65,128 @@ class RuntimeComposeMountTest(unittest.TestCase):
                     self.assertIn(f'RUNTIME_ASCEND_{env_chip}_BIN=/opt/easyaiot/{module.name}/build/RUNTIME', override)
                     self.assertNotIn('RUNTIME_ASCEND_BIN=', override)
 
+    def test_300i_duo_default_wires_both_chips_without_pinning_one_device(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / 'VIDEO' / 'scripts' / 'ensure_runtime_cpp.sh'
+            script.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(VIDEO_DIR / 'scripts' / script.name, script)
+            cann_env = _write_executable(root / 'cann' / 'set_env.sh')
+            module = root / 'RUNTIME-ASCEND-300I-DUO'
+            helper = module / 'scripts' / 'cann_env.sh'
+            helper.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO_ROOT / module.name / 'scripts' / helper.name, helper)
+            _write_executable(module / 'build' / 'RUNTIME')
+            env = {
+                key: value for key, value in os.environ.items()
+                if not key.startswith('RUNTIME_ASCEND_') and key != 'ASCEND_VISIBLE_DEVICES'
+            }
+            env.update({
+                'EASYAIOT_ROOT': str(root),
+                'EASYAIOT_RUNTIME_TARGET': 'ascend300iduo',
+                'ASCEND_CANN_ENV': str(cann_env),
+            })
+            subprocess.run(['bash', str(script), 'wire'], check=True, env=env, capture_output=True)
+            override = (root / 'VIDEO' / '.docker-compose.runtime.override.yaml').read_text(encoding='utf-8')
+            self.assertIn('ASCEND_VISIBLE_DEVICES=0,1', override)
+            self.assertNotIn('RUNTIME_ASCEND_300I_DUO_DEVICE_ID=', override)
+            env['RUNTIME_ASCEND_300I_DUO_DEVICE_COUNT'] = '2'
+            subprocess.run(['bash', str(script), 'wire'], check=True, env=env, capture_output=True)
+            override = (root / 'VIDEO' / '.docker-compose.runtime.override.yaml').read_text(encoding='utf-8')
+            self.assertIn('RUNTIME_ASCEND_300I_DUO_DEVICE_COUNT=2', override)
+
+    def test_rockchip_wire_selects_the_target_module_and_builtin_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / 'VIDEO' / 'scripts' / 'ensure_runtime_cpp.sh'
+            script.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(VIDEO_DIR / 'scripts' / script.name, script)
+            for chip in ('RK3568', 'RK3576', 'RK3588'):
+                module = root / f'RUNTIME-{chip}'
+                _write_executable(module / 'build' / 'RUNTIME')
+                (module / 'models').mkdir()
+                model = f'yolov8n-{chip.lower()}-int8.rknn'
+                (module / 'models' / model).write_bytes(b'rknn')
+                env = {**os.environ, 'EASYAIOT_ROOT': str(root), 'EASYAIOT_RUNTIME_TARGET': chip.lower()}
+                subprocess.run(['bash', str(script), 'wire'], check=True, env=env, capture_output=True)
+                override = root / 'VIDEO' / '.docker-compose.runtime.override.yaml'
+                rendered = override.read_text(encoding='utf-8')
+                prefix = f'/opt/easyaiot/RUNTIME-{chip}'
+                self.assertIn(f'RUNTIME_{chip}_BIN={prefix}/build/RUNTIME', rendered)
+                self.assertIn(f'RUNTIME_{chip}_MODEL_PATH={prefix}/models/{model}', rendered)
+
+    def test_rockchip_wire_clears_stale_hardware_env_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / 'VIDEO' / 'scripts' / 'ensure_runtime_cpp.sh'
+            script.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(VIDEO_DIR / 'scripts' / script.name, script)
+            module = root / 'RUNTIME-RK3576'
+            _write_executable(module / 'build' / 'RUNTIME')
+            (module / 'models').mkdir()
+            (module / 'models' / 'yolov8n-rk3576-int8.rknn').write_bytes(b'rknn')
+            env_file = root / 'VIDEO' / '.env.docker'
+            env_file.write_text(
+                '\n'.join(
+                    [
+                        'EASYAIOT_RUNTIME_TARGET=bm1688',
+                        'RUNTIME_RK3568_BIN=/stale/rk3568',
+                        'RUNTIME_RK3568_MODEL_PATH=/stale/rk3568.rknn',
+                        'RUNTIME_RK3588_CLASSES_PATH=/stale/coco.names',
+                        'RUNTIME_BM1684_BIN=/stale/bm1684',
+                        'RUNTIME_BM1684_MODEL_PATH=/stale/bm1684.bmodel',
+                        'RUNTIME_BM1688_BIN=/stale/bm1688',
+                        'RUNTIME_BM1688_CLASSES_PATH=/stale/coco.names',
+                        'RUNTIME_NVIDIA_BIN=/stale/nvidia',
+                        'RUNTIME_NVIDIA_MODEL_PATH=/stale/yolov8n.engine',
+                        'RUNTIME_ASCEND_310B_BIN=/stale/ascend',
+                        'RUNTIME_ASCEND_310P_MODEL_PATH=/stale/ascend.om',
+                        'RUNTIME_ASCEND_300V_BIN=/stale/ascend300v',
+                        'RUNTIME_ASCEND_300V_MODEL_PATH=/stale/ascend300v.om',
+                        'RUNTIME_ASCEND_300I_DUO_BIN=/stale/ascend300iduo',
+                        'RUNTIME_ASCEND_300I_DUO_MODEL_PATH=/stale/ascend300iduo.om',
+                        'RUNTIME_BIN=/stale/generic',
+                    ]
+                )
+                + '\n',
+                encoding='utf-8',
+            )
+            env = {**os.environ, 'EASYAIOT_ROOT': str(root), 'EASYAIOT_RUNTIME_TARGET': 'rk3576'}
+            subprocess.run(['bash', str(script), 'wire'], check=True, env=env, capture_output=True)
+            values = dict(
+                line.split('=', 1) for line in env_file.read_text(encoding='utf-8').splitlines() if '=' in line
+            )
+            self.assertEqual(values['EASYAIOT_RUNTIME_TARGET'], 'rk3576')
+            self.assertEqual(values['RUNTIME_RK3576_BIN'], f'{module}/build/RUNTIME')
+            self.assertEqual(
+                values['RUNTIME_RK3576_MODEL_PATH'],
+                '/opt/easyaiot/RUNTIME-RK3576/models/yolov8n-rk3576-int8.rknn',
+            )
+            for key in (
+                'RUNTIME_RK3568_BIN',
+                'RUNTIME_RK3568_MODEL_PATH',
+                'RUNTIME_RK3588_CLASSES_PATH',
+                'RUNTIME_BM1684_BIN',
+                'RUNTIME_BM1684_MODEL_PATH',
+                'RUNTIME_BM1688_BIN',
+                'RUNTIME_BM1688_CLASSES_PATH',
+                'RUNTIME_NVIDIA_BIN',
+                'RUNTIME_NVIDIA_MODEL_PATH',
+                'RUNTIME_ASCEND_310B_BIN',
+                'RUNTIME_ASCEND_310P_MODEL_PATH',
+                'RUNTIME_ASCEND_300V_BIN',
+                'RUNTIME_ASCEND_300V_MODEL_PATH',
+                'RUNTIME_ASCEND_300I_DUO_BIN',
+                'RUNTIME_ASCEND_300I_DUO_MODEL_PATH',
+                'RUNTIME_BIN',
+            ):
+                self.assertEqual(values.get(key), '', key)
+
     def test_bm1684_and_bm1688_wire_separate_builds_and_models(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             script = root / 'VIDEO' / 'scripts' / 'ensure_runtime_cpp.sh'
-            script.parent.mkdir(parents=True)
+            script.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(VIDEO_DIR / 'scripts' / script.name, script)
             classes = root / 'RUNTIME-BM1688' / 'models' / 'coco.names'
             classes.parent.mkdir(parents=True)
@@ -80,7 +198,7 @@ class RuntimeComposeMountTest(unittest.TestCase):
                 with self.subTest(chip=chip):
                     module = root / f'RUNTIME-{chip}'
                     helper = module / 'scripts' / f'{chip.lower()}_preflight.sh'
-                    helper.parent.mkdir(parents=True)
+                    helper.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(REPO_ROOT / module.name / 'scripts' / helper.name, helper)
                     _write_executable(module / 'build' / 'RUNTIME')
                     (module / 'models').mkdir(exist_ok=True)
@@ -101,7 +219,7 @@ class RuntimeComposeMountTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "easyaiot"
             script = root / "VIDEO" / "scripts" / "ensure_runtime_cpp.sh"
-            script.parent.mkdir(parents=True)
+            script.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(VIDEO_DIR / "scripts" / "ensure_runtime_cpp.sh", script)
             _write_executable(root / "RUNTIME-NVIDIA" / "build" / "RUNTIME")
 
@@ -154,6 +272,19 @@ esac
         result = self._detect(script)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), 'ascend300v')
+
+    def test_atlas_300i_duo_product_is_separated_from_generic_310p(self):
+        script = """#!/bin/bash
+case "$*" in
+  "info") printf '%s\n' '| Ascend310P3 |' ;;
+  "info -l") printf '%s\n' 'NPU ID : 1' ;;
+  "info -t product -i 1") printf '%s\n' 'Product Type : Atlas 300I Duo' ;;
+  *) exit 1 ;;
+esac
+"""
+        result = self._detect(script)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'ascend300iduo')
 
     def test_plain_310p_is_not_detected_as_300v(self):
         script = """#!/bin/bash

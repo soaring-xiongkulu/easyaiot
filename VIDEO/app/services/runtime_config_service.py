@@ -10,6 +10,7 @@ EASYAIOT_RUNTIME_SKIP=1 关闭）。容器内不自动编译（期望宿主机�
 """
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import os
@@ -39,7 +40,10 @@ _AUTO_BUILD_DONE = set()
 
 RUNTIME_TARGET_AUTO = 'auto'
 RUNTIME_TARGET_GENERIC = 'generic'
+RUNTIME_TARGET_RK3568 = 'rk3568'
+RUNTIME_TARGET_RK3576 = 'rk3576'
 RUNTIME_TARGET_RK3588 = 'rk3588'
+ROCKCHIP_RUNTIME_TARGETS = (RUNTIME_TARGET_RK3568, RUNTIME_TARGET_RK3576, RUNTIME_TARGET_RK3588)
 RUNTIME_TARGET_BM1684 = 'bm1684'
 RUNTIME_TARGET_BM1688 = 'bm1688'
 SOPHON_RUNTIME_TARGETS = (RUNTIME_TARGET_BM1684, RUNTIME_TARGET_BM1688)
@@ -47,17 +51,29 @@ RUNTIME_TARGET_NVIDIA = 'nvidia'
 RUNTIME_TARGET_ASCEND_310B = 'ascend310b'
 RUNTIME_TARGET_ASCEND_310P = 'ascend310p'
 RUNTIME_TARGET_ASCEND_300V = 'ascend300v'
-ASCEND_RUNTIME_TARGETS = (RUNTIME_TARGET_ASCEND_310B, RUNTIME_TARGET_ASCEND_310P, RUNTIME_TARGET_ASCEND_300V)
+RUNTIME_TARGET_ASCEND_300I_DUO = 'ascend300iduo'
+ASCEND_RUNTIME_TARGETS = (
+    RUNTIME_TARGET_ASCEND_310B, RUNTIME_TARGET_ASCEND_310P,
+    RUNTIME_TARGET_ASCEND_300V, RUNTIME_TARGET_ASCEND_300I_DUO,
+)
+_ASCEND_RUNTIME_IDENTITIES = {
+    RUNTIME_TARGET_ASCEND_310B: ('RUNTIME-ASCEND-310B', 'RUNTIME_ASCEND_310B'),
+    RUNTIME_TARGET_ASCEND_310P: ('RUNTIME-ASCEND-310P', 'RUNTIME_ASCEND_310P'),
+    # Atlas 300V uses Ascend310P3 and shares the runtime module with 310P.
+    RUNTIME_TARGET_ASCEND_300V: ('RUNTIME-ASCEND-310P', 'RUNTIME_ASCEND_310P'),
+    RUNTIME_TARGET_ASCEND_300I_DUO: ('RUNTIME-ASCEND-300I-DUO', 'RUNTIME_ASCEND_300I_DUO'),
+}
 _LEGACY_ASCEND_TARGET = 'ascend'
 HARDWARE_RUNTIME_TARGETS = (
-    RUNTIME_TARGET_RK3588, *SOPHON_RUNTIME_TARGETS, RUNTIME_TARGET_NVIDIA, *ASCEND_RUNTIME_TARGETS,
+    *ROCKCHIP_RUNTIME_TARGETS, *SOPHON_RUNTIME_TARGETS, RUNTIME_TARGET_NVIDIA, *ASCEND_RUNTIME_TARGETS,
 )
 REALTIME_ONLY_RUNTIME_TARGETS = (*SOPHON_RUNTIME_TARGETS, RUNTIME_TARGET_NVIDIA, *ASCEND_RUNTIME_TARGETS)
 _ASCEND_SOC = re.compile(r'\b(?:ascend[\s_-]*)?(310[bp])[0-9]*\b', re.IGNORECASE)
 _ASCEND_ATLAS_300V = re.compile(r'\bAtlas\s*300V\b', re.IGNORECASE)
+_ASCEND_ATLAS_300I_DUO = re.compile(r'\bAtlas\s*300I\s*Duo\b', re.IGNORECASE)
 _ASCEND_NPU_ID = re.compile(r'\bNPU\s*ID\s*:\s*(\d+)\b', re.IGNORECASE)
 
-# RK3588 的 /proc/device-tree 是 sysfs 的符号链接；容器里通常只能看到 sysfs，
+# Rockchip 的 /proc/device-tree 是 sysfs 的符号链接；容器里通常只能看到 sysfs，
 # 因此设备树探测必须同时覆盖两种布局。
 _HOST_CHIP_PROBE_PATHS = (
     '/proc/device-tree/compatible',
@@ -67,6 +83,14 @@ _HOST_CHIP_PROBE_PATHS = (
     '/proc/cpuinfo',
 )
 _RUNTIME_TARGET_ALIASES = {
+    'rk3568': RUNTIME_TARGET_RK3568,
+    'rk3576': RUNTIME_TARGET_RK3576,
+    'rknn-rk3568': RUNTIME_TARGET_RK3568,
+    'rknn-rk3576': RUNTIME_TARGET_RK3576,
+    'runtime-rk3568': RUNTIME_TARGET_RK3568,
+    'runtime-rk3576': RUNTIME_TARGET_RK3576,
+    'rockchip-rk3568': RUNTIME_TARGET_RK3568,
+    'rockchip-rk3576': RUNTIME_TARGET_RK3576,
     'rk3588': RUNTIME_TARGET_RK3588,
     'rknn-rk3588': RUNTIME_TARGET_RK3588,
     'runtime-rk3588': RUNTIME_TARGET_RK3588,
@@ -91,6 +115,22 @@ _RUNTIME_TARGET_ALIASES = {
     'runtime-ascend-300v': RUNTIME_TARGET_ASCEND_300V,
     'atlas300v': RUNTIME_TARGET_ASCEND_300V,
     'atlas-300v': RUNTIME_TARGET_ASCEND_300V,
+    '300i': RUNTIME_TARGET_ASCEND_300I_DUO,
+    '300iduo': RUNTIME_TARGET_ASCEND_300I_DUO,
+    '300i-duo': RUNTIME_TARGET_ASCEND_300I_DUO,
+    'ascend300i': RUNTIME_TARGET_ASCEND_300I_DUO,
+    'ascend-300i': RUNTIME_TARGET_ASCEND_300I_DUO,
+    'ascend300iduo': RUNTIME_TARGET_ASCEND_300I_DUO,
+    'ascend-300iduo': RUNTIME_TARGET_ASCEND_300I_DUO,
+    'ascend-300i-duo': RUNTIME_TARGET_ASCEND_300I_DUO,
+    'runtime-ascend-300i': RUNTIME_TARGET_ASCEND_300I_DUO,
+    'runtime-ascend-300iduo': RUNTIME_TARGET_ASCEND_300I_DUO,
+    'runtime-ascend-300i-duo': RUNTIME_TARGET_ASCEND_300I_DUO,
+    'atlas300i': RUNTIME_TARGET_ASCEND_300I_DUO,
+    'atlas-300i': RUNTIME_TARGET_ASCEND_300I_DUO,
+    'atlas300iduo': RUNTIME_TARGET_ASCEND_300I_DUO,
+    'atlas-300iduo': RUNTIME_TARGET_ASCEND_300I_DUO,
+    'atlas-300i-duo': RUNTIME_TARGET_ASCEND_300I_DUO,
     'generic': RUNTIME_TARGET_GENERIC,
     'runtime': RUNTIME_TARGET_GENERIC,
     'onnx': RUNTIME_TARGET_GENERIC,
@@ -112,15 +152,19 @@ def _repo_root() -> Path:
     return video_root.parent
 
 
-def _host_is_rk3588() -> bool:
-    """只做芯片识别，不把普通 aarch64 误判成 RK3588。"""
+def _host_is_rockchip(target: str) -> bool:
+    """只做芯片识别，不把普通 aarch64 误判成 Rockchip 盒子。"""
     probes = []
     for path in _HOST_CHIP_PROBE_PATHS:
         try:
             probes.append(Path(path).read_bytes().decode('utf-8', errors='ignore'))
         except OSError:
             continue
-    return 'rk3588' in '\n'.join(probes).lower()
+    return target in '\n'.join(probes).lower()
+
+
+def _host_is_rk3588() -> bool:
+    return _host_is_rockchip(RUNTIME_TARGET_RK3588)
 
 
 def _host_is_bm1684() -> bool:
@@ -163,14 +207,14 @@ def _host_is_nvidia() -> bool:
     )
 
 
-def _host_ascend_atlas_300v(smi: str) -> bool:
-    """300V 与普通 310P 的 SoC 同为 Ascend310P3，需按 NPU 产品类型区分，且 NPU ID 不一定是 0。"""
+def _host_ascend_atlas_targets(smi: str) -> FrozenSet[str]:
+    """300V(Ascend310P3) / 300I Duo(Ascend310P3) 同属 310P 系列，需按 NPU 产品类型区分，且 NPU ID 不一定是 0。"""
     try:
         listing = subprocess.run(
             [smi, 'info', '-l'], capture_output=True, text=True, timeout=3, check=True,
         )
     except (OSError, subprocess.SubprocessError):
-        return False
+        return frozenset()
     npu_ids = list(dict.fromkeys(_ASCEND_NPU_ID.findall(listing.stdout)))
     if not npu_ids:
         try:
@@ -178,13 +222,14 @@ def _host_ascend_atlas_300v(smi: str) -> bool:
                 [smi, 'info', '-m'], capture_output=True, text=True, timeout=3, check=True,
             )
         except (OSError, subprocess.SubprocessError):
-            return False
+            return frozenset()
         npu_ids = list(dict.fromkeys(
             match.group(1)
             for match in re.finditer(
                 r'^\s*(\d+)\s+\d+\s+\d+\s+.*310p', mapped.stdout, re.IGNORECASE | re.MULTILINE,
             )
         ))
+    targets = set()
     for npu_id in npu_ids:
         try:
             product = subprocess.run(
@@ -193,9 +238,15 @@ def _host_ascend_atlas_300v(smi: str) -> bool:
             )
         except (OSError, subprocess.SubprocessError):
             continue
-        if _ASCEND_ATLAS_300V.search(product.stdout):
-            return True
-    return False
+        if _ASCEND_ATLAS_300I_DUO.search(product.stdout):
+            targets.add(RUNTIME_TARGET_ASCEND_300I_DUO)
+        elif _ASCEND_ATLAS_300V.search(product.stdout):
+            targets.add(RUNTIME_TARGET_ASCEND_300V)
+    return frozenset(targets)
+
+
+def _host_ascend_is_atlas_300v(smi: str) -> bool:
+    return RUNTIME_TARGET_ASCEND_300V in _host_ascend_atlas_targets(smi)
 
 
 @lru_cache(maxsize=1)
@@ -208,18 +259,31 @@ def _host_ascend_targets() -> FrozenSet[str]:
     except (OSError, subprocess.SubprocessError):
         return frozenset()
     chips = {f'ascend{chip.lower()}' for chip in _ASCEND_SOC.findall(result.stdout)}
-    if 'ascend310p' in chips and (
-        _ASCEND_ATLAS_300V.search(result.stdout) or _host_ascend_atlas_300v(smi)
-    ):
-        chips.discard('ascend310p')
-        chips.add(RUNTIME_TARGET_ASCEND_300V)
+    if 'ascend310p' in chips:
+        products = set()
+        if _ASCEND_ATLAS_300I_DUO.search(result.stdout):
+            products.add(RUNTIME_TARGET_ASCEND_300I_DUO)
+        if _ASCEND_ATLAS_300V.search(result.stdout):
+            products.add(RUNTIME_TARGET_ASCEND_300V)
+        if not products:
+            products.update(_host_ascend_atlas_targets(smi))
+        if products:
+            chips.discard('ascend310p')
+            chips.update(products)
     return frozenset(chips)
 
 
 def _runtime_target_alias(raw: str) -> Optional[str]:
-    chip = re.fullmatch(r'(?:(?:runtime-)?ascend-?)?(310[bp])[0-9]*', raw)
+    chip = re.fullmatch(
+        r'(?:(?:runtime-)?ascend-?)?(?:((?:310[bp])[0-9]*)|(300v)|(300i(?:-?duo)?))', raw,
+    )
     if chip:
-        return f'ascend{chip[1]}'
+        if chip[1]:
+            return f'ascend{chip[1][:4].lower()}'
+        if chip[2]:
+            return RUNTIME_TARGET_ASCEND_300V
+        if chip[3]:
+            return RUNTIME_TARGET_ASCEND_300I_DUO
     return _RUNTIME_TARGET_ALIASES.get(raw)
 
 
@@ -231,7 +295,7 @@ def parse_runtime_target(value) -> str:
     target = _runtime_target_alias(raw)
     if target is None:
         raise ValueError(
-            f'不支持的芯片算法运行时: {value}。可选: auto / rk3588 / bm1684 / bm1688 / nvidia / ascend310b / ascend310p / ascend300v / generic'
+            f'不支持的芯片算法运行时: {value}。可选: auto / rk3568 / rk3576 / rk3588 / bm1684 / bm1688 / nvidia / ascend310b / ascend310p / ascend300v / ascend300iduo / generic'
         )
     return target
 
@@ -255,6 +319,10 @@ def resolve_runtime_target(task: Optional[AlgorithmTask] = None, requested: Opti
         if target == RUNTIME_TARGET_AUTO or configured in ASCEND_RUNTIME_TARGETS:
             target = configured
     if target == RUNTIME_TARGET_AUTO:
+        if _host_is_rockchip(RUNTIME_TARGET_RK3568):
+            return RUNTIME_TARGET_RK3568
+        if _host_is_rockchip(RUNTIME_TARGET_RK3576):
+            return RUNTIME_TARGET_RK3576
         if _host_is_rk3588():
             return RUNTIME_TARGET_RK3588
         if _host_is_bm1684():
@@ -268,7 +336,7 @@ def resolve_runtime_target(task: Optional[AlgorithmTask] = None, requested: Opti
         if len(detected) == 1:
             return next(iter(detected))
         if detected or target == _LEGACY_ASCEND_TARGET:
-            raise ValueError('请明确选择昇腾运行时 ascend310b、ascend310p 或 ascend300v')
+            raise ValueError('请明确选择昇腾运行时 ascend310b、ascend310p、ascend300v 或 ascend300iduo')
         return RUNTIME_TARGET_GENERIC
     return target
 
@@ -278,7 +346,7 @@ def resolve_placement_runtime_target(requested: Optional[str], schedule_policy: 
     if (schedule_policy or 'local') == 'local':
         return resolve_runtime_target(requested=target)
     if target == _LEGACY_ASCEND_TARGET:
-        raise ValueError('请为远程节点明确选择昇腾运行时 ascend310b、ascend310p 或 ascend300v')
+        raise ValueError('请为远程节点明确选择昇腾运行时 ascend310b、ascend310p、ascend300v 或 ascend300iduo')
     # 自动调度的节点池采用通用 RUNTIME。芯片任务需要明确选择目标节点。
     return RUNTIME_TARGET_GENERIC if target == RUNTIME_TARGET_AUTO else target
 
@@ -328,17 +396,12 @@ def validate_runtime_model_contract(runtime_target, model_ids: Any) -> str:
 
 def runtime_module_name(target: Optional[str] = None) -> str:
     resolved = resolve_runtime_target(None, target)
-    if resolved == RUNTIME_TARGET_RK3588:
-        return 'RUNTIME-RK3588'
-    if resolved in SOPHON_RUNTIME_TARGETS:
+    if resolved in (*ROCKCHIP_RUNTIME_TARGETS, *SOPHON_RUNTIME_TARGETS):
         return f'RUNTIME-{resolved.upper()}'
     if resolved == RUNTIME_TARGET_NVIDIA:
         return 'RUNTIME-NVIDIA'
     if resolved in ASCEND_RUNTIME_TARGETS:
-        if resolved == RUNTIME_TARGET_ASCEND_300V:
-            # Atlas 300V 与 310P 共用同一 SoC 和运行时模块。
-            return 'RUNTIME-ASCEND-310P'
-        return f'RUNTIME-ASCEND-{resolved[-4:].upper()}'
+        return _ASCEND_RUNTIME_IDENTITIES[resolved][0]
     return 'RUNTIME'
 
 
@@ -356,10 +419,42 @@ def validate_runtime_task_policy(target: str, task_type: str, schedule_policy: O
 
 
 def _ascend_env_prefix(target: str) -> str:
-    if target == RUNTIME_TARGET_ASCEND_300V:
-        # 300V 复用 310P 模块的环境变量前缀。
-        return 'RUNTIME_ASCEND_310P'
+    identity = _ASCEND_RUNTIME_IDENTITIES.get(target)
+    if identity:
+        return identity[1]
     return f'RUNTIME_ASCEND_{target[-4:].upper()}'
+
+
+_ASCEND_300I_DUO_DEFAULT_DEVICE_COUNT = 2
+_ascend_device_counter = itertools.count()
+
+
+def _ascend_device_count(target: str) -> int:
+    env_key = f'{_ascend_env_prefix(target)}_DEVICE_COUNT'
+    raw = (os.getenv(env_key) or os.getenv('RUNTIME_ASCEND_DEVICE_COUNT') or '').strip()
+    if raw:
+        if not raw.isascii() or not raw.isdecimal():
+            raise ValueError(f'{env_key} 必须为正整数')
+        count = int(raw)
+        if count < 1 or count > 16:
+            raise ValueError(f'{env_key} 必须在 1–16 之间')
+        return count
+    if target == RUNTIME_TARGET_ASCEND_300I_DUO:
+        return _ASCEND_300I_DUO_DEFAULT_DEVICE_COUNT
+    return 1
+
+
+def _next_ascend_device_id(target: str) -> int:
+    env_key = f'{_ascend_env_prefix(target)}_DEVICE_ID'
+    explicit = (os.getenv(env_key) or os.getenv('RUNTIME_ASCEND_DEVICE_ID') or '').strip()
+    if explicit:
+        if not explicit.isascii() or not explicit.isdecimal() or int(explicit) > 255:
+            raise ValueError(f'{env_key} 必须是 0–255 的整数')
+        return int(explicit)
+    count = _ascend_device_count(target)
+    if count <= 1:
+        return 0
+    return next(_ascend_device_counter) % count
 
 
 def _runtime_module_name(target: str) -> str:
@@ -368,9 +463,7 @@ def _runtime_module_name(target: str) -> str:
 
 def runtime_bin_env_key(target: Optional[str] = None) -> str:
     resolved = resolve_runtime_target(None, target)
-    if resolved == RUNTIME_TARGET_RK3588:
-        return 'RUNTIME_RK3588_BIN'
-    if resolved in SOPHON_RUNTIME_TARGETS:
+    if resolved in (*ROCKCHIP_RUNTIME_TARGETS, *SOPHON_RUNTIME_TARGETS):
         return f'RUNTIME_{resolved.upper()}_BIN'
     if resolved == RUNTIME_TARGET_NVIDIA:
         return 'RUNTIME_NVIDIA_BIN'
@@ -380,15 +473,13 @@ def runtime_bin_env_key(target: Optional[str] = None) -> str:
 
 
 def _remember_runtime_bin(target: str, bin_path: str) -> None:
-    """只写目标自己的 env 键，避免 RK3588 二进制污染通用 RUNTIME_BIN。"""
+    """只写目标自己的 env 键，避免芯片二进制污染通用 RUNTIME_BIN。"""
     key = runtime_bin_env_key(target)
     os.environ.setdefault(key, bin_path)
-    if target == RUNTIME_TARGET_RK3588:
-        # 旧部署可能把 RK3588 路径直接写进 RUNTIME_BIN；允许它作为共享提示，
-        # 但绝不能让通用路径覆盖 RUNTIME_RK3588_BIN。
+    if target in ROCKCHIP_RUNTIME_TARGETS:
         shared = (os.environ.get('RUNTIME_BIN') or '').strip()
-        if shared and 'RUNTIME-RK3588' in shared:
-            os.environ.setdefault('RUNTIME_RK3588_BIN', shared)
+        if shared and runtime_module_name(target) in shared:
+            os.environ.setdefault(key, shared)
     elif target == RUNTIME_TARGET_BM1688:
         shared = (os.environ.get('RUNTIME_BIN') or '').strip()
         if shared and 'RUNTIME-BM1688' in shared:
@@ -400,7 +491,7 @@ def _remember_runtime_bin(target: str, bin_path: str) -> None:
 
 
 def remote_runtime_bin(target: Optional[str] = None) -> str:
-    """远程 iot-node 运行时目录布局（RK3588 安装器为 bin/RUNTIME）。"""
+    """远程 iot-node 运行时目录布局（Rockchip 安装器为 bin/RUNTIME）。"""
     resolved = resolve_runtime_target(None, target)
     return f'/opt/easyaiot/{_runtime_module_name(resolved)}/bin/RUNTIME'
 
@@ -424,8 +515,8 @@ def remote_runtime_library_path(target: Optional[str] = None) -> str:
             '/opt/sophon/sophon-opencv-latest/lib:/opt/sophon/sophon-ffmpeg-latest/lib:'
             '/usr/lib/x86_64-linux-gnu:/usr/lib/aarch64-linux-gnu'
         )
-    if resolved == RUNTIME_TARGET_RK3588:
-        return '/opt/easyaiot/RUNTIME-RK3588/lib:/usr/lib/aarch64-linux-gnu'
+    if resolved in ROCKCHIP_RUNTIME_TARGETS:
+        return f'/opt/easyaiot/{runtime_module_name(resolved)}/lib:/usr/lib/aarch64-linux-gnu'
     if resolved == RUNTIME_TARGET_NVIDIA:
         return '/opt/easyaiot/RUNTIME-NVIDIA/lib:/usr/local/cuda/lib64:/usr/lib/x86_64-linux-gnu:/usr/lib/aarch64-linux-gnu'
     if resolved in ASCEND_RUNTIME_TARGETS:
@@ -478,9 +569,9 @@ def resolve_runtime_bin(task: Optional[AlgorithmTask] = None, *, runtime_target:
         if custom and os.path.isfile(custom) and os.access(custom, os.X_OK):
             return custom
     env_bin = (os.getenv(runtime_bin_env_key(target)) or '').strip()
-    if not env_bin and target == RUNTIME_TARGET_RK3588:
+    if not env_bin and target in ROCKCHIP_RUNTIME_TARGETS:
         shared_bin = (os.getenv('RUNTIME_BIN') or '').strip()
-        if 'RUNTIME-RK3588' in shared_bin:
+        if runtime_module_name(target) in shared_bin:
             env_bin = shared_bin
     if not env_bin and target == RUNTIME_TARGET_BM1688:
         shared_bin = (os.getenv('RUNTIME_BIN') or '').strip()
@@ -536,7 +627,7 @@ def _runtime_bin_exists(
 
 
 def try_auto_build_runtime(*, reason: str = '', runtime_target: Optional[str] = None) -> bool:
-    """本机缺失目标运行时时自动编译。RK3588 只 build，不启动独立清单服务。"""
+    """本机缺失目标运行时时自动编译。Rockchip 只 build，不启动独立清单服务。"""
     target = resolve_runtime_target(None, runtime_target)
     module = _runtime_module_name(target)
     existing = _runtime_bin_exists(None, runtime_target=target)
@@ -1403,15 +1494,17 @@ def _rknn_names_path(model_path: Path, default_names: Path) -> str:
 
 
 def _resolve_rknn_models_with_ids(
-    task: AlgorithmTask, prefer_cluster: bool = False
+    task: AlgorithmTask, prefer_cluster: bool = False, *, target: str
 ) -> List[Tuple[Optional[int], str, str]]:
-    """解析 RK3588 专用模型；绝不接受 ONNX/PT，也不做 CPU 回退。"""
+    """按芯片解析 RKNN 专用模型；绝不接受 ONNX/PT，也不做 CPU 回退。"""
     from app.services.runtime_placement_service import local_cached_models, resolve_local_native_model
 
     root = _repo_root()
-    module_root = root / 'RUNTIME-RK3588'
+    module = runtime_module_name(target)
+    module_root = root / module
+    model_name = f'yolov8n-{target}-int8.rknn'
     default_names = module_root / 'models' / 'coco.names'
-    env_names = (os.getenv('RUNTIME_RK3588_CLASSES_PATH') or os.getenv('RUNTIME_CLASSES_PATH') or '').strip()
+    env_names = (os.getenv(f'RUNTIME_{target.upper()}_CLASSES_PATH') or os.getenv('RUNTIME_CLASSES_PATH') or '').strip()
     if env_names:
         default_names = Path(env_names)
 
@@ -1433,11 +1526,11 @@ def _resolve_rknn_models_with_ids(
             if model_id != -2:
                 unresolved.append(model_id)
                 continue
-            env_model = (os.getenv('RUNTIME_RK3588_MODEL_PATH') or '').strip()
+            env_model = (os.getenv(f'RUNTIME_{target.upper()}_MODEL_PATH') or '').strip()
             candidates = [
                 Path(env_model) if env_model and (prefer_cluster or Path(env_model).is_file()) else None,
-                Path('/opt/easyaiot/RUNTIME-RK3588/models/yolov8n-rk3588-int8.rknn'),
-                module_root / 'models' / 'yolov8n-rk3588-int8.rknn',
+                Path('/opt/easyaiot') / module / 'models' / model_name,
+                module_root / 'models' / model_name,
             ]
             model_path = next((path for path in candidates if path and (prefer_cluster or path.is_file())), None)
             if model_path is None:
@@ -1454,11 +1547,11 @@ def _resolve_rknn_models_with_ids(
             unresolved.append(model_id)
             continue
         if not prefer_cluster:
-            materialized = resolve_local_native_model(model_id, RUNTIME_TARGET_RK3588, model_dir, default_names)
+            materialized = resolve_local_native_model(model_id, target, model_dir, default_names)
             if materialized:
                 resolved.append((model_id, materialized[0], materialized[1]))
                 continue
-        elif (model_path := next(local_cached_models(model_dir, RUNTIME_TARGET_RK3588), None)) is not None:
+        elif (model_path := next(local_cached_models(model_dir, target), None)) is not None:
             resolved.append((model_id, str(model_path), _rknn_names_path(model_path, default_names)))
             continue
         if prefer_cluster:
@@ -1468,18 +1561,18 @@ def _resolve_rknn_models_with_ids(
 
     if unresolved:
         raise ValueError(
-            f'RK3588 任务模型不可用: {unresolved}。只接受 Rockchip 优化版 YOLOv8n INT8 .rknn；'
+            f'{target.upper()} 任务模型不可用: {unresolved}。只接受 Rockchip 优化版 YOLOv8n INT8 .rknn；'
             f'内置模型请选择 yolov8n，业务模型请上传 .rknn 权重'
         )
     if resolved:
         return resolved
 
-    env_model = (os.getenv('RUNTIME_RK3588_MODEL_PATH') or '').strip()
+    env_model = (os.getenv(f'RUNTIME_{target.upper()}_MODEL_PATH') or '').strip()
     if env_model and env_model.lower().endswith('.rknn'):
         model_path = Path(env_model)
         if prefer_cluster or model_path.is_file():
             return [(None, str(model_path), _rknn_names_path(model_path, default_names))]
-    raise ValueError('RK3588 算法任务必须选择至少一个可用的 .rknn 模型，不提供 ONNX/CPU 回退')
+    raise ValueError(f'{target.upper()} 算法任务必须选择至少一个可用的 .rknn 模型，不提供 ONNX/CPU 回退')
 
 
 def _bmodel_names_path(model_path: Path, default_names: Path) -> str:
@@ -1739,11 +1832,11 @@ def _realtime_device_control_port(task_id: int, device_index: int) -> int:
 def runtime_config_dir(target: Optional[str] = None) -> Path:
     resolved = resolve_runtime_target(None, target)
     module = _runtime_module_name(resolved)
-    if resolved == RUNTIME_TARGET_RK3588:
-        env_dir = (os.getenv('RUNTIME_RK3588_CONFIG_DIR') or '').strip()
+    if resolved in ROCKCHIP_RUNTIME_TARGETS:
+        env_dir = (os.getenv(f'RUNTIME_{resolved.upper()}_CONFIG_DIR') or '').strip()
         if not env_dir:
             shared = (os.getenv('RUNTIME_CONFIG_DIR') or '').strip()
-            if shared and 'RUNTIME-RK3588' in shared:
+            if shared and module in shared:
                 env_dir = shared
     elif resolved in SOPHON_RUNTIME_TARGETS:
         env_dir = (os.getenv(f'RUNTIME_{resolved.upper()}_CONFIG_DIR') or '').strip()
@@ -1976,16 +2069,17 @@ def _build_runtime_ini_text(
         )
     except (TypeError, ValueError):
         nvidia_infer_streams = 2
-    if runtime_target == RUNTIME_TARGET_RK3588:
-        ai_runtime_block = f"""threads=3
+    if runtime_target in ROCKCHIP_RUNTIME_TARGETS:
+        workers = {RUNTIME_TARGET_RK3568: 1, RUNTIME_TARGET_RK3576: 2, RUNTIME_TARGET_RK3588: 3}[runtime_target]
+        ai_runtime_block = f"""threads={workers}
 frame_skip={frame_skip}"""
-        hardware_block = """
-[rk3588]
-npu_workers=3
+        hardware_block = f"""
+[{runtime_target}]
+npu_workers={workers}
 task_queue_depth=2
 frame_pool_size=6
 mpp_buffer_count=8
-use_sram=true
+use_sram={'false' if runtime_target == RUNTIME_TARGET_RK3568 else 'true'}
 enable_perf_query=false
 """
     elif runtime_target in SOPHON_RUNTIME_TARGETS:
@@ -2129,10 +2223,7 @@ def _build_ascend_runtime_ini(
             f'classes_path{suffix}={names_path}',
             f'model_id{suffix}={model_id}',
         ))
-    device_key = f'{_ascend_env_prefix(runtime_target)}_DEVICE_ID'
-    device_id = (os.getenv(device_key) or os.getenv('RUNTIME_ASCEND_DEVICE_ID') or '0').strip()
-    if not device_id.isascii() or not device_id.isdecimal() or int(device_id) > 255:
-        raise ValueError(f'{device_key} 必须是 0–255 的整数')
+    device_id = _next_ascend_device_id(runtime_target)
     if frame_skip > 1000:
         raise ValueError('昇腾任务的推理帧间隔不能超过 1000')
     labels = json.dumps(parse_alert_class_names(getattr(task, 'alert_class_names', None)), ensure_ascii=False)
@@ -2146,7 +2237,7 @@ rtsp_url={source}
 frame_skip={frame_skip}
 
 [ascend]
-device_id={int(device_id)}
+device_id={device_id}
 vdec_channel=auto
 
 [task]
@@ -2236,8 +2327,8 @@ def generate_runtime_inis(
             models = resolved_models
         elif not write_local:
             raise ValueError('生成远程芯片配置前需要解析目标节点的模型')
-        elif runtime_target == RUNTIME_TARGET_RK3588:
-            models = _resolve_rknn_models_with_ids(task)
+        elif runtime_target in ROCKCHIP_RUNTIME_TARGETS:
+            models = _resolve_rknn_models_with_ids(task, target=runtime_target)
         elif runtime_target in SOPHON_RUNTIME_TARGETS:
             models = _resolve_bmodel_models_with_ids(task, target=runtime_target)
         elif runtime_target == RUNTIME_TARGET_NVIDIA:
@@ -2802,7 +2893,7 @@ def runtime_library_path_env(target: Optional[str] = None) -> str:
     resolved = resolve_runtime_target(None, target)
     apply_runtime_deploy_env(resolved)
     parts: List[str] = []
-    if resolved in (RUNTIME_TARGET_RK3588, *SOPHON_RUNTIME_TARGETS, *ASCEND_RUNTIME_TARGETS):
+    if resolved in (*ROCKCHIP_RUNTIME_TARGETS, *SOPHON_RUNTIME_TARGETS, *ASCEND_RUNTIME_TARGETS):
         parts.extend(_deploy_env_library_paths(resolved))
         module = _runtime_module_name(resolved)
         for lib_dir in (

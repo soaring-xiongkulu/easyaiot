@@ -352,7 +352,7 @@ def upload_custom_model():
                 }), 400
         elif ext == '.rknn':
             # RKNN 文件无法在通用 VIDEO 容器内做张量契约校验，只检查文件头；
-            # 1 输入/9 输出 INT8 契约由 RK3588 运行时加载时强制校验。
+            # 1 输入/9 输出 INT8 契约由 Rockchip 运行时加载时强制校验。
             try:
                 from app.utils.rknn_validator import validate_rknn_model
                 rknn_info = validate_rknn_model(temp_path)

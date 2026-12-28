@@ -27,6 +27,8 @@ class HardwareModel:
 
 _BMODEL_FIELDS = ('bmodel_path', 'model_path', 'onnx_model_path')
 HARDWARE_MODELS = {
+    'rk3568': HardwareModel(('.rknn',), ('rknn_model_path', 'model_path', 'onnx_model_path')),
+    'rk3576': HardwareModel(('.rknn',), ('rknn_model_path', 'model_path', 'onnx_model_path')),
     'rk3588': HardwareModel(('.rknn',), ('rknn_model_path', 'model_path', 'onnx_model_path')),
     'bm1684': HardwareModel(('.bmodel',), _BMODEL_FIELDS),
     'bm1688': HardwareModel(('.bmodel',), _BMODEL_FIELDS),
@@ -34,6 +36,7 @@ HARDWARE_MODELS = {
     'ascend310b': HardwareModel(('.om',), ('model_path',)),
     'ascend310p': HardwareModel(('.om',), ('model_path',)),
     'ascend300v': HardwareModel(('.om',), ('model_path',)),
+    'ascend300iduo': HardwareModel(('.om',), ('model_path',)),
 }
 
 

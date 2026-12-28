@@ -3,7 +3,7 @@
 边缘计算属于 VIDEO 业务域，WEB 以独立一级菜单呈现；NODE 不参与盒子遥测，Kafka 也不在这条链路中。
 
 ```text
-RK3588 / BM1688 / 其他盒子
+RK3568 / RK3576 / RK3588 / BM1688 / 其他盒子
           │ MQTT QoS 1
           ▼
         EMQX
@@ -20,10 +20,10 @@ RK3588 / BM1688 / 其他盒子
 
 ## 通用硬件身份
 
-协议不把 RK3588 写死为唯一芯片。盒子通过以下字段声明能力：
+协议不把 RK3588 写死为唯一芯片（RK3568 / RK3576 同样支持）。盒子通过以下字段声明能力：
 
 - `hardwareProvider`：`rockchip`、`sophon` 等；
-- `socModel`：`RK3588`、`BM1688` 等；
+- `socModel`：`RK3568`、`RK3576`、`RK3588`、`BM1688` 等；
 - `acceleratorType`：`npu`、`tpu`、`gpu`；
 - `acceleratorCount`：逻辑加速单元数量；
 - `runtimeTarget`：`rknn-rk3588`、`sophon-bm1688` 等；
