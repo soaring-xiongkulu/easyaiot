@@ -122,7 +122,9 @@ const runtimeTarget = computed(() => metrics.value?.runtime.target === 'rk3588'
         ? 'RUNTIME-ASCEND-310B · DVPP + AscendCL'
         : metrics.value?.runtime.target === 'ascend310p'
           ? 'RUNTIME-ASCEND-310P · DVPP + AscendCL'
-          : (metrics.value?.runtime.target || '自动识别'));
+          : metrics.value?.runtime.target === 'ascend300v'
+            ? 'RUNTIME-ASCEND-310P · Atlas 300V DVPP + AscendCL'
+            : (metrics.value?.runtime.target || '自动识别'));
 const runtimeStatus = computed(() => metrics.value?.runtime.ready ? `${runtimeTarget.value} 已就绪` : '算法运行时未就绪');
 const hostSummary = computed(() => metrics.value
   ? `${metrics.value.host.hostname} · ${metrics.value.host.architecture} · 已连续运行 ${Math.floor(metrics.value.host.uptimeSec / 3600)} 小时`

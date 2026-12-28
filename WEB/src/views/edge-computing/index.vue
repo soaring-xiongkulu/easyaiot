@@ -4,7 +4,7 @@
       <div>
         <div class="eyebrow">EDGE AI CONTROL PLANE</div>
         <h1>边缘计算</h1>
-        <p>统一纳管 RK3588、BM1688 等异构 AI 盒子。盒子通过 MQTT 持续上报，页面每 30 秒刷新在线状态、硬件负载、推理管线与远程入口。</p>
+        <p>统一纳管 RK3588、BM1688、昇腾 300V 等异构 AI 盒子。盒子通过 MQTT 持续上报，页面每 30 秒刷新在线状态、硬件负载、推理管线与远程入口。</p>
       </div>
       <div class="hero-actions">
         <Tag color="blue">MQTT 实时上报</Tag>

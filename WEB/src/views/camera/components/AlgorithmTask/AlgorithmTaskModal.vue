@@ -184,7 +184,7 @@ const runtimeInfoTaskMode = ref<string>('realtime_cpp');
  * VIDEO 宿主机芯片运行时，只由不带 target 参数的 runtime/info 查询刷新。
  * 编辑已有任务时查询的是任务自身 target，不能覆盖宿主机检测结果。
  */
-type AscendRuntime = 'ascend310b' | 'ascend310p';
+type AscendRuntime = 'ascend310b' | 'ascend310p' | 'ascend300v';
 type RuntimeProfile = 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | AscendRuntime | 'generic' | '';
 const hostRuntimeTarget = ref<RuntimeProfile>('');
 function isHardwareRuntimeTarget(target: string): boolean {
@@ -200,7 +200,7 @@ function isSophonRuntime(target: string): boolean {
 }
 
 function isAscendRuntime(target?: string): target is AscendRuntime {
-  return target === 'ascend310b' || target === 'ascend310p';
+  return target === 'ascend310b' || target === 'ascend310p' || target === 'ascend300v';
 }
 
 function hardwareRuntimeLabel(target: string): string {
@@ -250,7 +250,7 @@ const runtimeVersionBanner = computed(() => {
   const label = scope === 'node' ? (nodeId ? `节点 #${nodeId}` : '指定节点')
     : scope === 'auto' ? '自动调度' : '本机';
   if (scope === 'node' && !nodeId) return '请选择执行节点，以检查该节点的运行时和模型';
-  if (scope === 'node' && formValues.value?.runtime_target === 'ascend') return '请明确选择昇腾 310B 或 310P';
+  if (scope === 'node' && formValues.value?.runtime_target === 'ascend') return '请明确选择昇腾 310B、310P 或 300V';
   if (!info) return `${label}的运行时状态查询中…`;
   if (info.scope === 'auto') return `${label} · ${info.message}`;
   const module = info.module || '运行时';
@@ -377,6 +377,7 @@ const rk3588TaskModeOptions = taskModeOptions.filter((option) => String(option.v
 const realtimeCppTaskModeOptions = taskModeOptions.filter((option) => option.value === 'realtime_cpp');
 const ascend310bRuntimeOption = { label: '昇腾 310B · DVPP + AscendCL', value: 'ascend310b' };
 const ascend310pRuntimeOption = { label: '昇腾 310P · DVPP + AscendCL', value: 'ascend310p' };
+const ascend300vRuntimeOption = { label: '昇腾 300V · DVPP + AscendCL', value: 'ascend300v' };
 const bm1684RuntimeOption = { label: 'BM1684 · VPU + BMCV + TPU', value: 'bm1684' };
 const runtimeTargetOptions = [
   { label: '自动（本机识别芯片，远程使用通用运行时）', value: 'auto' },
@@ -386,6 +387,7 @@ const runtimeTargetOptions = [
   { label: 'NVIDIA · NVDEC + CUDA Graph + TensorRT', value: 'nvidia' },
   ascend310bRuntimeOption,
   ascend310pRuntimeOption,
+  ascend300vRuntimeOption,
   { label: '通用 RUNTIME · ONNX / CUDA', value: 'generic' },
 ];
 const gbChannelOptionMap = ref<Map<string, { deviceId: string; channelId: string; name: string; label: string }>>(new Map());
@@ -541,7 +543,7 @@ function activeModelProfile(target?: string): RuntimeProfile {
     ...formValues.value,
     runtime_target: target ?? formValues.value?.runtime_target,
   });
-  return ['rk3588', 'bm1684', 'bm1688', 'nvidia', 'ascend310b', 'ascend310p', 'generic'].includes(effective)
+  return ['rk3588', 'bm1684', 'bm1688', 'nvidia', 'ascend310b', 'ascend310p', 'ascend300v', 'generic'].includes(effective)
     ? effective as RuntimeProfile
     : '';
 }

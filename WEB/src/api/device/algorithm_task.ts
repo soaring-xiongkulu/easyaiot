@@ -36,7 +36,7 @@ export interface AlgorithmTask {
   /** 执行后端：python（默认）| cpp（本机 RUNTIME） */
   executor?: 'python' | 'cpp' | string;
   /** 芯片运行时适配器 */
-  runtime_target?: 'auto' | 'generic' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'ascend310b' | 'ascend310p' | string;
+  runtime_target?: 'auto' | 'generic' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'ascend310b' | 'ascend310p' | 'ascend300v' | string;
   runtime_bin_path?: string;
   runtime_control_port?: number;
   device_ids?: string[];
@@ -266,7 +266,7 @@ export const createAlgorithmTask = (data: {
   /** 执行器：python（全功能）/ cpp（低时延 RUNTIME） */
   executor?: 'python' | 'cpp';
   /** 芯片算法运行时 */
-  runtime_target?: 'auto' | 'generic' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'ascend310b' | 'ascend310p';
+  runtime_target?: 'auto' | 'generic' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'ascend310b' | 'ascend310p' | 'ascend300v';
   runtime_bin_path?: string;
   runtime_control_port?: number;
   /** 调度策略：local / auto / node */
