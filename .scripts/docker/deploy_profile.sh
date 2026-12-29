@@ -137,7 +137,7 @@ middleware_skipped_services() {
     case "${EASYAIOT_DEPLOY_PROFILE:-full}" in
         edge)
             # 仅保留 PostgreSQL / Redis / SRS；无 DEVICE → 无 Nacos/RustFS/EMQX/Kafka
-            skips+=(Milvus ZLMediaKit NodeRED FUXA TDengine TDengine-init Kafka RustFS RustFS-init Nacos)
+            skips+=(Milvus ZLMediaKit NodeRED FUXA TDengine TDengine-init Kafka RustFS RustFS-init Nacos EMQX)
             ;;
         mini)
             skips+=(Milvus ZLMediaKit NodeRED FUXA TDengine TDengine-init)
@@ -1145,10 +1145,16 @@ cleanup_profile_excluded_containers() {
     local -a to_stop=()
     local name skip found
 
-    if is_tdengine_disabled_deploy_profile; then
-        for name in tdengine-server tdengine-init; do
-            _container_exists_by_name "$name" && to_stop+=("$name")
-        done
+    # 只匹配本项目的中间件，Compose 服务名与实际容器名可能不同（如 FUXA → fuxa-server）。
+    local excluded_mw compose_file service
+    excluded_mw="$(middleware_skipped_services)"
+    if [ -n "$excluded_mw" ]; then
+        compose_file="$(_deploy_profile_repo_root)/.scripts/docker/docker-compose.yml"
+        while read -r name service; do
+            [ -n "$service" ] || continue
+            [[ " $excluded_mw " == *" $service "* ]] && to_stop+=("$name")
+        done < <(docker ps -a --filter "label=com.docker.compose.project.config_files=$compose_file" \
+            --format '{{.Names}} {{.Label "com.docker.compose.service"}}' 2>/dev/null)
     fi
 
     # edge 零 DEVICE，不会执行 DEVICE/install_linux.sh 的 stop_device_disabled_services

@@ -4369,7 +4369,7 @@ compose_up_middleware() {
         local skip_svc
         for skip_svc in "${skip_services[@]}"; do
             [ -z "$skip_svc" ] && continue
-            if mw_compose ps -q "$skip_svc" 2>/dev/null | grep -q .; then
+            if mw_compose ps -a -q "$skip_svc" 2>/dev/null | grep -q .; then
                 lingering_skips+=("$skip_svc")
             fi
         done
@@ -4501,6 +4501,8 @@ _repair_created_middleware_containers() {
         done
         [ "$_is_mw" -eq 1 ] || continue
 
+        _svc=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}}' "$_n" 2>/dev/null || echo "")
+        middleware_service_enabled "$_svc" || continue
         _status=$(docker inspect --format '{{.State.Status}}' "$_n" 2>/dev/null || echo "")
         [ "$_status" = "created" ] || continue
         print_warning "中间件容器 $_n 处于 Created 状态（OCI 启动失败，如 /dev/null 错误），尝试修复..."
@@ -4514,7 +4516,6 @@ _repair_created_middleware_containers() {
         # 策略2：docker rm + 单服务 compose up（重建 OCI 上下文）
         # 对 compose up 也加入 OCI /dev/null 错误重试，因为重建时也可能遇到同样问题
         print_warning "docker start $_n 失败，删除后通过 compose 重建..."
-        _svc=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}}' "$_n" 2>/dev/null || echo "")
         docker rm -f "$_n" >/dev/null 2>&1 || true
         sleep 1
         if [ -n "$_svc" ]; then
@@ -4571,11 +4572,13 @@ _repair_created_middleware_containers() {
     return $_rc
 }
 
-# 收集默认不启动 / 镜像不可用的服务列表（供 compose_up_middleware 跳过）
-collect_skippable_optional_services() {
-    local -a skip_services=()
-    local svc img
+# 拉取和启动共用形态与开关，服务名直接写入调用方数组，避免日志混入清单。
+collect_disabled_middleware_services() {
+    local -n excluded="$1"
+    local svc
+    read -r -a excluded <<< "$(middleware_skipped_services)"
     for svc in "${DISABLED_BY_DEFAULT_MIDDLEWARE_SERVICES[@]}"; do
+        [[ " ${excluded[*]} " == *" $svc "* ]] && continue
         case "$svc" in
             TDengine|TDengine-init)
                 [ "${EASYAIOT_ENABLE_TDENGINE:-0}" = "1" ] && continue
@@ -4584,20 +4587,22 @@ collect_skippable_optional_services() {
                 [ "${EASYAIOT_ENABLE_EMQX:-0}" = "1" ] && continue
                 ;;
         esac
-        skip_services+=("$svc")
+        excluded+=("$svc")
     done
+}
+
+collect_skippable_optional_services() {
+    local -n skipped="$1"
+    local svc img
+    collect_disabled_middleware_services "$1"
     for svc in "${OPTIONAL_MIDDLEWARE_SERVICES[@]}"; do
+        [[ " ${skipped[*]} " == *" $svc "* ]] && continue
         img="$(_get_service_image_from_compose "$svc")"
         if [ -n "$img" ] && ! docker image inspect "$img" &>/dev/null; then
-            print_warning "可选服务 $svc 镜像不可用 ($img)，将跳过启动"
-            skip_services+=("$svc")
+            print_warning "可选服务 $svc 镜像不可用 ($img)，将跳过启动" >&2
+            skipped+=("$svc")
         fi
     done
-    local profile_skip
-    for profile_skip in $(middleware_skipped_services); do
-        skip_services+=("$profile_skip")
-    done
-    echo "${skip_services[@]}"
 }
 
 # 检查并拉取缺失的镜像（按当前部署形态跳过不启动的服务，如 mini/standard 不拉 FUXA）
@@ -4619,21 +4624,8 @@ check_and_pull_images() {
 
     # 当前形态不部署 / 默认关闭的服务：不检查、不拉取其镜像
     local -a skip_services=()
-    local skip_svc img svc
-    for skip_svc in $(middleware_skipped_services); do
-        [ -n "$skip_svc" ] && skip_services+=("$skip_svc")
-    done
-    for skip_svc in "${DISABLED_BY_DEFAULT_MIDDLEWARE_SERVICES[@]}"; do
-        case "$skip_svc" in
-            TDengine|TDengine-init)
-                [ "${EASYAIOT_ENABLE_TDENGINE:-0}" = "1" ] && continue
-                ;;
-            EMQX)
-                [ "${EASYAIOT_ENABLE_EMQX:-0}" = "1" ] && continue
-                ;;
-        esac
-        skip_services+=("$skip_svc")
-    done
+    local img svc
+    collect_disabled_middleware_services skip_services
 
     _middleware_service_is_skipped() {
         local name="$1" s
@@ -5799,9 +5791,8 @@ install_middleware() {
     check_and_clean_ports
     
     print_section "启动中间件容器"
-    # 取 PIPESTATUS[0] 判定（tee 恒 0，`if 管道` 永远走成功分支，失败会被掩盖）
     local -a _skip_optional=()
-    read -r -a _skip_optional <<< "$(collect_skippable_optional_services)"
+    collect_skippable_optional_services _skip_optional
     # 用 if 包裹以防止 compose_up 返回非零时触发 set -e（如 ZLMediaKit rlimit 等非致命错误）
     if compose_up_middleware "${_skip_optional[@]}"; then
         _up_rc=0
@@ -5995,7 +5986,7 @@ start_middleware() {
     check_and_clean_ports
     
     local -a _skip_optional=()
-    read -r -a _skip_optional <<< "$(collect_skippable_optional_services)"
+    collect_skippable_optional_services _skip_optional
     # 用 if 包裹以防止 compose_up 返回非零时触发 set -e（如 ZLMediaKit rlimit 等非致命错误）
     if compose_up_middleware "${_skip_optional[@]}"; then
         _up_rc=0
@@ -6104,7 +6095,7 @@ restart_middleware() {
     cleanup_profile_excluded_containers
 
     local -a _skip_optional=()
-    read -r -a _skip_optional <<< "$(collect_skippable_optional_services)"
+    collect_skippable_optional_services _skip_optional
 
     local -a up_services=()
     local svc should_skip
@@ -6127,7 +6118,7 @@ restart_middleware() {
         local skip_svc
         for skip_svc in "${_skip_optional[@]}"; do
             [ -z "$skip_svc" ] && continue
-            if mw_compose ps -q "$skip_svc" 2>/dev/null | grep -q .; then
+            if mw_compose ps -a -q "$skip_svc" 2>/dev/null | grep -q .; then
                 lingering_skips+=("$skip_svc")
             fi
         done
@@ -6503,7 +6494,7 @@ update_middleware() {
     fix_nacos_startup_failure
     print_info "重启所有中间件服务..."
     local -a _skip_optional=()
-    read -r -a _skip_optional <<< "$(collect_skippable_optional_services)"
+    collect_skippable_optional_services _skip_optional
     # 用 if 包裹以防止 compose_up 返回非零时触发 set -e（如 ZLMediaKit rlimit 等非致命错误）
     if compose_up_middleware "${_skip_optional[@]}"; then
         _up_rc=0
