@@ -2,6 +2,15 @@
 
 EasyAIoT 的 BM1684 本机实时检测运行时。它使用 Sophon VPU 解码 H.264/H.265、BMCV 做预处理、BMRuntime 调用 BM1684 TPU。配置、任务调度、告警、心跳和监控沿用 VIDEO 的接口。BM1684 与 BM1688 使用各自的构建目录、SDK、模型和 systemd 服务。
 
+## 接入 WEB「边缘计算」（可选）
+
+本机推理任务可独立运行。需要在中心查看盒子状态时，按[边缘纳管说明](../RUNTIME/edge-management.md)准备 `edge.json`，在仓库根目录执行以下命令。
+
+```bash
+sudo bash RUNTIME-BM1684/install_linux.sh edge-check ./edge.json
+sudo bash RUNTIME-BM1684/install_linux.sh edge-enable ./edge.json
+```
+
 ## 构建和模型
 
 安装与设备形态匹配的 [BM1684 SOPHONSDK](https://doc.sophgo.com/sdk-docs/v24.04.01/docs_latest_release/docs/SophonSDK_doc/en/html/Quick_Start/2_pcie_mode.html)，包括开发版 BMLib、BMRuntime、BMCV、Sophon OpenCV 和 Sophon FFmpeg。还需要 CMake 3.16+、C++17、Make、libcurl 和 JsonCpp 开发包。支持 Linux aarch64 SoC 和 Linux x86_64/aarch64 PCIe 主机上的独立构建。使用非默认 SDK 路径时，在构建和部署时设置 `SOPHON_SDK_ROOT` 与 `SOPHON_MEDIA_ROOT`。

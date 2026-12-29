@@ -2,6 +2,15 @@
 
 面向 Atlas 300I Duo 推理卡（内部 SoC 为 `Ascend310P3`，芯片组 `Ascend310P`，单卡双芯片）的本机实时视频运行时。使用对应的 CANN Toolkit、驱动与算子包。VDEC 通道编号为 0 到 255，`vdec_channel=auto` 时自动选取空闲通道；VPC 输出与静态 AIPP 输入宽度须为 16 的倍数，VDEC 使用线性 NV12 帧（`HI_COMPRESS_MODE_NONE` / `HI_VIDEO_FORMAT_LINEAR`）。
 
+## 接入 WEB「边缘计算」（可选）
+
+本机推理任务可独立运行。需要在中心查看盒子状态时，按[边缘纳管说明](../RUNTIME/edge-management.md)准备 `edge.json`，在仓库根目录执行以下命令。
+
+```bash
+sudo bash RUNTIME-ASCEND-300I-DUO/install_linux.sh edge-check ./edge.json
+sudo bash RUNTIME-ASCEND-300I-DUO/install_linux.sh edge-enable ./edge.json
+```
+
 ## 业务价值
 
 Atlas 300I Duo 单卡集成两颗 `Ascend310P3` 芯片。本运行时把解复用、DVPP 硬解、VPC 预处理和 AscendCL 推理留在卡上，原始视频无需上传中心，适合园区、工厂、门店、加油站等需要本地实时告警的场景。

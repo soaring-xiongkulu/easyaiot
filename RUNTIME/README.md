@@ -29,6 +29,15 @@ EasyAIoT 的 **C++ 帧执行器**。负责拉流、解码、AI 推理与结果�
 
 ---
 
+## 接入 WEB「边缘计算」（可选）
+
+本机推理任务可独立运行。需要在中心查看盒子状态时，按[边缘纳管说明](edge-management.md)准备 `edge.json`，在仓库根目录执行以下命令。
+
+```bash
+sudo bash RUNTIME/install_linux.sh edge-check ./edge.json
+sudo bash RUNTIME/install_linux.sh edge-enable ./edge.json
+```
+
 ## 目录
 
 - [部署场景怎么选](#部署场景怎么选)

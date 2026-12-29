@@ -1352,9 +1352,11 @@ edge 单体在同一台机器完成视频接入、推理、告警和回放。min
 
 #### 独立盒子按需上报
 
+需要在 WEB「边缘计算」查看设备在线状态、硬件负载和每路推理状态时，先按[各芯片的纳管步骤](RUNTIME/edge-management.md)接入。只监测盒子时，设备用本地清单管理任务，接入中心后仍可独立启停。
+
 在盒子的任务清单或 INI 中配置视频源和模型，由本地服务启停推理。以 [NVIDIA 示例配置](RUNTIME-NVIDIA/config/config.example.ini) 为例，将 `[video_task]` 的 `heartbeat_url` 设为 `<中心 VIDEO 地址>/video/algorithm/heartbeat/realtime`，将 `[task]` 的 `id` 设为 [VIDEO 已有的算法任务 ID](VIDEO/app/blueprints/algorithm_task.py#L329)。这样中心就能按 `task_id` 关联心跳。
 
-告警按模块配置 HTTP 回调或 MQTT。支持带框推流的模块还可将视频推到 SRS。瑞芯微盒子的 MQTT Agent 还可单独上报温度和负载。
+告警按模块配置 HTTP 回调或 MQTT。支持带框推流的模块还可将视频推到 SRS。
 
 ![云边部署与任务调度](.image/easyaiot-edge-deployment-architecture.png)
 

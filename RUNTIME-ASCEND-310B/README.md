@@ -2,6 +2,15 @@
 
 面向 Atlas 200I/500 A2、Orange Pi AIpro 等昇腾 310B 设备（如 `Ascend310B1`、`Ascend310B4`）的本机实时视频运行时。使用对应的 CANN Toolkit、驱动与算子包。VDEC 通道编号为 0 到 127，`vdec_channel=auto` 时自动选取空闲通道。
 
+## 接入 WEB「边缘计算」（可选）
+
+本机推理任务可独立运行。需要在中心查看盒子状态时，按[边缘纳管说明](../RUNTIME/edge-management.md)准备 `edge.json`，在仓库根目录执行以下命令。
+
+```bash
+sudo bash RUNTIME-ASCEND-310B/install_linux.sh edge-check ./edge.json
+sudo bash RUNTIME-ASCEND-310B/install_linux.sh edge-enable ./edge.json
+```
+
 ## 单机与集群部署
 
 ### 单机部署（Orange Pi AIpro / Ascend310B4）

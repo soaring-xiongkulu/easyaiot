@@ -4,6 +4,15 @@ RUNTIME-NVIDIA 是 EasyAIoT 面向 NVIDIA 边缘盒子的独立硬件运行时�
 
 “零内存”在这里有明确工程含义：热路径零主机帧拷贝、启动期预分配、固定容量环形队列、无逐帧设备内存申请和无无界缓存；它不代表程序不占 RAM 或显存。
 
+## 接入 WEB「边缘计算」（可选）
+
+本机推理任务可独立运行。需要在中心查看盒子状态时，按[边缘纳管说明](../RUNTIME/edge-management.md)准备 `edge.json`，在仓库根目录执行以下命令。
+
+```bash
+sudo bash RUNTIME-NVIDIA/install_linux.sh edge-check ./edge.json
+sudo bash RUNTIME-NVIDIA/install_linux.sh edge-enable ./edge.json
+```
+
 ## 硬件价值如何真正变成吞吐
 
 ```text

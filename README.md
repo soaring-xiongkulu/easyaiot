@@ -1309,7 +1309,9 @@ Create a real-time C++ task in the central WEB console. Choose **Specific node**
 
 #### Optional reporting from an independent device
 
-Manage the video source, model and service locally. In the [NVIDIA example](RUNTIME-NVIDIA/config/config.example.ini), set `heartbeat_url` to `<VIDEO base URL>/video/algorithm/heartbeat/realtime` and `id` under `[task]` to an [existing VIDEO task ID](VIDEO/app/blueprints/algorithm_task.py#L329). VIDEO uses the reported `task_id` to match each heartbeat. Configure HTTP or MQTT alerts as supported by the module. Annotated video can go to SRS. An optional Rockchip MQTT agent reports temperature and load separately.
+For box health, hardware utilization and per-stream status in the WEB **Edge Computing** menu, follow the [device enrollment guide](RUNTIME/edge-management.md). The local manifest still controls the tasks.
+
+Manage the video source, model and service locally. In the [NVIDIA example](RUNTIME-NVIDIA/config/config.example.ini), set `heartbeat_url` to `<VIDEO base URL>/video/algorithm/heartbeat/realtime` and `id` under `[task]` to an [existing VIDEO task ID](VIDEO/app/blueprints/algorithm_task.py#L329). VIDEO uses the reported `task_id` to match each heartbeat. Configure HTTP or MQTT alerts as supported by the module. Annotated video can go to SRS.
 
 ![Cloud-edge deployment and task scheduling](.image/easyaiot-edge-deployment-architecture.png)
 

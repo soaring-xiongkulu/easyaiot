@@ -4,6 +4,15 @@
 
 本模块已随仓库附带 `3rdparty/cpp-httplib/httplib.h`，可单独拷贝本目录到目标机构建；也可以安装提供 `cpp-httplib` pkg-config 配置的开发包，或构建时传入 `-DEASYAIOT_HTTPLIB_DIR=/包含httplib.h的目录`。
 
+## 接入 WEB「边缘计算」（可选）
+
+本机推理任务可独立运行。需要在中心查看盒子状态时，按[边缘纳管说明](../RUNTIME/edge-management.md)准备 `edge.json`，在仓库根目录执行以下命令。
+
+```bash
+sudo bash RUNTIME-ASCEND-310P/install_linux.sh edge-check ./edge.json
+sudo bash RUNTIME-ASCEND-310P/install_linux.sh edge-enable ./edge.json
+```
+
 ## 构建和独立部署
 
 在目标机准备对应芯片的 CANN Toolkit、驱动和算子包。构建需要 C++17、CMake（3.16 及以上即可）、pkg-config、FFmpeg、libcurl 和 JsonCpp 开发包。非默认 CANN 安装可用 `ASCEND_CANN_ENV` 指定 `set_env.sh`。

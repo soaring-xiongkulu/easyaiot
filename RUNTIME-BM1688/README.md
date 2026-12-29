@@ -4,6 +4,15 @@ RUNTIME-BM1688 是 EasyAIoT 面向 BM1688 / CV186X SoC 的硬件专用算法运�
 
 它解决的不是“程序能不能跑”，而是盒子长期值守时更重要的四件事：视频解码不挤占 CPU、图像预处理不在主存中来回复制、两个 TPU 核持续有活可做、上游或下游抖动时内存仍然有上限。
 
+## 接入 WEB「边缘计算」（可选）
+
+本机推理任务可独立运行。需要在中心查看盒子状态时，按[边缘纳管说明](../RUNTIME/edge-management.md)准备 `edge.json`，在仓库根目录执行以下命令。
+
+```bash
+sudo bash RUNTIME-BM1688/install_linux.sh edge-check ./edge.json
+sudo bash RUNTIME-BM1688/install_linux.sh edge-enable ./edge.json
+```
+
 ## 这台盒子的价值如何被用出来
 
 ```text
