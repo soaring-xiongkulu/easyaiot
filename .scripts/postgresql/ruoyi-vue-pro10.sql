@@ -21401,6 +21401,7 @@ COPY public.system_menu (id, name, permission, type, sort, parent_id, path, icon
 3206	推送规则维护	transform:contract:update	3	5	3201				\N	0	t	t	t	1	2026-07-28 16:09:55.955643	1	2026-07-28 16:09:55.955643	0
 3207	推送记录再推	transform:outbox:replay	3	6	3201				\N	0	t	t	t	1	2026-07-28 16:09:55.955643	1	2026-07-28 16:09:55.955643	0
 3208	失败记录再推	transform:dlq:replay	3	7	3201				\N	0	t	t	t	1	2026-07-28 16:09:55.955643	1	2026-07-28 16:09:55.955643	0
+3209	边缘计算	edge:node:query	2	24	0	edge-computing/index	ant-design:deployment-unit-outlined	edge-computing/index	EdgeComputingIndex	0	t	t	t	1	2026-12-29 00:00:00	1	2026-12-29 00:00:00	0
 \.
 
 
@@ -28635,6 +28636,7 @@ COPY public.system_role_menu (id, role_id, menu_id, creator, create_time, update
 6000	1	3206	1	2026-07-28 16:09:55.955643	1	2026-07-28 16:09:55.955643	0	1
 6001	1	3207	1	2026-07-28 16:09:55.955643	1	2026-07-28 16:09:55.955643	0	1
 6002	1	3208	1	2026-07-28 16:09:55.955643	1	2026-07-28 16:09:55.955643	0	1
+6003	1	3209	1	2026-12-29 00:00:00	1	2026-12-29 00:00:00	0	1
 \.
 
 
@@ -29032,7 +29034,7 @@ SELECT pg_catalog.setval('public.system_mail_template_seq', 16, false);
 -- Name: system_menu_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.system_menu_seq', 3124, true);
+SELECT pg_catalog.setval('public.system_menu_seq', 3209, true);
 
 
 --
@@ -29109,7 +29111,7 @@ SELECT pg_catalog.setval('public.system_post_seq', 6, false);
 -- Name: system_role_menu_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.system_role_menu_seq', 6002, true);
+SELECT pg_catalog.setval('public.system_role_menu_seq', 6003, true);
 
 
 --
