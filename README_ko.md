@@ -89,7 +89,7 @@ EasyAIoT는 통합 데이터·이벤트 기반 위에서 현장 장치, 엣지 �
 | **Sophgo BM1684** | `RUNTIME-BM1684`; `.bmodel` | Sophon VPU 하드웨어 디코딩, BMCV 전처리, BMRuntime 추론 | 기존 BM1684 장비 활용, 데이터룸/캠퍼스 다중 스트림 고처리량 실시간 분석 |
 | **Sophgo BM1688 / CV186X** | `RUNTIME-BM1688`; 단일 코어 컴파일 `.bmodel` | VPU + VPSS/BMCV + 듀얼 코어 TPU, 제로 카피 우선, 유계 메모리, 다중 모델 | 저전력 고밀도 엣지 박스; 매장·산업·에너지 등 장기 무인 운영 |
 | **Ascend 310B** (310B1 / 310B4) | `RUNTIME-ASCEND-310B`; `.om` | DVPP 하드웨어 디코딩, VPC/AIPP 전처리, AscendCL 추론, 스트림당 다중 모델 | 현지화 저전력 엣지 노드; 지능형 영상 분석, 커뮤니티·캠퍼스, 비용과 통제의 균형 |
-| **Ascend 310P** | `RUNTIME-ASCEND-310P`; `.om` | DVPP 하드웨어 디코딩, VDEC 감지와 FFmpeg 소프트웨어 폴백, 스트림당 다중 OM | 현지화 추론 카드/엣지 서버; 캠퍼스·제조 다중 스트림 실시간 분석 |
+| **Ascend 310P1** | `RUNTIME-ASCEND-310P`; `.om` | DVPP 하드웨어 디코딩, VDEC 감지와 FFmpeg 소프트웨어 폴백, 스트림당 다중 OM | 현지화 추론 카드/엣지 서버; 캠퍼스·제조 다중 스트림 실시간 분석 |
 | **Atlas 300V** (Ascend310P4) | `RUNTIME-ASCEND-310P`; `ascend300v` 전용 대상 + `.om` | Phytium D2000 / Kylin V10 ARM64 지원, 런타임 전용·단일 박스 플랫폼·클러스터 | 현지화·컴플라이언스 필수 현장; 정부·에너지·산업·격리 네트워크, 실장비에서 984프레임 오류 0 검증 |
 | **Atlas 300I Duo** (듀얼 Ascend310P3) | `RUNTIME-ASCEND-300I-DUO`; `.om` | 단일 카드 듀얼 칩 순차 분배, 칩별 독립 프로세스, Ascend310P3 OM 재사용 | 단일 카드의 두 칩을 모두 활용; 캠퍼스·공장·매장·주유소 등 고밀도 배포 |
 | **NVIDIA GPU** (RTX 2080 Ti / 3090 / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA`; TensorRT `.engine` | NVDEC 하드웨어 디코딩, CUDA 융합 전처리, TensorRT + CUDA Graph | 기존 GPU 서버/워크스테이션 업그레이드; 고성능·고정밀 다중 스트림 추론과 프라이빗 배포 |
@@ -145,12 +145,12 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 초록불이 떴다면 퇴근입니다 — 생각보다 쉽죠. 오늘 커피는 일찍 마셔도 됩니다.
 </p>
 
-### 🧩 edge: 단독 / 클러스터 × 범용 / RK3568 / RK3576 / RK3588 / BM1684 / BM1688(CV186X) / Ascend 310B / 310P / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
+### 🧩 edge: 단독 / 클러스터 × 범용 / RK3568 / RK3576 / RK3588 / BM1684 / BM1688(CV186X) / Ascend 310B / 310P1 / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
 
 [클라우드와 엣지의 연동 구조 및 작업 관리](.image/iframe5.png)
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-위 세 단계는 가장 가벼운 <strong>단독 모드</strong>입니다. 범용 호스트 또는 RK3568, RK3576, RK3588, BM1684, BM1688(CV186X), Ascend 310B / 310P, Atlas 300V / 300I DUO, NVIDIA, NVIDIA Jetson 전용 런타임을 선택할 수 있습니다. 아래에서는 호스트와 칩 런타임별로 단독·클러스터 배포 명령과 비즈니스 가치를 정리합니다.
+위 세 단계는 가장 가벼운 <strong>단독 모드</strong>입니다. 범용 호스트 또는 RK3568, RK3576, RK3588, BM1684, BM1688(CV186X), Ascend 310B / 310P1, Atlas 300V / Atlas 300I DUO, NVIDIA, NVIDIA Jetson 전용 런타임을 선택할 수 있습니다. 아래에서는 호스트와 칩 런타임별로 단독·클러스터 배포 명령과 비즈니스 가치를 정리합니다.
 </p>
 
 **① 범용 호스트 · 단독 모드** (위 세 단계와 동일)
@@ -577,17 +577,17 @@ RK3588 모듈은 장비가 로컬에서 실시간 추론을 수행하고 장기�
 
 카메라마다 감독 작업 하나를 두며 `model_path_1`, `model_path_2`로 한 스트림에 여러 BModel을 연결할 수 있습니다. BM1688 단독·클러스터 명령은 위 edge 배포 섹션에 모았습니다.
 
-### 🧠 Ascend 310B, 310P, 300V 및 300I DUO 엣지 런타임
+### 🧠 Ascend 310B 및 310P 제품군의 엣지 AI 런타임
 
-`RUNTIME-ASCEND-310B`, `RUNTIME-ASCEND-310P`, `RUNTIME-ASCEND-300I-DUO`는 각각 **Atlas 200I/500 A2 (Ascend 310B)**, **Ascend 310P 추론 장치 및 Atlas 300V(SoC `Ascend310P4`)**, **Atlas 300I Duo(SoC `Ascend310P3`, 듀얼 칩)**용 실시간 영상 런타임입니다. Atlas 300V는 310P와 `RUNTIME-ASCEND-310P`를 공유합니다. 310B와 310P 런타임은 CANN 8.5.0을 사용하며, 300V와 300I DUO는 대상 장치에 맞는 CANN Toolkit을 사용합니다. FFmpeg는 RTSP나 로컬 파일에서 H.264/H.265 Annex B 비트스트림을 추출합니다. DVPP VDEC는 장치 메모리에 NV12 프레임을 디코딩하고, DVPP VPC는 종횡비를 유지한 채 크기를 조정하고 여백을 채운 프레임을 OM 모델 입력에 직접 씁니다. 정적 AIPP가 색상 변환과 정규화를 수행한 뒤 AscendCL이 NPU에서 비동기 추론을 실행합니다. CPU는 YOLO 출력을 후처리하고 검출 상자를 원본 영상 좌표로 변환합니다.
+`RUNTIME-ASCEND-310B`, `RUNTIME-ASCEND-310P`, `RUNTIME-ASCEND-300I-DUO`는 각각 **Atlas 200I/500 A2 (Ascend 310B)**, **Ascend 310P1 및 Atlas 300V(SoC `Ascend310P4`)**, **Atlas 300I Duo(SoC `Ascend310P3`, 듀얼 칩)**용 실시간 영상 런타임입니다. Atlas 300V와 310P1은 런타임을 공유하며 모델은 각각 `ascend300v`와 `ascend310p`로 등록합니다. 310B와 310P 런타임은 CANN 8.5.0을 사용하며, 300V와 300I DUO는 대상 장치에 맞는 CANN Toolkit을 사용합니다. FFmpeg는 RTSP나 로컬 파일에서 H.264/H.265 Annex B 비트스트림을 추출합니다. DVPP VDEC는 장치 메모리에 NV12 프레임을 디코딩하고, DVPP VPC는 종횡비를 유지한 채 크기를 조정하고 여백을 채운 프레임을 OM 모델 입력에 직접 씁니다. 정적 AIPP가 색상 변환과 정규화를 수행한 뒤 AscendCL이 NPU에서 비동기 추론을 실행합니다. CPU는 YOLO 출력을 후처리하고 검출 상자를 원본 영상 좌표로 변환합니다.
 
-- **310P / 300V / 300I DUO**에서는 NV12 행 스트라이드를 16바이트에 맞추고 VPC 붙여넣기 영역의 너비와 왼쪽 오프셋을 16픽셀에 맞춥니다. 정렬된 실제 영역을 기준으로 검출 상자를 원본 좌표로 변환합니다. 정적 AIPP 입력 너비는 16의 배수여야 합니다.
-- 스트림마다 프로세스 하나와 고유한 `ascend.vdec_channel`을 사용합니다. 채널 번호 범위는 310B에서 0–127, 310P, 300V, 300I DUO에서 0–255입니다. 하나의 프로세스에서 모델별 입출력 버퍼를 재사용하며 여러 `.om` 모델을 실행할 수 있습니다. 300I DUO에서는 `device_id=0`과 `1`이 두 칩에 각각 대응하며, VIDEO는 기본적으로 여러 스트림을 두 칩에 번갈아 배분합니다(`RUNTIME_ASCEND_300I_DUO_DEVICE_ID`로 특정 칩 고정).
+- **310P1 / Atlas 300V / Atlas 300I DUO**에서는 NV12 행 스트라이드를 16바이트에 맞추고 VPC 붙여넣기 영역의 너비와 왼쪽 오프셋을 16픽셀에 맞춥니다. 정렬된 실제 영역을 기준으로 검출 상자를 원본 좌표로 변환합니다. 정적 AIPP 입력 너비는 16의 배수여야 합니다.
+- 스트림마다 프로세스 하나와 고유한 `ascend.vdec_channel`을 사용합니다. 채널 번호 범위는 310B에서 0–127, 310P1, Atlas 300V, Atlas 300I DUO에서 0–255입니다. 하나의 프로세스에서 모델별 입출력 버퍼를 재사용하며 여러 `.om` 모델을 실행할 수 있습니다. 300I DUO에서는 `device_id=0`과 `1`이 두 칩에 각각 대응하며, VIDEO는 기본적으로 여러 스트림을 두 칩에 번갈아 배분합니다(`RUNTIME_ASCEND_300I_DUO_DEVICE_ID`로 특정 칩 고정).
 - `/health`, `/metrics`, `/detections`는 로컬 루프백 인터페이스에서 사용할 수 있습니다. VIDEO에 알람과 작업 하트비트를 HTTP로 전송할 수 있습니다.
 
-**Ascend 310B / 310P / 300V / 300I DUO 시스템 아키텍처**
+**Ascend 310B 및 310P 제품군의 시스템 아키텍처**
 
-![Ascend 310B, 310P, 300V 및 300I DUO 엣지 AI 추론 아키텍처](.image/ascend/ascend-310b-architecture.png)
+![Ascend 310P 제품군에는 Ascend310P1, Atlas 300V(Ascend310P4), Atlas 300I DUO(Ascend310P3 두 개)가 포함됩니다](.image/ascend/ascend-310b-architecture.png)
 
 빌드 전에 칩에 맞는 CANN Toolkit과 드라이버를 설치합니다. 각 모듈에는 소스 코드, 빌드 스크립트, 작업 설정과 systemd 서비스가 따로 들어 있습니다. 저장소 루트에서 해당 칩의 명령을 실행합니다. `npu-smi info`로 SoC 모델을 확인한 후 그 모델용으로 컴파일한 `.om`을 준비합니다.
 
@@ -635,7 +635,7 @@ bash RUNTIME-ASCEND-310B/install_linux.sh preflight   # 노드 측 확인: ASCEN
 
 **비즈니스 가치**: 단독 배포는 DVPP 하드웨어 디코딩, AscendCL 추론, 로컬 알림 폐쇄 루프를 Orange Pi AIpro 한 대에 담아 매장·현장 같은 단일 지점의 저비용 빠른 검증에 적합하며, 1080p H.264 실측 평균 프레임당 약 13.9ms입니다. 클러스터 배포는 중앙 플랫폼이 작업·모델·알림을 통합 관리하고 여러 310B4 노드가 병렬 분석 스트림을 수평 확장하며, 원본 영상은 엣지에 남고 알림과 하트비트만 전송되어 업링크 대역폭과 중앙 컴퓨팅 부담을 줄입니다. 두 형태는 동일한 RUNTIME, OM, 설정 자산을 공유하여 단일 박스 검증에서 다중 노드 클러스터로 재적응이나 버전 분기 없이 원활하게 확장할 수 있습니다.
 
-**Ascend 310P · 단독 배포**
+**Ascend 310P1 · 단독 배포**
 
 ```bash
 bash RUNTIME-ASCEND-310P/install_linux.sh build
@@ -688,7 +688,7 @@ sudo bash RUNTIME-ASCEND-310P/install_linux.sh install-runtime
 # 알림과 작업 하트비트는 노드가 HTTP로 중앙 VIDEO에 전송, 300V 박스를 추가해 병렬 분석 스트림 확장
 ```
 
-**비즈니스 가치**: Atlas 300V(Phytium D2000, Kylin V10 ARM64, Ascend310P4)는 Ascend 310P와 `RUNTIME-ASCEND-310P` 및 DVPP VDEC / VPC / AIPP + AscendCL 툴체인을 공유합니다. 단독 배포는 RTSP 수집, 하드웨어 디코딩, 전처리, 추론, 로컬 알림 폐쇄 루프를 한 대의 박스에 담으며, 런타임 전용 모드는 Docker나 중앙 플랫폼 없이 독립 실행되어 격리 네트워크와 무인 현장에 적합합니다. 단일 박스 플랫폼 버전은 WEB/VIDEO 카메라 등록, 작업·모델 관리, 알림 표시를 더해 매장·생산라인 등 단일 지점의 빠른 검증에 적합합니다. 클러스터 배포는 하나의 중앙 플랫폼(standard/full)이 여러 300V 노드의 작업·모델·알림을 통합 관리하며, 영상은 엣지에서 디코딩·분석하고 알림·하트비트·증거만 전송해 업링크 대역폭과 중앙 컴퓨팅 부담을 줄이고 데이터 현지화 요구를 충족합니다. `ascend300v` 제품 대상은 `ascend310p`와 분리되어 작업과 OM 모델을 제품별로 정확히 라우팅하며, 런타임 소스 코드는 하나로 공유해 310P/300V 버전 분기를 방지합니다. 실제 300V 박스(Phytium D2000, Kylin V10 ARM64)에서 YOLOv8n OM 변환, 984프레임 전체 디코딩·추론 오류 0건, VDEC 감지와 FFmpeg 소프트웨어 디코딩 폴백을 검증했습니다.
+**비즈니스 가치**: Atlas 300V(Phytium D2000, Kylin V10 ARM64, Ascend310P4)는 Ascend 310P1과 `RUNTIME-ASCEND-310P` 및 DVPP VDEC / VPC / AIPP + AscendCL 툴체인을 공유합니다. 단독 배포는 RTSP 수집, 하드웨어 디코딩, 전처리, 추론, 로컬 알림 폐쇄 루프를 한 대의 박스에 담으며, 런타임 전용 모드는 Docker나 중앙 플랫폼 없이 독립 실행되어 격리 네트워크와 무인 현장에 적합합니다. 단일 박스 플랫폼 버전은 WEB/VIDEO 카메라 등록, 작업·모델 관리, 알림 표시를 더해 매장·생산라인 등 단일 지점의 빠른 검증에 적합합니다. 클러스터 배포는 하나의 중앙 플랫폼(standard/full)이 여러 300V 노드의 작업·모델·알림을 통합 관리하며, 영상은 엣지에서 디코딩·분석하고 알림·하트비트·증거만 전송해 업링크 대역폭과 중앙 컴퓨팅 부담을 줄이고 데이터 현지화 요구를 충족합니다. `ascend300v` 제품 대상은 `ascend310p`와 분리되어 작업과 OM 모델을 제품별로 정확히 라우팅하며, 런타임 소스 코드는 하나로 공유해 310P1/300V 버전 분기를 방지합니다. 실제 300V 박스(Phytium D2000, Kylin V10 ARM64)에서 YOLOv8n OM 변환, 984프레임 전체 디코딩·추론 오류 0건, VDEC 감지와 FFmpeg 소프트웨어 디코딩 폴백을 검증했습니다.
 
 **Ascend 300I DUO · 단독 배포**
 
@@ -745,7 +745,7 @@ sudo bash RUNTIME-ASCEND-300I-DUO/install_linux.sh install-runtime
 sudo EASYAIOT_RUNTIME_TARGET=ascend310b bash VIDEO/install_linux.sh install
 ```
 
-**310P**
+**310P1**
 
 ```bash
 sudo EASYAIOT_RUNTIME_TARGET=ascend310p bash VIDEO/install_linux.sh install
@@ -1468,7 +1468,7 @@ EasyAIoT는 WEB, APP, DEVICE, EDGE, SENTINEL, VIDEO, RTC, AI, MODEL-CONVERTER, R
 <tr>
 <td style="padding: 15px; border: 1px solid #e0e0e0; vertical-align: top;"><strong>MODEL-CONVERTER 모듈</strong></td>
 <td style="padding: 15px; border: 1px solid #e0e0e0; line-height: 1.8; color: #444;">
-  AI는 내보내기 대상에 맞는 독립 툴체인을 호출합니다. RK3588, BM1684, BM1688, Ascend 310B, 310P, 300V 및 300I DUO, NVIDIA, OpenVINO를 지원합니다. VIDEO는 칩 런타임에 맞는 등록된 가중치를 선택합니다.
+  AI는 내보내기 대상에 맞는 독립 툴체인을 호출합니다. RK3588, BM1684, BM1688, Ascend 310B, 310P1, Atlas 300V 및 Atlas 300I DUO, NVIDIA, OpenVINO를 지원합니다. VIDEO는 칩 런타임에 맞는 등록된 가중치를 선택합니다.
 </td>
 </tr>
 <tr>

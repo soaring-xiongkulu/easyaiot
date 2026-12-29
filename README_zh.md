@@ -89,7 +89,7 @@ EasyAIoT 以统一数据与事件底座贯通现场设备、边缘执行、平�
 | **算能 BM1684** | `RUNTIME-BM1684`；`.bmodel` | Sophon VPU 硬解、BMCV 预处理、BMRuntime 推理 | 存量 BM1684 设备利旧，机房/园区多路高吞吐实时分析 |
 | **算能 BM1688 / CV186X** | `RUNTIME-BM1688`；单核编译 `.bmodel` | VPU + VPSS/BMCV + 双核 TPU，零拷贝优先、有界内存、多模型 | 低功耗高密度边缘盒子；门店、工业、能源等长期无人值守场景 |
 | **昇腾 310B**（310B1 / 310B4） | `RUNTIME-ASCEND-310B`；`.om` | DVPP 硬解、VPC/AIPP 预处理、AscendCL 推理，每路可挂多模型 | 国产化低功耗边缘节点；智能视频分析、社区/园区，兼顾成本与可控 |
-| **昇腾 310P** | `RUNTIME-ASCEND-310P`；`.om` | DVPP 硬解、VDEC 探测与 FFmpeg 软解回退，每路支持多 OM | 国产化推理卡/边缘服务器；园区、制造多路实时分析 |
+| **昇腾 310P1** | `RUNTIME-ASCEND-310P`；`.om` | DVPP 硬解、VDEC 探测与 FFmpeg 软解回退，每路支持多 OM | 国产化推理卡/边缘服务器；园区、制造多路实时分析 |
 | **Atlas 300V**（Ascend310P4） | `RUNTIME-ASCEND-310P`；`ascend300v` 独立目标 + `.om` | 适配飞腾 D2000 / 银河麒麟 V10 ARM64，支持单机运行时、单盒平台与集群 | 信创与国产化刚需场景；政企、能源、工业、隔离网络点位，实机验证 984 帧零错误 |
 | **Atlas 300I Duo**（双 Ascend310P3） | `RUNTIME-ASCEND-300I-DUO`；`.om` | 单卡双芯片轮询分配、每芯片独立进程、复用 310P3 OM | 充分利用单卡双芯算力；园区、工厂、门店、加油站等高密度部署 |
 | **NVIDIA GPU**（RTX 2080 Ti / 3090 / 4090 D / 5060 Ti） | `RUNTIME-NVIDIA`；TensorRT `.engine` | NVDEC 硬解、CUDA 融合预处理、TensorRT + CUDA Graph | 存量 GPU 服务器/工作站升级；高算力、高精度多路推理与私有化部署 |
@@ -145,12 +145,12 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 绿灯齐了就收工——比你想的轻松，今天可以提前喝杯咖啡了。
 </p>
 
-### 🧩 edge：单体 / 集群 × 通用主机 / RK3568 / RK3576 / RK3588 / BM1684 / BM1688（CV186X）/ 昇腾 310B / 310P / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
+### 🧩 edge：单体 / 集群 × 通用主机 / RK3568 / RK3576 / RK3588 / BM1684 / BM1688（CV186X）/ 昇腾 310B / 310P1 / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
 
 [云边端协同架构与任务管理方式](.image/iframe5.png)
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-上面三步装的是最轻的<strong>单体模式</strong>。可选通用主机，或选用 RK3568、RK3576、RK3588、BM1684、BM1688（CV186X）、昇腾 310B / 310P、Atlas 300V / 300I DUO、NVIDIA、NVIDIA Jetson 的专用运行时。下面按主机和芯片运行时分别给出单体与集群部署命令及业务价值。
+上面三步装的是最轻的<strong>单体模式</strong>。可选通用主机，或选用 RK3568、RK3576、RK3588、BM1684、BM1688（CV186X）、昇腾 310B / 310P1、Atlas 300V / Atlas 300I DUO、NVIDIA、NVIDIA Jetson 的专用运行时。下面按主机和芯片运行时分别给出单体与集群部署命令及业务价值。
 </p>
 
 **① 通用主机 · 单体模式**（即上面三步）
@@ -577,17 +577,17 @@ RK3588 模块决定设备能否在本地实时推理并长期稳定运行；紧�
 
 每路摄像头对应一个受监管任务，配置中的 `model_path_1`、`model_path_2` 可让同一路视频经过多个 BModel。专用运行时不会启动无关模块；BM1688 的单体与集群命令已集中在上方 edge 部署章节。
 
-### 🧠 昇腾 310B、310P、300V 与 300I DUO 边缘 AI 运行时
+### 🧠 昇腾 310B 与 310P 系列边缘 AI 运行时
 
-`RUNTIME-ASCEND-310B` 面向 **Atlas 200I/500 A2（昇腾 310B）**，`RUNTIME-ASCEND-310P` 面向 **昇腾 310P 推理设备与 Atlas 300V（SoC `Ascend310P4`）**，`RUNTIME-ASCEND-300I-DUO` 面向 **Atlas 300I Duo（SoC `Ascend310P3`，双芯片）**。Atlas 300V 共用 `RUNTIME-ASCEND-310P`。310B 与 310P 实时视频运行时基于 CANN 8.5.0，300V 与 300I DUO 使用目标机匹配的 CANN Toolkit。FFmpeg 解复用 RTSP 或本地视频，输出 H.264/H.265 Annex B 码流。DVPP VDEC 在设备上硬解出 NV12 帧，DVPP VPC 等比缩放并填充，直接写入 OM 模型输入。静态 AIPP 完成色彩转换与归一化后，AscendCL 在 NPU 上异步推理，CPU 完成 YOLO 后处理并将检测框映射回原始画面。
+`RUNTIME-ASCEND-310B` 面向 **Atlas 200I/500 A2（昇腾 310B）**，`RUNTIME-ASCEND-310P` 面向 **昇腾 310P1 与 Atlas 300V（SoC `Ascend310P4`）**，`RUNTIME-ASCEND-300I-DUO` 面向 **Atlas 300I Duo（SoC `Ascend310P3`，双芯片）**。Atlas 300V 与 310P1 共用运行时，模型分别按 `ascend300v` 和 `ascend310p` 登记。310B 与 310P 实时视频运行时基于 CANN 8.5.0，300V 与 300I DUO 使用目标机匹配的 CANN Toolkit。FFmpeg 解复用 RTSP 或本地视频，输出 H.264/H.265 Annex B 码流。DVPP VDEC 在设备上硬解出 NV12 帧，DVPP VPC 等比缩放并填充，直接写入 OM 模型输入。静态 AIPP 完成色彩转换与归一化后，AscendCL 在 NPU 上异步推理，CPU 完成 YOLO 后处理并将检测框映射回原始画面。
 
-- 在 **310P / 300V / 300I DUO** 上，NV12 行步幅按 16 字节向上对齐，VPC 粘贴区域的宽度和左偏移按 16 像素对齐，检测框按实际处理区域映射回原图。310P 模型的静态 AIPP 输入宽度须为 16 的倍数。
-- 每路视频使用独立进程和 `ascend.vdec_channel`。310B 的解码通道号范围为 0–127，310P、300V 与 300I DUO 为 0–255。一个进程可挂载多个 `.om` 模型，并复用各模型的输入和输出缓冲。300I DUO 的两颗芯片分别对应 `device_id=0` 和 `1`；每个进程绑定一颗芯片，VIDEO 对多路视频默认按 0/1 轮询分配以同时使用双芯片，可用 `RUNTIME_ASCEND_300I_DUO_DEVICE_ID` 固定芯片。
+- 在 **310P1 / Atlas 300V / Atlas 300I DUO** 上，NV12 行步幅按 16 字节向上对齐，VPC 粘贴区域的宽度和左偏移按 16 像素对齐，检测框按实际处理区域映射回原图。310P 模型的静态 AIPP 输入宽度须为 16 的倍数。
+- 每路视频使用独立进程和 `ascend.vdec_channel`。310B 的解码通道号范围为 0–127，310P1、Atlas 300V 与 Atlas 300I DUO 为 0–255。一个进程可挂载多个 `.om` 模型，并复用各模型的输入和输出缓冲。300I DUO 的两颗芯片分别对应 `device_id=0` 和 `1`；每个进程绑定一颗芯片，VIDEO 对多路视频默认按 0/1 轮询分配以同时使用双芯片，可用 `RUNTIME_ASCEND_300I_DUO_DEVICE_ID` 固定芯片。
 - 本机通过 `/health`、`/metrics` 和 `/detections` 查看运行状态、指标与检测结果。连接 VIDEO 时可通过 HTTP 上报告警和任务心跳。
 
-**昇腾 310B / 310P / 300V / 300I DUO 系统架构**
+**昇腾 310B 与 310P 系列系统架构**
 
-![昇腾 310B、310P、300V 与 300I DUO 边缘 AI 推理架构图](.image/ascend/ascend-310b-architecture.png)
+![昇腾 310P 系列包括 Ascend310P1、Atlas 300V（Ascend310P4）和 Atlas 300I DUO（双 Ascend310P3）](.image/ascend/ascend-310b-architecture.png)
 
 构建前安装与芯片匹配的 CANN Toolkit 和驱动。四个模块各自包含源码、构建脚本、任务配置和 systemd 服务。在仓库根目录执行与芯片匹配的命令。先用 `npu-smi info` 确认具体 SoC，再准备为该型号编译的 `.om`。
 
@@ -635,7 +635,7 @@ bash RUNTIME-ASCEND-310B/install_linux.sh preflight   # 节点侧确认 ASCEND_P
 
 **业务价值**：单机部署把 DVPP 硬解、AscendCL 推理和本地告警闭环放在一台 Orange Pi AIpro 上，适合门店、工地等单点场景低成本快速试点，实测 1080p H.264 平均单帧约 13.9 ms；集群部署由中心平台统一纳管任务、模型和告警，多台 310B4 节点横向扩展并行分析路数，原始视频留在边缘、仅回传告警与心跳，降低上行带宽和中心算力压力。两种形态共用同一套 RUNTIME、OM 与配置资产，可从单机试点平滑升级到多节点集群，避免重复适配和版本分叉。
 
-**昇腾 310P · 独立部署**
+**昇腾 310P1 · 独立部署**
 
 ```bash
 bash RUNTIME-ASCEND-310P/install_linux.sh build
@@ -688,7 +688,7 @@ sudo bash RUNTIME-ASCEND-310P/install_linux.sh install-runtime
 # 告警与任务心跳由节点通过 HTTP 回传中心 VIDEO，N 台盒子按节点横向扩容并行分析路数
 ```
 
-**业务价值**：Atlas 300V（飞腾 D2000、银河麒麟 V10 ARM64、Ascend310P4）与昇腾 310P 共用 `RUNTIME-ASCEND-310P` 及 DVPP VDEC / VPC / AIPP + AscendCL 工具链。单机部署把 RTSP 拉流、硬解、预处理、推理和本地告警闭环放在一台盒子上，仅装运行时即可脱离 Docker 与中心平台独立运行，适合隔离网络和无人值守点位；单盒平台版增加 WEB/VIDEO 摄像头接入、任务与模型管理、告警展示，适合门店、产线等单点快速试点。集群部署由一台中心平台（standard/full）统一管理多台 300V 节点的任务、模型与告警；视频在边缘解码分析，仅回传告警、心跳与证据，降低上行带宽和中心算力占用，并满足数据本地化要求。`ascend300v` 产品目标与 `ascend310p` 保持独立，任务与 OM 模型按产品精准路由，同时共用一套运行时源码，避免 310P/300V 版本分叉。实机 300V（飞腾 D2000、银河麒麟 V10 ARM64）已验证 YOLOv8n OM 转换、984 帧完整解码推理零错误，以及 VDEC 探测与 FFmpeg 软解回退。
+**业务价值**：Atlas 300V（飞腾 D2000、银河麒麟 V10 ARM64、Ascend310P4）与昇腾 310P1 共用 `RUNTIME-ASCEND-310P` 及 DVPP VDEC / VPC / AIPP + AscendCL 工具链。单机部署把 RTSP 拉流、硬解、预处理、推理和本地告警闭环放在一台盒子上，仅装运行时即可脱离 Docker 与中心平台独立运行，适合隔离网络和无人值守点位；单盒平台版增加 WEB/VIDEO 摄像头接入、任务与模型管理、告警展示，适合门店、产线等单点快速试点。集群部署由一台中心平台（standard/full）统一管理多台 300V 节点的任务、模型与告警；视频在边缘解码分析，仅回传告警、心跳与证据，降低上行带宽和中心算力占用，并满足数据本地化要求。`ascend300v` 产品目标与 `ascend310p` 保持独立，任务与 OM 模型按产品精准路由，同时共用一套运行时源码，避免 310P1/300V 版本分叉。实机 300V（飞腾 D2000、银河麒麟 V10 ARM64）已验证 YOLOv8n OM 转换、984 帧完整解码推理零错误，以及 VDEC 探测与 FFmpeg 软解回退。
 
 **昇腾 300I DUO · 单机部署**
 
@@ -745,7 +745,7 @@ sudo bash RUNTIME-ASCEND-300I-DUO/install_linux.sh install-runtime
 sudo EASYAIOT_RUNTIME_TARGET=ascend310b bash VIDEO/install_linux.sh install
 ```
 
-**310P**
+**310P1**
 
 ```bash
 sudo EASYAIOT_RUNTIME_TARGET=ascend310p bash VIDEO/install_linux.sh install
@@ -1544,7 +1544,7 @@ EasyAIoT 由 WEB、APP、DEVICE、EDGE、SENTINEL、VIDEO、RTC、AI、MODEL-CON
 <tr>
 <td style="padding: 15px; border: 1px solid #e0e0e0; vertical-align: top;"><strong>MODEL-CONVERTER 模块</strong></td>
 <td style="padding: 15px; border: 1px solid #e0e0e0; line-height: 1.8; color: #444;">
-  AI 按导出目标调用独立工具链，覆盖 RK3568、RK3576、RK3588、BM1684、BM1688、昇腾 310B / 310P / 300V / 300I DUO、NVIDIA 和 OpenVINO。VIDEO 按芯片运行时选用匹配的已登记权重。
+  AI 按导出目标调用独立工具链，覆盖 RK3568、RK3576、RK3588、BM1684、BM1688、昇腾 310B / 310P1 / Atlas 300V / Atlas 300I DUO、NVIDIA 和 OpenVINO。VIDEO 按芯片运行时选用匹配的已登记权重。
 </td>
 </tr>
 <tr>

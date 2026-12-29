@@ -10,7 +10,7 @@
 | `bm1684` | 支持 BM1684 的 TPU-MLIR | FP32 `.bmodel` |
 | `bm1688` | 支持 BM1688 的 TPU-MLIR | FP32 单核编译 `.bmodel`，供运行时在两个 TPU 核上分别加载 |
 | `ascend310b` | 支持目标 310B SoC 的 CANN Toolkit / ATC | 含 NV12 AIPP、FP32 输出的 `.om` |
-| `ascend310p` | 支持目标 310P SoC 的 CANN Toolkit / ATC | 含 NV12 AIPP、FP32 输出的 `.om` |
+| `ascend310p` | 支持昇腾 310P1（SoC `Ascend310P1`）的 CANN Toolkit / ATC | 含 NV12 AIPP、FP32 输出的 `.om` |
 | `ascend300v` | 支持目标 Atlas 300V（SoC `Ascend310P4`）的 CANN Toolkit / ATC | 含 NV12 AIPP、FP32 输出的 `.om` |
 | `ascend300iduo` | 支持目标 Atlas 300I Duo（SoC `Ascend310P3`）的 CANN Toolkit / ATC | 含 NV12 AIPP、FP32 输出的 `.om` |
 | `nvidia` | 对应部署 GPU 和版本的 TensorRT / CUDA | 静态 FP16 `.engine` |

@@ -89,7 +89,7 @@ La plateforme comprend notamment les modules <strong>WEB, APP, DEVICE, EDGE, SEN
 | **Sophgo BM1684** | `RUNTIME-BM1684` ; `.bmodel` | Décodage matériel Sophon VPU, prétraitement BMCV, inférence BMRuntime | Réutilisation des parc BM1684 existants ; analyse temps réel multi-flux à haut débit en salle serveur et sur campus |
 | **Sophgo BM1688 / CV186X** | `RUNTIME-BM1688` ; `.bmodel` compilé monocœur | VPU + VPSS/BMCV + TPU double cœur, zéro-copie prioritaire, mémoire bornée, multi-modèles | Boîtiers edge compacts à faible consommation ; exploitation sans surveillance prolongée en commerce, industrie et énergie |
 | **Ascend 310B** (310B1 / 310B4) | `RUNTIME-ASCEND-310B` ; `.om` | Décodage matériel DVPP, prétraitement VPC/AIPP, inférence AscendCL, plusieurs modèles par flux | Nœuds edge localisés à faible consommation ; analyse vidéo intelligente, résidences et campus — coût et contrôle maîtrisés |
-| **Ascend 310P** | `RUNTIME-ASCEND-310P` ; `.om` | Décodage matériel DVPP, détection VDEC avec repli logiciel FFmpeg, plusieurs OM par flux | Cartes d'inférence et serveurs edge localisés ; analyse temps réel multi-flux en campus et industrie |
+| **Ascend 310P1** | `RUNTIME-ASCEND-310P` ; `.om` | Décodage matériel DVPP, détection VDEC avec repli logiciel FFmpeg, plusieurs OM par flux | Cartes d'inférence et serveurs edge localisés ; analyse temps réel multi-flux en campus et industrie |
 | **Atlas 300V** (Ascend310P4) | `RUNTIME-ASCEND-310P` ; cible dédiée `ascend300v` + `.om` | Adapté au Phytium D2000 / Kylin V10 ARM64 ; runtime seul, plateforme sur un boîtier et cluster | Projets de localisation et de conformité ; administration, énergie, industrie, sites en réseau isolé ; validé sur matériel réel avec 984 images et zéro erreur |
 | **Atlas 300I Duo** (deux Ascend310P3) | `RUNTIME-ASCEND-300I-DUO` ; `.om` | Carte unique à deux puces, répartition par alternance, un processus par puce, réutilisation des OM Ascend310P3 | Exploite les deux puces d'une même carte ; déploiements haute densité en campus, usines, commerces et stations-service |
 | **NVIDIA GPU** (RTX 2080 Ti / 3090 / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA` ; TensorRT `.engine` | Décodage matériel NVDEC, prétraitement CUDA fusionné, TensorRT + CUDA Graph | Mise à niveau de serveurs/postes GPU existants ; inférence multi-flux à haute puissance et haute précision, déploiement privé |
@@ -145,12 +145,12 @@ Puis ouvrez <code>https://&lt;IP-serveur&gt;:8888</code> — compte par défaut 
 Tout vert ? C’est plié — plus simple que vous ne le craigniez. Allez prendre un café plus tôt.
 </p>
 
-### 🧩 edge : autonome / cluster × générique / RK3568 / RK3576 / RK3588 / BM1684 / BM1688 (CV186X) / Ascend 310B / 310P / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
+### 🧩 edge : autonome / cluster × générique / RK3568 / RK3576 / RK3588 / BM1684 / BM1688 (CV186X) / Ascend 310B / 310P1 / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
 
 [Architecture cloud-edge et gestion des tâches](.image/iframe5.png)
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-Ces trois étapes installent le <strong>mode autonome</strong>, le plus léger. Vous pouvez utiliser un hôte générique ou un runtime dédié à RK3568, RK3576, RK3588, BM1684, BM1688 (CV186X), Ascend 310B / 310P, Atlas 300V / 300I DUO, NVIDIA ou NVIDIA Jetson. Les sections ci-dessous présentent les commandes de déploiement autonome et cluster ainsi que la valeur métier pour chaque hôte et runtime de puce.
+Ces trois étapes installent le <strong>mode autonome</strong>, le plus léger. Vous pouvez utiliser un hôte générique ou un runtime dédié à RK3568, RK3576, RK3588, BM1684, BM1688 (CV186X), Ascend 310B / 310P1, Atlas 300V / Atlas 300I DUO, NVIDIA ou NVIDIA Jetson. Les sections ci-dessous présentent les commandes de déploiement autonome et cluster ainsi que la valeur métier pour chaque hôte et runtime de puce.
 </p>
 
 **① Hôte générique · mode autonome** (les trois étapes ci-dessus)
@@ -577,17 +577,17 @@ Rattaché au centre, le boîtier apparaît dans le menu indépendant **Edge Comp
 
 Chaque caméra dispose d'une tâche supervisée ; `model_path_1`, `model_path_2`, etc. associent plusieurs BModels à un flux. Les commandes BM1688 autonome et cluster sont centralisées dans la section de déploiement edge ci-dessus.
 
-### 🧠 Runtimes edge Ascend 310B, 310P, 300V et 300I DUO
+### 🧠 Runtimes edge des familles Ascend 310B et 310P
 
-`RUNTIME-ASCEND-310B`, `RUNTIME-ASCEND-310P` et `RUNTIME-ASCEND-300I-DUO` sont les runtimes vidéo temps réel d’EasyAIoT pour **Atlas 200I/500 A2 (Ascend 310B)**, les **appareils d’inférence Ascend 310P et Atlas 300V (SoC `Ascend310P4`)** et **Atlas 300I Duo (SoC `Ascend310P3`, double puce)**. Atlas 300V partage `RUNTIME-ASCEND-310P` avec les appareils 310P. Les runtimes 310B et 310P utilisent CANN 8.5.0 ; les runtimes 300V et 300I DUO utilisent le CANN Toolkit adapté à la machine cible. FFmpeg démultiplexe les flux RTSP ou les fichiers locaux en H.264/H.265 au format Annex B. DVPP VDEC décode la vidéo en NV12 dans la mémoire de l'accélérateur. DVPP VPC redimensionne l'image en conservant ses proportions, la complète et écrit directement dans le tampon d'entrée du modèle OM. L'AIPP statique convertit et normalise les couleurs, puis AscendCL exécute l'inférence asynchrone sur le NPU. Le CPU traite la sortie YOLO et ramène les cadres de détection aux coordonnées de l'image source.
+`RUNTIME-ASCEND-310B`, `RUNTIME-ASCEND-310P` et `RUNTIME-ASCEND-300I-DUO` sont les runtimes vidéo temps réel d’EasyAIoT pour **Atlas 200I/500 A2 (Ascend 310B)**, **Ascend 310P1 et Atlas 300V (SoC `Ascend310P4`)** et **Atlas 300I Duo (SoC `Ascend310P3`, double puce)**. Atlas 300V et 310P1 partagent un runtime, avec des cibles de modèle distinctes, `ascend300v` et `ascend310p` respectivement. Les runtimes 310B et 310P utilisent CANN 8.5.0 ; les runtimes 300V et 300I DUO utilisent le CANN Toolkit adapté à la machine cible. FFmpeg démultiplexe les flux RTSP ou les fichiers locaux en H.264/H.265 au format Annex B. DVPP VDEC décode la vidéo en NV12 dans la mémoire de l'accélérateur. DVPP VPC redimensionne l'image en conservant ses proportions, la complète et écrit directement dans le tampon d'entrée du modèle OM. L'AIPP statique convertit et normalise les couleurs, puis AscendCL exécute l'inférence asynchrone sur le NPU. Le CPU traite la sortie YOLO et ramène les cadres de détection aux coordonnées de l'image source.
 
-- Sur **310P / 300V / 300I DUO**, le runtime aligne le pas de ligne NV12 sur 16 octets, et la largeur ainsi que le décalage gauche de la zone de collage VPC sur 16 pixels. Il utilise cette zone pour ramener les cadres aux coordonnées d’origine. La largeur d’entrée de l’AIPP statique doit être un multiple de 16.
-- Chaque flux utilise son propre processus et son propre `ascend.vdec_channel`. Les identifiants de canal vont de 0 à 127 sur 310B et de 0 à 255 sur 310P, 300V et 300I DUO. Un processus peut exécuter plusieurs modèles `.om` avec des tampons d’entrée et de sortie réutilisables. Sur 300I DUO, `device_id=0` et `1` correspondent aux deux puces ; VIDEO répartit les flux entre les deux par défaut (`RUNTIME_ASCEND_300I_DUO_DEVICE_ID` permet d’en fixer une).
+- Sur **310P1 / Atlas 300V / Atlas 300I DUO**, le runtime aligne le pas de ligne NV12 sur 16 octets, et la largeur ainsi que le décalage gauche de la zone de collage VPC sur 16 pixels. Il utilise cette zone pour ramener les cadres aux coordonnées d’origine. La largeur d’entrée de l’AIPP statique doit être un multiple de 16.
+- Chaque flux utilise son propre processus et son propre `ascend.vdec_channel`. Les identifiants de canal vont de 0 à 127 sur 310B et de 0 à 255 sur 310P1, Atlas 300V et Atlas 300I DUO. Un processus peut exécuter plusieurs modèles `.om` avec des tampons d’entrée et de sortie réutilisables. Sur 300I DUO, `device_id=0` et `1` correspondent aux deux puces ; VIDEO répartit les flux entre les deux par défaut (`RUNTIME_ASCEND_300I_DUO_DEVICE_ID` permet d’en fixer une).
 - `/health`, `/metrics` et `/detections` sont accessibles sur l'interface de boucle locale. Les alertes et les signaux de présence des tâches peuvent être transmis à VIDEO par HTTP.
 
-**Architecture système Ascend 310B / 310P / 300V / 300I DUO**
+**Architecture des familles Ascend 310B et 310P**
 
-![Architecture d’inférence Edge AI des Ascend 310B, 310P, 300V et 300I DUO](.image/ascend/ascend-310b-architecture.png)
+![La famille Ascend 310P comprend Ascend310P1, Atlas 300V (Ascend310P4) et Atlas 300I DUO (deux Ascend310P3)](.image/ascend/ascend-310b-architecture.png)
 
 Installez le CANN Toolkit et les pilotes correspondant à la puce avant la compilation. Chaque runtime possède son propre code source, ses scripts de compilation, sa configuration et son service systemd. Exécutez les commandes correspondant à votre puce depuis la racine du dépôt. Vérifiez le SoC avec `npu-smi info` et préparez un modèle `.om` compilé pour ce SoC.
 
@@ -635,7 +635,7 @@ bash RUNTIME-ASCEND-310B/install_linux.sh preflight   # Côté nœud : ASCEND_PR
 
 **Valeur métier** : Le déploiement autonome regroupe le décodage matériel DVPP, l’inférence AscendCL et la boucle d’alerte locale sur un seul Orange Pi AIpro : les pilotes sur site (boutique, chantier) sont rapides et peu coûteux, avec une moyenne mesurée d’environ 13,9 ms par image en 1080p H.264. Le déploiement en cluster confie à la plateforme centrale la gestion des tâches, des modèles et des alertes, tandis que plusieurs nœuds 310B4 augmentent horizontalement le nombre de flux analysés ; la vidéo brute reste en périphérie et seuls les alertes et heartbeats remontent, ce qui réduit la bande passante montante et la charge de calcul centrale. Les deux modes partagent le même RUNTIME, les mêmes modèles OM et les mêmes configurations : un pilote peut passer d’un boîtier à un cluster multi-nœuds sans réadaptation ni divergence de versions.
 
-**Ascend 310P · déploiement autonome**
+**Ascend 310P1 · déploiement autonome**
 
 ```bash
 bash RUNTIME-ASCEND-310P/install_linux.sh build
@@ -688,7 +688,7 @@ sudo bash RUNTIME-ASCEND-310P/install_linux.sh install-runtime
 # Le nœud envoie les alertes et les heartbeats des tâches à VIDEO central via HTTP ; ajoutez des boîtiers 300V pour augmenter les flux analysés en parallèle
 ```
 
-**Valeur métier** : L’Atlas 300V (Phytium D2000, Kylin V10 ARM64, Ascend310P4) partage `RUNTIME-ASCEND-310P` et la chaîne DVPP VDEC / VPC / AIPP + AscendCL avec l’Ascend 310P. Le déploiement autonome regroupe l’ingestion RTSP, le décodage matériel, le prétraitement, l’inférence et la boucle d’alerte locale sur un seul boîtier ; le mode runtime seul fonctionne sans Docker ni plateforme centrale, ce qui convient aux réseaux isolés et aux sites non surveillés, tandis que la version plateforme sur un boîtier ajoute l’intégration des caméras WEB/VIDEO, la gestion des tâches et modèles et l’affichage des alertes pour un pilote rapide en boutique ou en ligne de production. Le déploiement en cluster confie à une plateforme centrale (standard/full) la gestion des nœuds, tâches, modèles et alertes de plusieurs boîtiers 300V ; la vidéo est décodée et analysée en périphérie et seuls les alertes, heartbeats et preuves remontent, ce qui réduit la bande passante montante et la charge de calcul centrale tout en respectant la localisation des données. La cible produit `ascend300v` reste distincte d’`ascend310p` afin d’aiguiller précisément tâches et modèles OM, tout en partageant un même code de runtime pour éviter la divergence de versions 310P/300V. Sur un boîtier 300V réel (Phytium D2000, Kylin V10 ARM64), la conversion YOLOv8n en OM, le décodage et l’inférence complets de 984 images sans erreur, ainsi que la détection VDEC et le repli logiciel FFmpeg ont été validés.
+**Valeur métier** : L’Atlas 300V (Phytium D2000, Kylin V10 ARM64, Ascend310P4) partage `RUNTIME-ASCEND-310P` et la chaîne DVPP VDEC / VPC / AIPP + AscendCL avec l’Ascend 310P. Le déploiement autonome regroupe l’ingestion RTSP, le décodage matériel, le prétraitement, l’inférence et la boucle d’alerte locale sur un seul boîtier ; le mode runtime seul fonctionne sans Docker ni plateforme centrale, ce qui convient aux réseaux isolés et aux sites non surveillés, tandis que la version plateforme sur un boîtier ajoute l’intégration des caméras WEB/VIDEO, la gestion des tâches et modèles et l’affichage des alertes pour un pilote rapide en boutique ou en ligne de production. Le déploiement en cluster confie à une plateforme centrale (standard/full) la gestion des nœuds, tâches, modèles et alertes de plusieurs boîtiers 300V ; la vidéo est décodée et analysée en périphérie et seuls les alertes, heartbeats et preuves remontent, ce qui réduit la bande passante montante et la charge de calcul centrale tout en respectant la localisation des données. La cible produit `ascend300v` reste distincte d’`ascend310p` afin d’aiguiller précisément tâches et modèles OM, tout en partageant un même code de runtime pour éviter la divergence de versions 310P1/300V. Sur un boîtier 300V réel (Phytium D2000, Kylin V10 ARM64), la conversion YOLOv8n en OM, le décodage et l’inférence complets de 984 images sans erreur, ainsi que la détection VDEC et le repli logiciel FFmpeg ont été validés.
 
 **Ascend 300I DUO · déploiement autonome**
 
@@ -745,7 +745,7 @@ Installez CANN et Huawei Ascend Docker Runtime sur l’hôte cible, puis lancez 
 sudo EASYAIOT_RUNTIME_TARGET=ascend310b bash VIDEO/install_linux.sh install
 ```
 
-**310P**
+**310P1**
 
 ```bash
 sudo EASYAIOT_RUNTIME_TARGET=ascend310p bash VIDEO/install_linux.sh install
@@ -1468,7 +1468,7 @@ EasyAIoT comprend notamment WEB, APP, DEVICE, EDGE, SENTINEL, VIDEO, RTC, AI, MO
 <tr>
 <td style="padding: 15px; border: 1px solid #e0e0e0; vertical-align: top;"><strong>Module MODEL-CONVERTER</strong></td>
 <td style="padding: 15px; border: 1px solid #e0e0e0; line-height: 1.8; color: #444;">
-  AI appelle la chaîne d’outils indépendante de la cible sélectionnée. Le module couvre RK3588, BM1684, BM1688, Ascend 310B, 310P, 300V et 300I DUO, NVIDIA et OpenVINO. VIDEO sélectionne les poids enregistrés compatibles avec le runtime de la puce.
+  AI appelle la chaîne d’outils indépendante de la cible sélectionnée. Le module couvre RK3588, BM1684, BM1688, Ascend 310B, 310P1, Atlas 300V et Atlas 300I DUO, NVIDIA et OpenVINO. VIDEO sélectionne les poids enregistrés compatibles avec le runtime de la puce.
 </td>
 </tr>
 <tr>

@@ -89,7 +89,7 @@ The platform comprises core modules including <strong>WEB, APP, DEVICE, EDGE, SE
 | **Sophgo BM1684** | `RUNTIME-BM1684`; `.bmodel` | Sophon VPU hardware decode, BMCV preprocessing, BMRuntime inference | Reuse existing BM1684 fleets; high-throughput multi-stream real-time analysis in data rooms and campuses |
 | **Sophgo BM1688 / CV186X** | `RUNTIME-BM1688`; single-core compiled `.bmodel` | VPU + VPSS/BMCV + dual-core TPU, zero-copy first, bounded memory, multi-model | Low-power, high-density edge boxes; long unattended operations in stores, industry, and energy |
 | **Ascend 310B** (310B1 / 310B4) | `RUNTIME-ASCEND-310B`; `.om` | DVPP hardware decode, VPC/AIPP preprocessing, AscendCL inference, multiple models per stream | Localized low-power edge nodes; intelligent video analytics, communities and campuses—balanced cost and control |
-| **Ascend 310P** | `RUNTIME-ASCEND-310P`; `.om` | DVPP hardware decode, VDEC probing with FFmpeg software fallback, multiple OM per stream | Localized inference cards and edge servers; multi-stream real-time analysis in campuses and manufacturing |
+| **Ascend 310P1** | `RUNTIME-ASCEND-310P`; `.om` | DVPP hardware decode, VDEC probing with FFmpeg software fallback, multiple OM per stream | Localized inference cards and edge servers; multi-stream real-time analysis in campuses and manufacturing |
 | **Atlas 300V** (Ascend310P4) | `RUNTIME-ASCEND-310P`; dedicated `ascend300v` target + `.om` | Adapts Phytium D2000 / Kylin V10 ARM64; runtime-only standalone, single-box platform, and cluster | Localization and compliance-driven projects; government, energy, industry, isolated-network sites; validated on real hardware with 984 frames and zero errors |
 | **Atlas 300I Duo** (dual Ascend310P3) | `RUNTIME-ASCEND-300I-DUO`; `.om` | Single card, dual chips with round-robin assignment; one process per chip; reuses Ascend310P3 OM | Uses both chips on one card; high-density deployments across campuses, factories, stores, and gas stations |
 | **NVIDIA GPU** (RTX 2080 Ti / 3090 / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA`; TensorRT `.engine` | NVDEC hardware decode, fused CUDA preprocessing, TensorRT + CUDA Graph | Upgrade existing GPU servers/workstations; high-compute, high-accuracy multi-stream inference and on-premises deployment |
@@ -145,12 +145,12 @@ Then open <code>https://&lt;server-ip&gt;:8888</code> — default <code>admin</c
 All green? You’re done—easier than you feared. Go grab that coffee early.
 </p>
 
-### 🧩 edge: standalone / cluster × generic / RK3568 / RK3576 / RK3588 / BM1684 / BM1688 (CV186X) / Ascend 310B / 310P / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
+### 🧩 edge: standalone / cluster × generic / RK3568 / RK3576 / RK3588 / BM1684 / BM1688 (CV186X) / Ascend 310B / 310P1 / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
 
 [Edge topology and task ownership](.image/iframe5.png)
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-Those three steps give you the lightest <strong>standalone mode</strong>. Choose a generic host or a dedicated runtime for RK3568, RK3576, RK3588, BM1684, BM1688 (CV186X), Ascend 310B / 310P, Atlas 300V / 300I DUO, NVIDIA, or NVIDIA Jetson. The sections below give the standalone and cluster deployment commands and business value for each host and chip runtime.
+Those three steps give you the lightest <strong>standalone mode</strong>. Choose a generic host or a dedicated runtime for RK3568, RK3576, RK3588, BM1684, BM1688 (CV186X), Ascend 310B / 310P1, Atlas 300V / Atlas 300I DUO, NVIDIA, or NVIDIA Jetson. The sections below give the standalone and cluster deployment commands and business value for each host and chip runtime.
 </p>
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
@@ -581,17 +581,17 @@ When attached to a center, the box appears under the independent **Edge Computin
 
 Each camera has one supervised task, while `model_path_1`, `model_path_2`, and so on bind multiple BModels to one stream. The dedicated runtime does not start unrelated modules; BM1688 standalone and cluster commands are centralized in the deployment section above.
 
-### 🧠 Ascend 310B, 310P, 300V and 300I DUO Edge AI Runtimes
+### 🧠 Edge AI runtimes for the Ascend 310B and 310P families
 
-`RUNTIME-ASCEND-310B`, `RUNTIME-ASCEND-310P`, and `RUNTIME-ASCEND-300I-DUO` are separate real-time video runtimes for Ascend 310B, Ascend 310P / Atlas 300V (`Ascend310P4`), and Atlas 300I Duo (`Ascend310P3`, dual-chip) devices. Atlas 300V shares `RUNTIME-ASCEND-310P` with 310P. The 310B and 310P runtimes use CANN 8.5.0; install the CANN Toolkit matching the target chip for 300I DUO. FFmpeg demuxes RTSP or local files into H.264/H.265 Annex B. DVPP VDEC decodes the stream to NV12 in device memory, then DVPP VPC resizes and pads the frame directly into the OM model input. Static AIPP converts color and normalizes the data before AscendCL runs asynchronous NPU inference. The CPU applies YOLO post-processing and maps boxes to the source frame.
+`RUNTIME-ASCEND-310B`, `RUNTIME-ASCEND-310P`, and `RUNTIME-ASCEND-300I-DUO` support Ascend 310B, Ascend 310P1 and Atlas 300V (`Ascend310P4`), and dual-chip Atlas 300I Duo (`Ascend310P3`), respectively. Atlas 300V and 310P1 share a runtime. Their model targets are `ascend300v` and `ascend310p`, respectively. The 310B and 310P runtimes use CANN 8.5.0; install the CANN Toolkit matching the target chip for 300I DUO. FFmpeg demuxes RTSP or local files into H.264/H.265 Annex B. DVPP VDEC decodes the stream to NV12 in device memory, then DVPP VPC resizes and pads the frame directly into the OM model input. Static AIPP converts color and normalizes the data before AscendCL runs asynchronous NPU inference. The CPU applies YOLO post-processing and maps boxes to the source frame.
 
-- On **310P / 300V / 300I DUO**, the runtime aligns the NV12 row stride to 16 bytes and the VPC paste region’s width and left offset to 16 pixels. It uses the resulting region to map boxes back to the source frame. The static AIPP input width must be a multiple of 16.
-- Each stream has one process and uses its own `ascend.vdec_channel`. Channel IDs range from 0–127 on 310B and 0–255 on 310P, 300V, and 300I DUO. One process can run multiple `.om` models with reusable input and output buffers. On 300I DUO, `device_id=0` and `1` bind its two chips; VIDEO rotates streams across both by default (`RUNTIME_ASCEND_300I_DUO_DEVICE_ID` pins one chip).
+- On **310P1 / Atlas 300V / Atlas 300I DUO**, the runtime aligns the NV12 row stride to 16 bytes and the VPC paste region’s width and left offset to 16 pixels. It uses the resulting region to map boxes back to the source frame. The static AIPP input width must be a multiple of 16.
+- Each stream has one process and uses its own `ascend.vdec_channel`. Channel IDs range from 0–127 on 310B and 0–255 on 310P1, Atlas 300V, and Atlas 300I DUO. One process can run multiple `.om` models with reusable input and output buffers. On 300I DUO, `device_id=0` and `1` bind its two chips; VIDEO rotates streams across both by default (`RUNTIME_ASCEND_300I_DUO_DEVICE_ID` pins one chip).
 - `/health`, `/metrics`, and `/detections` are available on the loopback interface. VIDEO can receive alerts and task heartbeats over HTTP.
 
-**Ascend 310B / 310P / 300V / 300I DUO system architecture**
+**System architecture of the Ascend 310B and 310P families**
 
-![Ascend 310B, 310P, 300V and 300I DUO edge AI inference architecture](.image/ascend/ascend-310b-architecture.png)
+![The Ascend 310P family includes Ascend310P1, Atlas 300V (Ascend310P4) and Atlas 300I DUO (two Ascend310P3 chips)](.image/ascend/ascend-310b-architecture.png)
 
 Install the CANN Toolkit and drivers for your chip before building. Each runtime ships its own source, build scripts, configuration and systemd service. Run the commands for your chip from the repository root. Check the exact SoC with `npu-smi info` and prepare a matching `.om` model.
 
@@ -639,7 +639,7 @@ bash RUNTIME-ASCEND-310B/install_linux.sh preflight   # Node check: ASCEND_PREFL
 
 **Business value**: Standalone deployment puts DVPP hardware decoding, AscendCL inference and the local alert loop on a single Orange Pi AIpro, making low-cost pilots at a shop or site fast to validate, with measured 1080p H.264 processing averaging about 13.9 ms per frame. Cluster deployment lets the central platform manage tasks, models and alerts in one place while multiple 310B4 nodes scale parallel analysis horizontally; raw video stays at the edge and only alerts and heartbeats travel upstream, reducing uplink bandwidth and central compute load. Both modes share the same RUNTIME, OM models and configuration assets, so a pilot can grow from one box to a multi-node cluster without re-adaptation or version forks.
 
-**Ascend 310P · standalone deployment**
+**Ascend 310P1 · standalone deployment**
 
 ```bash
 bash RUNTIME-ASCEND-310P/install_linux.sh build
@@ -692,7 +692,7 @@ sudo bash RUNTIME-ASCEND-310P/install_linux.sh install-runtime
 # The node sends alerts and task heartbeats to central VIDEO over HTTP; add more 300V boxes to scale parallel streams
 ```
 
-**Business value**: Atlas 300V (Phytium D2000, Kylin V10 ARM64, Ascend310P4) shares `RUNTIME-ASCEND-310P` and the 310P DVPP VDEC / VPC / AIPP + AscendCL toolchain. Standalone deployment keeps RTSP ingest, hardware decode, preprocessing, inference and the local alert loop on one box; runtime-only mode has no Docker or central-platform dependency, suiting isolated networks and unattended sites, while the single-box platform adds WEB/VIDEO camera onboarding, task and model management and alert display for fast store or production-line pilots. Cluster deployment lets one central platform (standard/full) manage nodes, tasks, models and alerts across multiple 300V boxes; video is decoded and analysed at the edge and only alerts, heartbeats and evidence travel upstream, reducing uplink bandwidth and central compute load and supporting data localisation. The `ascend300v` product target stays separate from `ascend310p`, so tasks and OM models are routed to the right product, while one runtime codebase covers both 310P and 300V without version forks. On a real 300V box (Phytium D2000, Kylin V10 ARM64), YOLOv8n OM conversion, full decode/inference of 984 frames with zero errors, VDEC probing and FFmpeg software-decode fallback were validated.
+**Business value**: Atlas 300V (Phytium D2000, Kylin V10 ARM64, Ascend310P4) shares `RUNTIME-ASCEND-310P` and the 310P DVPP VDEC / VPC / AIPP + AscendCL toolchain. Standalone deployment keeps RTSP ingest, hardware decode, preprocessing, inference and the local alert loop on one box; runtime-only mode has no Docker or central-platform dependency, suiting isolated networks and unattended sites, while the single-box platform adds WEB/VIDEO camera onboarding, task and model management and alert display for fast store or production-line pilots. Cluster deployment lets one central platform (standard/full) manage nodes, tasks, models and alerts across multiple 300V boxes; video is decoded and analysed at the edge and only alerts, heartbeats and evidence travel upstream, reducing uplink bandwidth and central compute load and supporting data localisation. The `ascend300v` product target stays separate from `ascend310p`, so tasks and OM models are routed to the right product, while one runtime codebase covers both 310P1 and 300V without version forks. On a real 300V box (Phytium D2000, Kylin V10 ARM64), YOLOv8n OM conversion, full decode/inference of 984 frames with zero errors, VDEC probing and FFmpeg software-decode fallback were validated.
 
 **Ascend 300I DUO · standalone deployment**
 
@@ -749,7 +749,7 @@ Install CANN and Huawei Ascend Docker Runtime on the target host. Run the VIDEO 
 sudo EASYAIOT_RUNTIME_TARGET=ascend310b bash VIDEO/install_linux.sh install
 ```
 
-**310P**
+**310P1**
 
 ```bash
 sudo EASYAIOT_RUNTIME_TARGET=ascend310p bash VIDEO/install_linux.sh install
@@ -1501,7 +1501,7 @@ EasyAIoT comprises core modules including WEB, APP, DEVICE, EDGE, SENTINEL, VIDE
 <tr>
 <td style="padding: 15px; border: 1px solid #e0e0e0; vertical-align: top;"><strong>MODEL-CONVERTER Module</strong></td>
 <td style="padding: 15px; border: 1px solid #e0e0e0; line-height: 1.8; color: #444;">
-  AI invokes the independent conversion toolchain for the selected export target. The module covers RK3568, RK3576, RK3588, BM1684, BM1688, Ascend 310B, 310P, 300V, and 300I DUO, NVIDIA, and OpenVINO. VIDEO selects the registered weights that match the chip runtime.
+  AI invokes the independent conversion toolchain for the selected export target. Export targets include RK3568, RK3576, RK3588, BM1684, BM1688, Ascend 310B, Ascend 310P1, Atlas 300V, Atlas 300I DUO, NVIDIA, and OpenVINO. VIDEO selects the registered weights that match the chip runtime.
 </td>
 </tr>
 <tr>

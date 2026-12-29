@@ -1,6 +1,6 @@
 # RUNTIME-ASCEND-310P
 
-面向昇腾 310P 推理设备与 Atlas 300V（内部 SoC 为 `Ascend310P4`，芯片组 `Ascend310P`）的本机实时视频运行时。两者共用本模块，Atlas 300V 任务仍保留独立的 `ascend300v` 产品目标，用于 VIDEO 选择、任务配置与模型解析。使用对应的 CANN Toolkit、驱动与算子包。VDEC 通道编号为 0 到 255，`vdec_channel=auto` 时自动选取空闲通道；VPC 输出与静态 AIPP 输入宽度须为 16 的倍数，VDEC 使用线性 NV12 帧（`HI_COMPRESS_MODE_NONE` / `HI_VIDEO_FORMAT_LINEAR`）。
+面向昇腾 310P1（`Ascend310P1`）与 Atlas 300V（内部 SoC 为 `Ascend310P4`，芯片组 `Ascend310P`）的本机实时视频运行时。两者共用本模块，Atlas 300V 任务仍保留独立的 `ascend300v` 产品目标，用于 VIDEO 选择、任务配置与模型解析。使用对应的 CANN Toolkit、驱动与算子包。VDEC 通道编号为 0 到 255，`vdec_channel=auto` 时自动选取空闲通道；VPC 输出与静态 AIPP 输入宽度须为 16 的倍数，VDEC 使用线性 NV12 帧（`HI_COMPRESS_MODE_NONE` / `HI_VIDEO_FORMAT_LINEAR`）。
 
 本模块已随仓库附带 `3rdparty/cpp-httplib/httplib.h`，可单独拷贝本目录到目标机构建；也可以安装提供 `cpp-httplib` pkg-config 配置的开发包，或构建时传入 `-DEASYAIOT_HTTPLIB_DIR=/包含httplib.h的目录`。
 
@@ -8,7 +8,7 @@
 
 在目标机准备对应芯片的 CANN Toolkit、驱动和算子包。构建需要 C++17、CMake（3.16 及以上即可）、pkg-config、FFmpeg、libcurl 和 JsonCpp 开发包。非默认 CANN 安装可用 `ASCEND_CANN_ENV` 指定 `set_env.sh`。
 
-通过 `npu-smi info` 确认具体 SoC，并用对应型号编译 OM。Atlas 300V 的 SoC 为 `Ascend310P4`，可用 `npu-smi info -l` 查询 NPU ID，再用 `npu-smi info -t product -i <NPU ID>` 确认产品类型为 `Atlas 300V`（部分机器 NPU ID 不是 0）。以下示例在 Ascend310P1（aarch64、Ubuntu 22.04、CANN 8.0.0、FFmpeg 4.4）和 Atlas 300V（`Ascend310P4`、aarch64、银河麒麟 V10、CANN 8.2.RC1、FFmpeg 4.2）上验证过。其他 310P 型号需替换 ATC 的 SoC 参数。`atc` 依赖带 numpy 的 Python。若缺少 `RUNTIME/models/yolov8n.onnx`，可按 [RUNTIME 的模型导出说明](../RUNTIME/README.md) 生成。
+通过 `npu-smi info` 确认具体 SoC，并用对应型号编译 OM。310P1 的 SoC 为 `Ascend310P1`，Atlas 300V 的 SoC 为 `Ascend310P4`，可用 `npu-smi info -l` 查询 NPU ID，再用 `npu-smi info -t product -i <NPU ID>` 确认产品类型为 `Atlas 300V`（部分机器 NPU ID 不是 0）。以下示例在 Ascend310P1（aarch64、Ubuntu 22.04、CANN 8.0.0、FFmpeg 4.4）和 Atlas 300V（`Ascend310P4`、aarch64、银河麒麟 V10、CANN 8.2.RC1、FFmpeg 4.2）上验证过。其他 310P 型号需替换 ATC 的 SoC 参数。`atc` 依赖带 numpy 的 Python。若缺少 `RUNTIME/models/yolov8n.onnx`，可按 [RUNTIME 的模型导出说明](../RUNTIME/README.md) 生成。
 
 ```bash
 bash RUNTIME-ASCEND-310P/install_linux.sh build
@@ -67,9 +67,9 @@ sudo bash RUNTIME-ASCEND-310P/install_linux.sh install-runtime
 
 ## 算法任务
 
-在安装 VIDEO 时，昇腾 310P 设置 `EASYAIOT_RUNTIME_TARGET=ascend310p`，Atlas 300V 设置 `EASYAIOT_RUNTIME_TARGET=ascend300v`；两者都会使用本模块和 `RUNTIME_ASCEND_310P_*` 环境变量。在 WEB 摄像头的算法任务中选择 **昇腾 310P · DVPP + AscendCL** 或 **昇腾 300V · DVPP + AscendCL**，创建本机实时低时延任务，选择为目标 SoC 编译的 OM。内置 YOLOv8n 默认读取本模块的 `models/yolov8n.om`，也可通过 `RUNTIME_ASCEND_310P_MODEL_PATH` 指定。Atlas 300V 任务生成的运行配置保留 `target=ascend300v`，本模块同时接受 `target=ascend310p`、`target=ascend300v` 和旧任务值 `ascend`。
+在安装 VIDEO 时，昇腾 310P1 设置 `EASYAIOT_RUNTIME_TARGET=ascend310p`，Atlas 300V 设置 `EASYAIOT_RUNTIME_TARGET=ascend300v`；两者都会使用本模块和 `RUNTIME_ASCEND_310P_*` 环境变量。在 WEB 摄像头的算法任务中选择 **昇腾 310P · DVPP + AscendCL** 或 **昇腾 300V · DVPP + AscendCL**，创建本机实时低时延任务，选择为目标 SoC 编译的 OM。内置 YOLOv8n 默认读取本模块的 `models/yolov8n.om`，也可通过 `RUNTIME_ASCEND_310P_MODEL_PATH` 指定。Atlas 300V 任务生成的运行配置保留 `target=ascend300v`，本模块同时接受 `target=ascend310p`、`target=ascend300v` 和旧任务值 `ascend`。
 
-旧任务值 `ascend` 会根据 VIDEO 配置或本机唯一可识别的芯片系列解析；Atlas 300V 机器会按 `npu-smi` 产品类型识别为 `ascend300v`，普通 310P 设备保持 `ascend310p`。升级时把自定义二进制、模型和配置路径改为 `RUNTIME_ASCEND_310P_BIN`、`RUNTIME_ASCEND_310P_MODEL_PATH` 和 `RUNTIME_ASCEND_310P_CONFIG_DIR`。
+旧任务值 `ascend` 会根据 VIDEO 配置或本机唯一可识别的芯片系列解析；Atlas 300V 机器会按 `npu-smi` 产品类型识别为 `ascend300v`，310P1 设备保持 `ascend310p`。升级时把自定义二进制、模型和配置路径改为 `RUNTIME_ASCEND_310P_BIN`、`RUNTIME_ASCEND_310P_MODEL_PATH` 和 `RUNTIME_ASCEND_310P_CONFIG_DIR`。
 
 ## 视频和模型约束
 
