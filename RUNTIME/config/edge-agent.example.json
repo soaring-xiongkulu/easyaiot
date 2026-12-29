@@ -1,0 +1,10 @@
+{
+  "control_plane": {
+    "enabled": false,
+    "url": "http://192.0.2.10:48080/admin-api/video/edge",
+    "node_name": "gate-a",
+    "join_token": "",
+    "agent_port": 9100,
+    "heartbeat_interval_seconds": 10
+  }
+}
