@@ -96,10 +96,6 @@ cleanup_renamed_containers() {
     echo "$names" | xargs -r docker rm -f >/dev/null 2>&1 || true
 }
 
-init_build_cache_dirs() {
-    init_easyaiot_build_cache_dirs "$EASYAIOT_ROOT"
-}
-
 image_to_tar_name() {
     echo "$1" | sed 's#[/:]#_#g'
 }
@@ -214,7 +210,11 @@ build_with_cache() {
     local max_retries=3
     local attempt=1
 
-    init_build_cache_dirs
+    # ARM 系统依赖和构建上下文与默认 Dockerfile 不同，缺失时禁止回退到 x86。
+    if [ ! -f Dockerfile.arm ]; then
+        print_error "缺少 VIDEO/Dockerfile.arm，无法构建 ARM 镜像"
+        return 1
+    fi
     enable_docker_buildkit
     optimize_dockerfile_pip_cache Dockerfile.arm
     prepare_cached_resources
@@ -377,36 +377,6 @@ prepare_arm_ffmpeg_for_build() {
     fi
     print_warning "ARM ffmpeg 离线包未缓存，构建时 Dockerfile 将尝试在线下载"
     return 1
-}
-
-# 兼容旧调用名
-check_local_ffmpeg() {
-    prepare_arm_ffmpeg_for_build
-}
-
-# 确保 ARM 架构 Dockerfile（Dockerfile.arm）存在，不覆写 x86 Dockerfile
-configure_arm_dockerfile() {
-    print_info "配置 ARM 架构 Dockerfile（Dockerfile.arm）..."
-    
-    if [ -f Dockerfile.arm ]; then
-        print_info "使用现有的 Dockerfile.arm"
-    else
-        print_info "创建 ARM 版本的 Dockerfile.arm..."
-        sed "1s|^FROM.*|FROM ${ARM_BASE_IMAGE} AS base|" Dockerfile > Dockerfile.arm.tmp
-        
-        if echo "$ARM_BASE_IMAGE" | grep -q "manylinuxaarch64-builder"; then
-            print_warning "检测到构建器镜像，可能需要额外的运行时配置"
-            print_info "如果构建失败，请考虑使用运行时镜像，如：pytorch/pytorch:2.9.0-cuda12.8-cudnn9-runtime"
-        fi
-        
-        mv Dockerfile.arm.tmp Dockerfile.arm
-        print_success "已创建 ARM 版本的 Dockerfile.arm"
-    fi
-    
-    # 检查本地是否有 ffmpeg 文件（优先 .build-cache/arm/video/ffmpeg）
-    check_local_ffmpeg || true
-
-    optimize_dockerfile_pip_cache Dockerfile.arm
 }
 
 # 检查并创建 Docker 网络（注意：使用host网络模式后，此函数不再需要，但保留以兼容其他服务）
@@ -639,17 +609,12 @@ install_service() {
     check_docker
     check_docker_compose
     detect_architecture
-    configure_arm_dockerfile
     clean_compose_cache
     check_network
     create_directories
     download_face_rec_model
     create_env_file
     ensure_cpp_runtime || true
-    prepare_cached_resources
-    
-    # 检查本地 ffmpeg 文件（找不到不影响构建，Dockerfile 内会从 GitHub 下载）
-    check_local_ffmpeg || true
     
     if [ "${EASYAIOT_SKIP_BUILD:-0}" = "1" ] && docker image inspect video-service:latest >/dev/null 2>&1; then
         print_success "镜像已从远程拉取 (video-service:latest)，跳过构建"
@@ -699,7 +664,6 @@ start_service() {
     check_docker
     check_docker_compose
     detect_architecture
-    configure_arm_dockerfile
     clean_compose_cache
     check_network
     
@@ -733,7 +697,6 @@ restart_service() {
     check_docker
     check_docker_compose
     detect_architecture
-    configure_arm_dockerfile
     clean_compose_cache
 
     if [ ! -f .env.docker ]; then
@@ -792,15 +755,13 @@ build_image() {
     check_docker
     check_docker_compose
     detect_architecture
-    configure_arm_dockerfile
 
-    if [ "${FORCE_REBUILD:-0}" != "1" ] && docker image inspect video-service:latest >/dev/null 2>&1; then
+    # 通用入口已判断需要重建，保留 BuildKit 缓存，只有 FORCE_REBUILD=1 禁用缓存。
+    if [ "${1:-}" != "--rebuild" ] && [ "${FORCE_REBUILD:-0}" != "1" ] \
+        && docker image inspect video-service:latest >/dev/null 2>&1; then
         print_success "video-service:latest 已存在，跳过 Docker 构建（强制重建请设置 FORCE_REBUILD=1）"
         return 0
     fi
-    
-    # 检查本地 ffmpeg 文件（找不到不影响构建，Dockerfile 内会从 GitHub 下载）
-    check_local_ffmpeg || true
     
     print_info "架构: $ARCH, 平台: $DOCKER_PLATFORM, 基础镜像: $ARM_BASE_IMAGE"
     print_warning "重新构建可能需要较长时间（20-40分钟），请耐心等待..."
@@ -867,7 +828,6 @@ update_service() {
     check_docker
     check_docker_compose
     detect_architecture
-    configure_arm_dockerfile
     check_network
     ensure_cpp_runtime || true
 
@@ -916,8 +876,6 @@ update_service() {
     fi
 
     if [ "$needs_build" = "1" ]; then
-        prepare_cached_resources
-        check_local_ffmpeg || true
         print_info "重新构建镜像（复用 BuildKit 层缓存 + 离线 pip 缓存）..."
         print_info "架构: $ARCH, 平台: $DOCKER_PLATFORM, 基础镜像: $ARM_BASE_IMAGE"
         print_warning "构建可能需要较长时间（20-40分钟），请耐心等待..."
@@ -1017,7 +975,7 @@ main() {
             view_logs "$2"
             ;;
         build)
-            build_image
+            build_image "${2:-}"
             ;;
         clean)
             clean_service

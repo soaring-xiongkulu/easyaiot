@@ -136,6 +136,15 @@ prepare_cached_resources() {
 
 build_with_cache() {
     local no_cache_flag="$1"
+    # install/build/update 已决定需要构建。先分派架构，避免在 ARM64 上预热 x86 依赖。
+    case "${DOCKER_PLATFORM:-$(uname -m)}" in
+        aarch64|arm64|linux/arm64|linux/arm64/*)
+            print_info "使用 ARM64 构建脚本（Dockerfile.arm）"
+            EASYAIOT_CROSS_BUILD=1 bash "${SCRIPT_DIR}/install_linux_arm.sh" build --rebuild
+            return $?
+            ;;
+    esac
+
     local build_log="/tmp/docker_build_$$.log"
     local build_status=0
     local platform_opts=""
@@ -777,7 +786,7 @@ update_service() {
         local dep_changes dep_diff_rc=0
         dep_changes="$(git diff --name-only "$rev_before" "$rev_after" -- \
             requirements.txt requirements-base.txt requirements-docker.txt \
-            Dockerfile docker-entrypoint.sh 2>/dev/null)" || dep_diff_rc=$?
+            Dockerfile Dockerfile.arm docker-entrypoint.sh 2>/dev/null)" || dep_diff_rc=$?
         if [ "$dep_diff_rc" -ne 0 ]; then
             needs_build=1
             print_warning "无法比较依赖变化（git diff 失败），保守起见重建镜像"
