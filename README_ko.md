@@ -43,10 +43,12 @@ EasyAIoT 공식 웹사이트: [http://36.111.47.113:8090/](http://36.111.47.113:
 
 ## 🏗️ 플랫폼 아키텍처
 
-<p style="font-size: 15px; line-height: 1.8; color: #333; margin: 15px 0;">
-<strong>여러 칩을 하나의 EasyAIoT 플랫폼에서 관리합니다.</strong> 각 칩에 맞는 런타임과 모델 가중치를 사용하며, 장치·모델·알고리즘 작업·알람은 같은 플랫폼에서 관리합니다.
-EasyAIoT는 통합 데이터·이벤트 기반 위에서 현장 장치, 엣지 실행, 플랫폼 지능, 업무 애플리케이션을 연결합니다. 모델·작업·구성·제어 명령은 통합 하달되고, 영상·텔레메트리·추론 결과·알람은 중앙으로 회수되어 감지, 추론, 판정, 알람, 연동의 완전한 폐루프를 형성합니다.
-</p>
+**장치마다 칩에 맞는 RUNTIME 모듈과 모델만 설치하면 됩니다.** 같은 GPU 호스트에서도 중앙에서 작업을 할당받거나 현장에서 직접 작업을 관리할 수 있습니다.
+
+- **중앙에서 관리하는 연산 서버**. 중앙 WEB에서 작업을 만들면 VIDEO가 `iot-node`와 노드 에이전트를 통해 설정을 전송하고 추론을 시작하거나 중지합니다. 서버는 상태와 알림을 중앙에 보고합니다.
+- **독립형 엣지 장치**. 장치에서 카메라와 모델을 설정하고 로컬 서비스로 RUNTIME을 실행합니다. 필요할 때만 중앙에 하트비트와 알림을 보냅니다. 보고만 하는 장치에는 로컬 VIDEO나 작업 배포용 클러스터 에이전트가 필요 없습니다.
+
+현장에 WEB, VIDEO, RUNTIME을 함께 설치하면 현장 운영자가 로컬 WEB에서 작업을 관리할 수 있습니다. 한 시스템에서 세 구성을 함께 사용할 수 있습니다.
 
 <div align="center">
     <a href=".image/easyaiot-platform-architecture.png"><img src=".image/easyaiot-platform-architecture.png" width="100%" alt="EasyAIoT 다중 칩 통합 플랫폼 전체 아키텍처"></a>
@@ -63,7 +65,7 @@ EasyAIoT는 통합 데이터·이벤트 기반 위에서 현장 장치, 엣지 �
 </p>
 
 <p style="font-size: 15px; line-height: 1.8; color: #333; margin: 15px 0;">
-플랫폼은 <strong>WEB, APP, DEVICE, EDGE, SENTINEL, VIDEO, RTC, AI, MODEL-CONVERTER, RUNTIME, POST, VISUALIZE, TWIN, TRANSFORM, PANEL, IDEA, HARNESS, SITE, TERMINAL</strong> 등 핵심 모듈로 구성되며, <strong>COMPILE</strong>이 다중 플랫폼 패키징·납품을 담당합니다(Ubuntu / CentOS·RHEL <strong>7–9</strong>(x86 + <strong>CentOS ARM</strong>, el7/el8/el9 패키지) / <strong>Kylin (麒麟) / openEuler (欧拉)</strong> / Windows / macOS / ARM 포함). 역량 측면에서 GB28181 / ONVIF 다중 프로토콜 카메라 접속, <strong>RTC 소비자급 카메라 P2P 브리지</strong>(go2rtc 기반, <strong>Tapo, Tuya, Ring, Nest, Xiaomi, Wyze, DoorBird, GoPro, Roborock</strong> 9대 브랜드 지원 — 매장 Tapo 보완, Tuya 화이트라벨, 해외 Ring/Nest 초인종, Xiaomi 재활용, Wyze 저비용 확장, DoorBird 대화, GoPro 기동 시점, Roborock 청소기 카메라 — Web 원클릭 접속으로 통합 영상·AI 판정), <strong>DJI 도크·드론 공중 시점 접속</strong>, 실시간 / 스냅샷 / 순찰 알고리즘 작업, <strong>RUNTIME 네이티브 고속 실행 계층</strong>(컴파일 바이너리가 풀링·디코딩·YOLO 추론·박스 푸시·다중 원본 전달을 담당 — 인터프리터 경로 대비 CPU/메모리 더 낮고 지연 더 안정; 단일 바이너리가 실시간 / 스냅샷 / 순찰 / 전달을 커버), YOLO 객체 검출과 SAM 제로샷 자동 라벨링, 얼굴/번호판 인식, <strong>POST 맞춤 판정</strong>(검출 후 현장 규칙으로 필터·복합 판단 후 경보, 규칙 변경에 재학습 불필요), 연합 연산 클러스터 스케줄링, <strong>SENTINEL 클러스터 노드 센티널</strong>(업무별로 노드 준비도와 스케줄 가능 역량을 지속적으로 파악하고, 결손 시 환경 보완을 요청하며, 실제 역량에 따라 작업을 배정), 그리고 <strong>무한 연합 엣지 클러스터 모드</strong>(일반 개발보드도 즉시 사용, 현장 지능의 로컬 의사결정, 경보·증거 자동 클라우드 집약, 업무에 따른 연산 확장)와 MQTT / TCP / HTTP / Modbus-TCP / Modbus-RTU / OPC UA IoT 장치 수명주기 관리와 <strong>EDGE C# 엣지 수집 런타임</strong>이 현장에서 Modbus RTU/TCP, OPC UA 등 산업 프로토콜 수집, 로컬 스케줄링, MQTT 클라우드-엣지 연동을 플러그인형 수집기로 담당하며, <strong>시각화 대형 화면과 Web SCADA 구성</strong>으로 장치 데이터를 지휘 상황으로 펼치고 공정 화면에 되돌리며; 신규 <strong>POST 맞춤 판정 서비스</strong>로 검출 결과를 현장에 맞는 업무 이벤트로 단련하고—오경보 감소·규칙 구성·상선 전 시운전; 함께 <strong>TRANSFORM 다방향 데이터 흐름 엔진</strong>으로 플랫폼 측 업무 이벤트를 MES / ERP / CRM / WMS 등 외부 시스템에 계약대로 전달해 다자 연동을 구성·추적·재사용 가능하게 하고; 동반 <strong>PANEL 납품·당직 진입점</strong>으로 일체기가 도착한 당일 설치·인수가 가능하고, 당직·장애 대응이 매번 개발자 원격 명령을 기다리지 않게 하며; <strong>SITE 공식 웹사이트</strong>로 제품 가치·4단계 하드웨어 선택·설치 패키지 진입점을 제시해 방문자가 먼저 이해한 뒤 다운로드하고 배포하도록 하며; <strong>IDEA 커뮤니티 온라인 IDE</strong>로 기여자가 브라우저에서 전체 저장소를 열고 GitHub Copilot으로 공동 창작하며, 변경분을 로컬에 배포하고 PR을 제출할 수 있게 해 오픈소스 협업을 「먼저 환경 구성」에서 「열고 바로 수정」으로 바꿉니다. 여기에 더해 <strong>TERMINAL 터미널 모듈</strong>(오픈소스 uniTerm을 통합·개명)이 SSH / RDP / VNC / SFTP / 데이터베이스 / Kubernetes 등 30여 개 프로토콜을 아우르는 올인원 터미널이자 원격 운영 진입점을 제공합니다. 경험 측면에서는 Web 콘솔과 모바일 App / 미니프로그램 능력이 정렬되어 지휘 센터와 현장 순찰이 동일한 업무 논리로 언제 어디서나 처리합니다. 여기에 더해 새로운 <strong>ANDROID / IOS / HARMONYOS 셸 패키징 엔지니어링</strong>이 이 모바일 경험을 APK / IPA / HAP 설치 패키지 형태로 주류 휴대폰 OS에 전달합니다. 하나의 프런트엔드, 원클릭 빌드, 통합 버전 관리.
+플랫폼은 <strong>WEB, APP, DEVICE, EDGE, SENTINEL, VIDEO, RTC, AI, MODEL-CONVERTER, RUNTIME, POST, VISUALIZE, TWIN, TRANSFORM, PANEL, IDEA, HARNESS, SITE, TERMINAL</strong> 등 핵심 모듈로 구성되며, <strong>COMPILE</strong>이 다중 플랫폼 패키징·납품을 담당합니다(Ubuntu / CentOS·RHEL <strong>7–9</strong>(x86 + <strong>CentOS ARM</strong>, el7/el8/el9 패키지) / <strong>Kylin (麒麟) / openEuler (欧拉)</strong> / Windows / macOS / ARM 포함). 역량 측면에서 GB28181 / ONVIF 다중 프로토콜 카메라 접속, <strong>RTC 소비자급 카메라 P2P 브리지</strong>(go2rtc 기반, <strong>Tapo, Tuya, Ring, Nest, Xiaomi, Wyze, DoorBird, GoPro, Roborock</strong> 9대 브랜드 지원 — 매장 Tapo 보완, Tuya 화이트라벨, 해외 Ring/Nest 초인종, Xiaomi 재활용, Wyze 저비용 확장, DoorBird 대화, GoPro 기동 시점, Roborock 청소기 카메라 — Web 원클릭 접속으로 통합 영상·AI 판정), <strong>DJI 도크·드론 공중 시점 접속</strong>, 실시간 / 스냅샷 / 순찰 알고리즘 작업, <strong>RUNTIME 네이티브 고속 실행 계층</strong>(컴파일 바이너리가 풀링·디코딩·YOLO 추론·박스 푸시·다중 원본 전달을 담당 — 인터프리터 경로 대비 CPU/메모리 더 낮고 지연 더 안정, 범용 RUNTIME은 실시간 / 스냅샷 / 순찰 / 전달을 지원), YOLO 객체 검출과 SAM 제로샷 자동 라벨링, 얼굴/번호판 인식, <strong>POST 맞춤 판정</strong>(검출 후 현장 규칙으로 필터·복합 판단 후 경보, 규칙 변경에 재학습 불필요), 연합 연산 클러스터 스케줄링, <strong>SENTINEL 클러스터 노드 센티널</strong>(업무별로 노드 준비도와 스케줄 가능 역량을 지속적으로 파악하고, 결손 시 환경 보완을 요청하며, 실제 역량에 따라 작업을 배정), 그리고 <strong>무한 연합 엣지 클러스터 모드</strong>(일반 개발보드도 즉시 사용, 현장 지능의 로컬 의사결정, 경보·증거 자동 클라우드 집약, 업무에 따른 연산 확장)와 MQTT / TCP / HTTP / Modbus-TCP / Modbus-RTU / OPC UA IoT 장치 수명주기 관리와 <strong>EDGE C# 엣지 수집 런타임</strong>이 현장에서 Modbus RTU/TCP, OPC UA 등 산업 프로토콜 수집, 로컬 스케줄링, MQTT 클라우드-엣지 연동을 플러그인형 수집기로 담당하며, <strong>시각화 대형 화면과 Web SCADA 구성</strong>으로 장치 데이터를 지휘 상황으로 펼치고 공정 화면에 되돌리며; 신규 <strong>POST 맞춤 판정 서비스</strong>로 검출 결과를 현장에 맞는 업무 이벤트로 단련하고—오경보 감소·규칙 구성·상선 전 시운전; 함께 <strong>TRANSFORM 다방향 데이터 흐름 엔진</strong>으로 플랫폼 측 업무 이벤트를 MES / ERP / CRM / WMS 등 외부 시스템에 계약대로 전달해 다자 연동을 구성·추적·재사용 가능하게 하고; 동반 <strong>PANEL 납품·당직 진입점</strong>으로 일체기가 도착한 당일 설치·인수가 가능하고, 당직·장애 대응이 매번 개발자 원격 명령을 기다리지 않게 하며; <strong>SITE 공식 웹사이트</strong>로 제품 가치·4단계 하드웨어 선택·설치 패키지 진입점을 제시해 방문자가 먼저 이해한 뒤 다운로드하고 배포하도록 하며; <strong>IDEA 커뮤니티 온라인 IDE</strong>로 기여자가 브라우저에서 전체 저장소를 열고 GitHub Copilot으로 공동 창작하며, 변경분을 로컬에 배포하고 PR을 제출할 수 있게 해 오픈소스 협업을 「먼저 환경 구성」에서 「열고 바로 수정」으로 바꿉니다. 여기에 더해 <strong>TERMINAL 터미널 모듈</strong>(오픈소스 uniTerm을 통합·개명)이 SSH / RDP / VNC / SFTP / 데이터베이스 / Kubernetes 등 30여 개 프로토콜을 아우르는 올인원 터미널이자 원격 운영 진입점을 제공합니다. 경험 측면에서는 Web 콘솔과 모바일 App / 미니프로그램 능력이 정렬되어 지휘 센터와 현장 순찰이 동일한 업무 논리로 언제 어디서나 처리합니다. 여기에 더해 새로운 <strong>ANDROID / IOS / HARMONYOS 셸 패키징 엔지니어링</strong>이 이 모바일 경험을 APK / IPA / HAP 설치 패키지 형태로 주류 휴대폰 OS에 전달합니다. 하나의 프런트엔드, 원클릭 빌드, 통합 버전 관리.
 </p>
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
@@ -76,9 +78,7 @@ EasyAIoT는 통합 데이터·이벤트 기반 위에서 현장 장치, 엣지 �
 
 ### 🧠 주요 칩 지원과 비즈니스 가치
 
-<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-<strong>하나의 EasyAIoT 플랫폼이 저비용 엣지 박스부터 중앙 추론 카드까지 전체 컴퓨팅 스펙트럼을 아우릅니다.</strong> 플랫폼은 기기 연결, 모델 변환, 작업 오케스트레이션, 알림과 운영을 통합 담당하고, 칩 전용 런타임은 디코딩·전처리·추론을 각 하드웨어에 최적화합니다. 칩마다 별도의 업무 시스템을 유지할 필요 없이 계산 성능, 전력, 네트워크 조건과 현지화 요구에 맞춰 선택하고, 비즈니스 성장에 따라 단독 실행에서 클러스터로 매끄럽게 확장할 수 있습니다.
-</p>
+**칩에 맞춰 런타임을 선택하고 현장 운영 방식에 맞춰 작업 관리 주체를 정합니다.** RTX 서버와 Jetson은 모두 `RUNTIME-NVIDIA`를 사용하며 각 장치에서 TensorRT 엔진을 빌드합니다. 서버는 중앙에서, Jetson은 로컬 설정으로 운영할 수 있습니다.
 
 | 칩 / 플랫폼 | 런타임 및 모델 | 핵심 역량 | 비즈니스 가치와 대표 시나리오 |
 | :-- | :-- | :-- | :-- |
@@ -95,9 +95,13 @@ EasyAIoT는 통합 데이터·이벤트 기반 위에서 현장 장치, 엣지 �
 | **NVIDIA GPU** (RTX 2080 Ti / 3090 / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA`; TensorRT `.engine` | NVDEC 하드웨어 디코딩, CUDA 융합 전처리, TensorRT + CUDA Graph | 기존 GPU 서버/워크스테이션 업그레이드; 고성능·고정밀 다중 스트림 추론과 프라이빗 배포 |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack; 박스에서 TensorRT `.engine` 빌드 | `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` 로컬 파이프라인 | 로봇·드론·이동 점검·약한 네트워크 현장; 데이터는 박스 안에, 저지연, 단절 내성 |
 
-<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
-<strong>플랫폼 차원의 비즈니스 가치:</strong> 하나의 WEB/VIDEO/DEVICE 업무 기반과 하나의 모델 내보내기·작업 오케스트레이션 흐름이 칩별 SDK, 디코딩, 추론 차이를 추상화합니다. 새 현장은 비용·전력·컴퓨팅·컴플라이언스 요구에 따라 칩을 선택하고, 이후 확장이나 하드웨어 교체 시에도 업무 시스템을 다시 만들 필요가 없습니다. 모델을 한 번 내보내고 대상 칩에 맞춰 변환하며, 작업을 통합 스케줄링하고 알림을 한곳에 모아 멀티 칩 혼합 배포의 통합·운영·마이그레이션 비용을 크게 절감합니다.
-</p>
+**VIDEO C++ 알고리즘 작업**
+
+| 런타임 | 작업 유형 | 실행 위치 |
+| :-- | :-- | :-- |
+| 범용 `RUNTIME` | 실시간, 스냅샷, 순찰 | 로컬, 자동 스케줄링 또는 노드 지정 |
+| Rockchip RK3568 / RK3576 / RK3588 | 실시간, 스냅샷, 순찰 | 로컬 또는 노드 지정 |
+| Sophon BM1684 / BM1688, NVIDIA, Ascend | 실시간만 지원 | 로컬 또는 노드 지정 |
 
 ### 🏆 자격증
 
@@ -147,11 +151,9 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 
 ### 🧩 edge: 단독 / 클러스터 × 범용 / RK3568 / RK3576 / RK3588 / BM1684 / BM1688(CV186X) / Ascend 310B / 310P1 / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
 
-[클라우드와 엣지의 연동 구조 및 작업 관리](.image/iframe5.png)
+![클라우드와 엣지의 연동 구조 및 작업 관리](.image/iframe5.png)
 
-<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-위 세 단계는 가장 가벼운 <strong>단독 모드</strong>입니다. 범용 호스트 또는 RK3568, RK3576, RK3588, BM1684, BM1688(CV186X), Ascend 310B / 310P1, Atlas 300V / Atlas 300I DUO, NVIDIA, NVIDIA Jetson 전용 런타임을 선택할 수 있습니다. 아래에서는 호스트와 칩 런타임별로 단독·클러스터 배포 명령과 비즈니스 가치를 정리합니다.
-</p>
+중앙에 연결한 장치도 로컬 설정으로 작업을 관리할 수 있습니다. 아래 클러스터 예제에는 중앙 스케줄링, 장치 모니터링, 현장 VIDEO를 통한 작업 관리가 포함됩니다.
 
 **① 범용 호스트 · 단독 모드** (위 세 단계와 동일)
 
@@ -299,7 +301,7 @@ bash .scripts/docker/install_linux.sh rk3576 status   # MQTT Agent 온라인 여
 **비즈니스 가치**: RK3576은 단일 코어 RK3568과 트리플 코어 RK3588 사이에 위치하며, 듀얼 코어 NPU로 하드웨어 비용과 전력 소비를 관리하면서 더 강력한 병렬 추론을 제공합니다. 실제 장비에서 두 RTSP 스트림을 동시에 처리하며 각각 약 15 FPS를 유지하고, YOLOv8n INT8 듀얼 코어 벤치마크는 약 93.9 FPS를 기록했습니다.
 
 - **단독 모드**: 박스가 RTSP 하드웨어 디코딩, RGA 전처리, RKNN 추론을 현장에서 직접 수행하며 중앙 플랫폼이나 Docker에 의존하지 않습니다. 공인 인터넷이나 중앙 연결 없이 작동하고 추론 데이터를 현장에 보존하며 배포·운영 부담이 가장 가벼워, 단일 매장·현장·생산 라인의 빠른 납품과 저비용 복제에 적합합니다.
-- **클러스터 모드**: 여러 RK3576 박스를 중앙 플랫폼에서 통합 관리하며 작업·모델을 배포하고 알림·상태를 집계하며 필요 시 FRP 원격 운영을 활성화할 수 있습니다. 통합 운영, 수평 확장, 원격 장애 대응이 필요한 캠퍼스, 프랜차이즈 매장, 다중 공장에 적합합니다.
+- **클러스터 모드**: MQTT 에이전트가 RK3576 상태를 보고하며 필요하면 FRP로 원격 유지 보수를 할 수 있습니다. 로컬 설정에서 카메라와 모델을 선택하고 장치에서 작업을 시작하거나 중지합니다.
 
 **BM1684 · 단독 실행**
 
@@ -415,14 +417,22 @@ RTX 5060 Ti는 Blackwell(SM 12.0)이며 해당 아키텍처를 지원하는 드�
 - **RTX 5060 Ti**: 차세대 주류 카드로 전력과 구매 비용의 균형; 640×480, 10 FPS 단일 스트림 65초에서 624프레임 디코딩·추론, 드롭·오류 없음 실측 — 신규 프로젝트와 대량 복제, 다지점 확장에 적합합니다.
 - **단독 모드**: RTSP 접속, NVDEC 디코딩, CUDA 전처리, TensorRT 추론, 알림 콜백이 한 대에서 완결되고 원본 영상은 현장에 남으며 중앙 플랫폼 없이도 동작 — 단일 매장, 단일 현장, 단일 생산라인의 빠른 납품에 적합합니다.
 
-**⑩ NVIDIA · 클러스터 모드 (중앙 플랫폼 + 박스 로컬 VIDEO 오케스트레이션)**
+**⑩ NVIDIA · 중앙에서 GPU 서버 지정 또는 노드 로컬 VIDEO로 작업 관리**
 
 ```bash
 # 중앙 플랫폼: standard 또는 full; 카메라, 작업, 모델, 알람 집계를 통합 관리
 sudo EASYAIOT_DEPLOY_PROFILE=standard bash .scripts/docker/install_linux.sh install
 ```
 
-각 GPU 노드는 경량 로컬 제어면만 설치하며, 로컬 VIDEO가 NVDEC + CUDA + TensorRT로 작업을 실행합니다. engine은 각 노드의 실제 GPU에 맞춰 해당 노드에서 빌드해야 합니다:
+**중앙 관리**. 대상 GPU에서 엔진을 빌드하고 `RUNTIME-NVIDIA`를 설치한 뒤 노드 에이전트를 등록합니다. 중앙 WEB의 실시간 C++ 작업에서 **노드 지정**과 **NVIDIA**를 선택합니다. [작업 관리와 보고](#architecture-deployment)를 참고하세요.
+
+**YOLOv8n**
+
+- `/opt/easyaiot/RUNTIME-NVIDIA/bin/RUNTIME`
+- `/opt/easyaiot/RUNTIME-NVIDIA/models/yolov8n-nvidia-fp16.engine`
+- `/opt/easyaiot/RUNTIME-NVIDIA/models/coco.names`
+
+**로컬 관리** 노드 자체에 WEB과 VIDEO가 필요한 경우에만 아래 각 블록의 `edge` 설치와 상태 확인 명령을 실행합니다.
 
 **RTX 2080 Ti 노드**
 
@@ -472,7 +482,7 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=nvidia bash .scripts/d
 bash .scripts/docker/install_linux.sh status
 ```
 
-NVIDIA engine은 대상 GPU와 TensorRT 버전에 묶이므로 현재 범용 iot-node로 배포하지 않습니다. 노드 로컬 WEB에서 작업을 만들면 로컬 VIDEO가 **NVIDIA · NVDEC + CUDA Graph + TensorRT**를 선택합니다. 런타임 전용 박스에는 ⑨를 사용하세요.
+노드의 로컬 WEB에서 작업을 만들고 **NVIDIA · NVDEC + CUDA Graph + TensorRT**를 선택합니다. 런타임만 설치하려면 ⑨를 사용하세요.
 
 **비즈니스 가치**
 
@@ -1271,6 +1281,10 @@ AI는 내보내기를 비동기로 처리하고 완료된 칩별 결과물을 �
 
 edge 독립 모드는 단일 호스트에서 영상 수집, 추론, 알람, 재생을 처리합니다. mini는 현장용 경량 플랫폼을 제공합니다. standard와 full에서는 iot-node가 SENTINEL 보고를 바탕으로 연산 노드를 관리하고, VIDEO는 작업에 필요한 런타임과 가중치를 확인합니다. 영상과 캡처는 별도의 공유 NFS에 저장할 수 있습니다.
 
+**GPU 서버로 작업 전송**. 중앙에 `standard` 또는 `full`을 설치하고 서버를 등록한 뒤 SENTINEL이 온라인인지 확인합니다. 서버에 `RUNTIME-NVIDIA`를 설치하고 GPU 및 TensorRT 버전에 맞는 엔진을 준비합니다. 중앙 WEB에서 실시간 C++ 작업을 만들고 **NVIDIA**와 **노드 지정**을 선택한 뒤 런타임과 모델을 확인하고 실행합니다. 자동 스케줄링은 범용 `RUNTIME`을 사용하며 GPU 우선 설정은 노드 선택에 영향을 줍니다. [추론 지표](RUNTIME-NVIDIA/README.md)에서 추론한 프레임 수가 증가하는지 확인합니다.
+
+**독립형 장치의 보고**. 로컬 설정 파일에서 영상 소스와 모델을 지정하고 현장에서 서비스를 관리합니다. `heartbeat_url` (`/video/algorithm/heartbeat/realtime`)에 중앙 VIDEO 주소를 지정하고 `task_id`를 [기존 작업](VIDEO/app/blueprints/algorithm_task.py#L329)의 ID와 일치시킵니다. 모듈에 따라 HTTP 또는 MQTT로 알림을 보내고 필요하면 표시 영상을 SRS에 전송합니다. Rockchip의 MQTT 에이전트는 온도와 부하를 보고하며 작업 하트비트와 별도로 설정합니다. [NVIDIA INI](RUNTIME-NVIDIA/config/config.example.ini)
+
 ![클라우드·엣지 배포와 작업 스케줄링](.image/easyaiot-edge-deployment-architecture.png)
 
 <div style="margin: 30px 0; padding: 20px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 10px; color: white;">
@@ -1645,7 +1659,7 @@ EasyAIoT는 Linux, Mac, Windows 세 가지 주류 운영체제에서의 배포�
 IoT 디바이스(특히 대량의 카메라)의 효율적인 접속 및 제어 네트워크를 구축했습니다. 우리는 스트리밍 미디어 실시간 전송 기술과 최첨단 인공지능(AI)을 심층적으로 융합하여 통합 서비스 핵심을 구축했습니다. 이 솔루션은 이기종 디바이스의 상호 연결 및 통신을 뚫을 뿐만 아니라 고화질 비디오 스트림과 강력한 AI 해석 엔진을 심층적으로 통합하여 모니터링 시스템에 "지능형 눈"을 부여합니다. 이는 얼굴 인식, 이상 행동 분석, 위험 인원 배치 및 주변 침입 감지를 정확하게 실현합니다.
 </p>
 <p style="font-size: 14px; line-height: 1.8; color: #555; margin: 10px 0;">
-플랫폼은 실시간·캡처·순찰 유형의 알고리즘 태스크를 지원합니다: 세 유형 모두 기본으로 <strong>RUNTIME 고속 실행 계층</strong>(<code>executor=cpp</code>)을 사용할 수 있습니다 — 네이티브 바이너리로 장시간 풀링·디코딩·YOLO 추론·결과 회신을 수행하고, 실시간은 <strong>기본 박스 AI 검출 스트림 푸시</strong>; 캡처는 Cron 채집; 순찰은 다채널 라운드로빈; 스트림 전달도 동일 고성능 경로로 다중 원본 절약 상영. Python 호환 백엔드 대비 RUNTIME이 고채널·저지연에 더 잘 견딥니다. 경보·하트비트는 VIDEO로 회신합니다. 알고리즘 태스크 관리로 프레임 추출·정렬을 유연하게 두고, 모델 서비스 클러스터 추론으로 밀리초 응답·고가용성을 확보합니다. 완전/반방어 모드로 시간대별 정밀 모니터링·경보를 구성합니다.
+범용 런타임에서 실시간·캡처·순찰 작업은 기본으로 <strong>RUNTIME 고속 실행 계층</strong>(<code>executor=cpp</code>)을 사용할 수 있습니다 — 네이티브 바이너리로 장시간 풀링·디코딩·YOLO 추론·결과 회신을 수행하고, 실시간은 <strong>기본 박스 AI 검출 스트림 푸시</strong>; 캡처는 Cron 채집; 순찰은 다채널 라운드로빈; 스트림 전달도 동일 고성능 경로로 다중 원본 절약 상영. Python 호환 백엔드 대비 RUNTIME이 고채널·저지연에 더 잘 견딥니다. 경보·하트비트는 VIDEO로 회신합니다. 알고리즘 태스크 관리로 프레임 추출·정렬을 유연하게 두고, 모델 서비스 클러스터 추론으로 밀리초 응답·고가용성을 확보합니다. 완전/반방어 모드로 시간대별 정밀 모니터링·경보를 구성합니다.
 </p>
 <p style="font-size: 14px; line-height: 1.8; color: #555; margin: 10px 0;">
 IoT 디바이스 관리 측면에서 EasyAIoT는 완전한 디바이스 생명주기 관리 능력을 제공하며, 다양한 IoT·산업 프로토콜(MQTT, TCP, HTTP, Modbus-TCP, Modbus-RTU, OPC UA)을 지원합니다. 디바이스 관리의 게이트웨이는 클라우드 GATEWAY / 하위 장치 토폴로지입니다. <strong>EDGE</strong> C# 엣지 수집 런타임이 현장에서 해당 게이트웨이 역할을 하며, 산업 프로토콜 수집과 MQTT 클라우드-엣지 연동을 담당하고, 데이터는 동일한 디바이스 관리로 돌아갑니다 — 디바이스의 빠른 접속, 안전 인증, 실시간 모니터링 및 지능형 제어를 실현합니다. 규칙 엔진을 통해 디바이스 데이터의 지능형 흐름 및 처리를 실현하며, AI 기능과 결합하여 디바이스 데이터를 심층 분석합니다. 이는 디바이스 접속, 데이터 수집, 지능형 분석에서 의사결정 실행에 이르는 전 과정 자동화를 실현하여 진정한 만물 인터넷화, 만물 지능화 제어를 실현합니다.

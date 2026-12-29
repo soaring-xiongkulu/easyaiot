@@ -43,10 +43,12 @@ EasyAIoT 官方网站：[http://36.111.47.113:8090/](http://36.111.47.113:8090/)
 
 ## 🏗️ 平台架构
 
-<p style="font-size: 15px; line-height: 1.8; color: #333; margin: 15px 0;">
-<strong>一个 EasyAIoT 平台，统一纳管多芯片算力。</strong> 各芯片使用匹配的运行时和模型权重，设备、模型、算法任务和告警由同一套平台管理。
-EasyAIoT 以统一数据与事件底座贯通现场设备、边缘执行、平台智能与业务应用：模型、任务、配置和控制统一下发，视频、遥测、推理结果与告警集中回传，形成从感知、推理、研判到告警联动的完整闭环。
-</p>
+**每台设备只部署与芯片匹配的 RUNTIME 和模型。** 同一台 GPU 主机可以接收中心下发的任务，也可以由现场人员在本机管理任务。
+
+- **中心调度**。运维人员在中心 WEB 创建任务，VIDEO 通过 `iot-node` 和节点 Agent 将配置发给算力服务器，控制任务启停。服务器回传状态和告警。
+- **边缘独立运行**。现场人员在盒子上配置摄像头和模型，由本地服务启动 RUNTIME。盒子可以离线推理，按需向中心[上报心跳和告警](#architecture-deployment)。只做上报时，盒子无需安装 VIDEO 或集群任务 Agent。
+
+需要现场操作界面的站点还可以把 WEB、VIDEO 和 RUNTIME 装在同一台机器上，通过本机 WEB 管理任务。三种部署方式可在同一项目中并存。
 
 <div align="center">
     <a href=".image/easyaiot-platform-architecture.png"><img src=".image/easyaiot-platform-architecture.png" width="100%" alt="EasyAIoT 多芯片统一平台总体架构"></a>
@@ -63,7 +65,7 @@ EasyAIoT 以统一数据与事件底座贯通现场设备、边缘执行、平�
 </p>
 
 <p style="font-size: 15px; line-height: 1.8; color: #333; margin: 15px 0;">
-平台由 <strong>WEB、APP、DEVICE、EDGE、SENTINEL、VIDEO、RTC、AI、MODEL-CONVERTER、RUNTIME、POST、VISUALIZE、TWIN、TRANSFORM、PANEL、IDEA、HARNESS、SITE、TERMINAL</strong> 等核心模块组成，并以 <strong>COMPILE</strong> 承接多平台打包交付（含 Ubuntu / CentOS·RHEL <strong>7～9</strong>（x86 + <strong>CentOS ARM</strong>，按 el7/el8/el9 分包） / <strong>麒麟(Kylin) / 欧拉(openEuler)</strong> / Windows / macOS / ARM）。在能力侧，平台覆盖 GB28181 / ONVIF 多协议摄像头接入、<strong>RTC 消费级摄像头 P2P 桥接</strong>（基于 go2rtc，覆盖 <strong>Tapo、Tuya、Ring、Nest、小米、Wyze、DoorBird、GoPro、Roborock</strong> 九大品牌——门店 Tapo 补盲、涂鸦白牌纳管、海外 Ring/Nest 门铃、米家存量利旧、Wyze 低成本扩点、DoorBird 门口对讲、GoPro 机动机位、石头扫地机移动视角等场景，Web 一键接入并纳入统一视频与 AI 研判闭环）、<strong>大疆机场与无人机空中视角接入</strong>、实时 / 抓拍 / 巡检算法任务、<strong>RUNTIME 原生高速执行层</strong>（编译型二进制承接拉流解码、YOLO 推理、带框推流与多路原画转发——相对解释型链路更低 CPU/内存、更稳时延；同一二进制覆盖实时 / 抓拍 / 巡检 / 转发）、YOLO 目标检测、<strong>基于 HARNESS 的大模型智能标注</strong>与 SAM3 开放词汇智能标注、人脸/车牌识别、<strong>POST 定制研判</strong>（检出之后按现场规则过滤、复合判断再告警，改规则不必重训模型）、联邦算力集群调度、<strong>SENTINEL 集群节点哨兵</strong>（按业务摸清节点就绪与可调度能力，缺件可自助补齐，任务按真能力下发），以及 <strong>无限联邦边缘集群模式</strong>（普通开发板可即开即用、现场智能就地决策、告警与证据自动汇聚上云，算力随业务任意铺开），还有 MQTT / TCP / HTTP / Modbus-TCP / Modbus-RTU / OPC UA 物联网设备全生命周期管理，并由 <strong>EDGE C# 边缘采集运行时</strong>在现场以插件化采集器承接 Modbus RTU/TCP、OPC UA 等工业协议采集、本地调度与 MQTT 云边对接，以及<strong>可视化大屏与 Web 工艺组态</strong>，让设备数据既能展成指挥态势、也能落回工艺画面；并新增 <strong>POST 定制研判服务</strong>，把检测结果锻造成可贴现场的业务事件，误报少、规则可配、上线可先试跑；配套 <strong>TRANSFORM 多向数据流转引擎</strong>，把平台侧业务事件按约定投递到 MES / ERP / CRM / WMS 等外部系统，多方对接可配、可追、可复用；配套 <strong>PANEL 交付与值守入口</strong>，让一体机到场当天可装可验，值守与排障不必事事等开发远程敲命令；另以 <strong>SITE 官方网站</strong>对外呈现产品价值、四档硬件选型与安装包入口，让访客先看懂再下载、先选型再落地；并以 <strong>IDEA 社区贡献在线 IDE</strong> 让贡献者浏览器即可打开全仓、用 GitHub Copilot 共创、按改动发布到本机并提交 PR，把开源共建从「先配环境」变成「打开即改」；另以 <strong>TERMINAL 终端模块</strong>（基于开源 uniTerm 集成改名）提供 SSH / RDP / VNC / SFTP / 数据库 / Kubernetes 等 30 余种协议的一站式终端与远程运维入口。在体验侧，Web 管控台与移动 App / 小程序能力对齐，让指挥中心与现场巡检同一套业务逻辑、随时随地处置；并新增 <strong>ANDROID / IOS / HARMONYOS 三端壳打包工程</strong>，把这一移动体验以 APK / IPA / HAP 安装包形态覆盖到主流手机系统，一套前端、一键出包、版本统一管理。
+平台由 <strong>WEB、APP、DEVICE、EDGE、SENTINEL、VIDEO、RTC、AI、MODEL-CONVERTER、RUNTIME、POST、VISUALIZE、TWIN、TRANSFORM、PANEL、IDEA、HARNESS、SITE、TERMINAL</strong> 等核心模块组成，并以 <strong>COMPILE</strong> 承接多平台打包交付（含 Ubuntu / CentOS·RHEL <strong>7～9</strong>（x86 + <strong>CentOS ARM</strong>，按 el7/el8/el9 分包） / <strong>麒麟(Kylin) / 欧拉(openEuler)</strong> / Windows / macOS / ARM）。在能力侧，平台覆盖 GB28181 / ONVIF 多协议摄像头接入、<strong>RTC 消费级摄像头 P2P 桥接</strong>（基于 go2rtc，覆盖 <strong>Tapo、Tuya、Ring、Nest、小米、Wyze、DoorBird、GoPro、Roborock</strong> 九大品牌——门店 Tapo 补盲、涂鸦白牌纳管、海外 Ring/Nest 门铃、米家存量利旧、Wyze 低成本扩点、DoorBird 门口对讲、GoPro 机动机位、石头扫地机移动视角等场景，Web 一键接入并纳入统一视频与 AI 研判闭环）、<strong>大疆机场与无人机空中视角接入</strong>、实时 / 抓拍 / 巡检算法任务、<strong>RUNTIME 原生高速执行层</strong>（编译型二进制承接拉流解码、YOLO 推理、带框推流与多路原画转发——相对解释型链路更低 CPU/内存、更稳时延。通用 RUNTIME 支持实时、抓拍、巡检和转发）、YOLO 目标检测、<strong>基于 HARNESS 的大模型智能标注</strong>与 SAM3 开放词汇智能标注、人脸/车牌识别、<strong>POST 定制研判</strong>（检出之后按现场规则过滤、复合判断再告警，改规则不必重训模型）、联邦算力集群调度、<strong>SENTINEL 集群节点哨兵</strong>（按业务摸清节点就绪与可调度能力，缺件可自助补齐，任务按真能力下发），以及 <strong>无限联邦边缘集群模式</strong>（普通开发板可即开即用、现场智能就地决策、告警与证据自动汇聚上云，算力随业务任意铺开），还有 MQTT / TCP / HTTP / Modbus-TCP / Modbus-RTU / OPC UA 物联网设备全生命周期管理，并由 <strong>EDGE C# 边缘采集运行时</strong>在现场以插件化采集器承接 Modbus RTU/TCP、OPC UA 等工业协议采集、本地调度与 MQTT 云边对接，以及<strong>可视化大屏与 Web 工艺组态</strong>，让设备数据既能展成指挥态势、也能落回工艺画面；并新增 <strong>POST 定制研判服务</strong>，把检测结果锻造成可贴现场的业务事件，误报少、规则可配、上线可先试跑；配套 <strong>TRANSFORM 多向数据流转引擎</strong>，把平台侧业务事件按约定投递到 MES / ERP / CRM / WMS 等外部系统，多方对接可配、可追、可复用；配套 <strong>PANEL 交付与值守入口</strong>，让一体机到场当天可装可验，值守与排障不必事事等开发远程敲命令；另以 <strong>SITE 官方网站</strong>对外呈现产品价值、四档硬件选型与安装包入口，让访客先看懂再下载、先选型再落地；并以 <strong>IDEA 社区贡献在线 IDE</strong> 让贡献者浏览器即可打开全仓、用 GitHub Copilot 共创、按改动发布到本机并提交 PR，把开源共建从「先配环境」变成「打开即改」；另以 <strong>TERMINAL 终端模块</strong>（基于开源 uniTerm 集成改名）提供 SSH / RDP / VNC / SFTP / 数据库 / Kubernetes 等 30 余种协议的一站式终端与远程运维入口。在体验侧，Web 管控台与移动 App / 小程序能力对齐，让指挥中心与现场巡检同一套业务逻辑、随时随地处置；并新增 <strong>ANDROID / IOS / HARMONYOS 三端壳打包工程</strong>，把这一移动体验以 APK / IPA / HAP 安装包形态覆盖到主流手机系统，一套前端、一键出包、版本统一管理。
 </p>
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
@@ -76,9 +78,7 @@ EasyAIoT 以统一数据与事件底座贯通现场设备、边缘执行、平�
 
 ### 🧠 全主流芯片适配与业务价值
 
-<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-<strong>同一套 EasyAIoT 平台覆盖从低成本边缘盒子到中心推理卡的完整算力谱系。</strong>平台统一负责设备接入、模型转换、任务编排、告警与运维；芯片专用运行时负责把解码、预处理和推理压到各自硬件上。用户不必为不同芯片维护多套业务系统，可按点位算力、功耗、网络条件和国产化要求选型，并随业务增长从单机平滑扩展到集群。
-</p>
+机房的 RTX 服务器和现场的 Jetson 都可以使用 `RUNTIME-NVIDIA`，各自在目标设备上构建 TensorRT 引擎。前者适合中心调度，后者可以按本地清单独立推理。
 
 | 芯片 / 平台 | 运行时与模型 | 核心能力 | 业务价值与典型场景 |
 | :-- | :-- | :-- | :-- |
@@ -95,9 +95,13 @@ EasyAIoT 以统一数据与事件底座贯通现场设备、边缘执行、平�
 | **NVIDIA GPU**（RTX 2080 Ti / 3090 / 4090 D / 5060 Ti） | `RUNTIME-NVIDIA`；TensorRT `.engine` | NVDEC 硬解、CUDA 融合预处理、TensorRT + CUDA Graph | 存量 GPU 服务器/工作站升级；高算力、高精度多路推理与私有化部署 |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack；盒端构建 TensorRT `.engine` | `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` 本机流水线 | 机器人、无人机、移动巡检与弱网现场；数据不出盒、低时延、耐断网 |
 
-<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
-<strong>平台级业务价值：</strong>一套 WEB/VIDEO/DEVICE 业务底座 + 一套模型导出与任务编排流程，屏蔽不同芯片的 SDK、解码与推理差异；新点位可按成本、功耗、算力和合规要求选芯片，后续扩容或替换硬件时无需重做业务系统。模型一次导出、按目标芯片转换，任务统一调度，告警统一汇聚，显著降低多芯片混合部署的集成、运维与迁移成本。
-</p>
+**VIDEO 高性能算法任务的调度范围**
+
+| 运行时目标 | 可选任务 | 执行位置 |
+| :-- | :-- | :-- |
+| 通用 `RUNTIME` | 实时、抓拍、巡检 | 本机、自动调度或指定节点 |
+| 瑞芯微 RK3568 / RK3576 / RK3588 | 实时、抓拍、巡检 | 本机或指定节点 |
+| 算能 BM1684 / BM1688、NVIDIA、昇腾 | 仅实时 | 本机或指定节点 |
 
 ### 🏆 资质证书
 
@@ -147,11 +151,9 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 
 ### 🧩 edge：单体 / 集群 × 通用主机 / RK3568 / RK3576 / RK3588 / BM1684 / BM1688（CV186X）/ 昇腾 310B / 310P1 / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
 
-[云边端协同架构与任务管理方式](.image/iframe5.png)
+![云边端协同架构与任务管理方式](.image/iframe5.png)
 
-<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-上面三步装的是最轻的<strong>单体模式</strong>。可选通用主机，或选用 RK3568、RK3576、RK3588、BM1684、BM1688（CV186X）、昇腾 310B / 310P1、Atlas 300V / Atlas 300I DUO、NVIDIA、NVIDIA Jetson 的专用运行时。下面按主机和芯片运行时分别给出单体与集群部署命令及业务价值。
-</p>
+先确认任务从哪里启动，再选择安装命令。通用主机集群接受中心调度。瑞芯微示例用本地清单管理任务，接入中心后可集中查看设备状态。站点一体机则在本机 WEB 创建任务。
 
 **① 通用主机 · 单体模式**（即上面三步）
 
@@ -299,7 +301,7 @@ bash .scripts/docker/install_linux.sh rk3576 status   # 会显示「MQTT 平台�
 **业务价值**：RK3576 定位介于单核 RK3568 与三核 RK3588 之间，以双核 NPU 在硬件成本与功耗可控的前提下提供更强的并行推理能力；实机双路 RTSP 每路约 15 FPS，YOLOv8n INT8 双核基准约 93.9 FPS。
 
 - **单体模式**：盒子独立完成 RTSP 硬解、RGA 预处理和 RKNN 推理，不依赖中心平台或 Docker，无需公网或中心在线即可运行，推理数据留在现场，部署与运维最轻；适合单门店、单工地、单条产线的快速交付和低成本复制。
-- **集群模式**：多台 RK3576 盒子由中心平台统一纳管、下发任务与模型、汇聚告警与健康状态，并可按需开启 FRP 远程运维；适合园区、连锁门店、多厂区等需要统一运营、横向扩容和远程排障的场景。
+- **集群模式**：示例通过 MQTT Agent 汇聚 RK3576 盒子的健康状态，可按需开启 FRP 远程运维。摄像头和模型由盒子本地清单指定，推理服务在现场启停。
 
 **BM1684 · 独立运行时**
 
@@ -415,14 +417,22 @@ RTX 5060 Ti 采用 Blackwell（SM 12.0），需驱动、CUDA 与 TensorRT 10+ �
 - **RTX 5060 Ti**：新一代主流卡，兼顾功耗与采购成本；实测单路 640×480、10 FPS 65 秒完成 624 帧解码与推理且无丢帧或错误，适合新项目批量复制和多点位铺开。
 - **单体模式**：RTSP 接入、NVDEC 硬解、CUDA 预处理、TensorRT 推理与告警回调在一台机器闭环，原始视频不出场；不依赖中心平台，适合单门店、单工地、单产线快速交付。
 
-**⑩ NVIDIA · 集群模式（中心平台 + 盒子本机 VIDEO 编排）**
+**⑩ NVIDIA · 中心指定 GPU 服务器或节点本机 VIDEO 编排**
 
 ```bash
 # 中心平台：standard / full 均可；统一管理摄像头、任务、模型与告警汇聚
 sudo EASYAIOT_DEPLOY_PROFILE=standard bash .scripts/docker/install_linux.sh install
 ```
 
-每台 GPU 节点只安装轻量本机管控面，任务由本机 VIDEO 选择 NVDEC + CUDA + TensorRT。engine 必须在各自节点按实际显卡构建：
+**中心指定节点**。按目标显卡选择下方一组命令，执行到 `./install_linux.sh build`。在服务器上准备好专用模块和模型后，由节点 Agent 按中心指令启动进程。参见[中心下发与独立上报](#architecture-deployment)。
+
+编译后，将可执行文件、引擎和标签部署到目标节点。内置 YOLOv8n 的默认路径如下。
+
+- `/opt/easyaiot/RUNTIME-NVIDIA/bin/RUNTIME`
+- `/opt/easyaiot/RUNTIME-NVIDIA/models/yolov8n-nvidia-fp16.engine`
+- `/opt/easyaiot/RUNTIME-NVIDIA/models/coco.names`
+
+**站点本机编排**。需要在站点 WEB 创建任务时，继续执行对应命令组中的 `edge` 安装和状态检查。
 
 **RTX 2080 Ti 节点**
 
@@ -472,7 +482,7 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=nvidia bash .scripts/d
 bash .scripts/docker/install_linux.sh status
 ```
 
-NVIDIA 专用 engine 与目标 GPU、TensorRT 版本绑定，因此当前也不经 iot-node 远程分发；算法任务在节点本机 WEB 创建，由本机 VIDEO 明确选择 **NVIDIA · NVDEC + CUDA Graph + TensorRT**。只需要纯运行时服务时使用⑨。
+在节点本机 WEB 创建任务，由本机 VIDEO 选择 **NVIDIA · NVDEC + CUDA Graph + TensorRT**。仅运行本地配置的任务可用⑨。
 
 **业务价值**
 
@@ -1330,9 +1340,21 @@ AI 异步执行导出任务，将成功的芯片产物按原模型和目标型�
 
 <a name="architecture-deployment"></a>
 
-### 🏗️ 项目架构特点
+### 🏗️ 任务调度与边缘上报
 
 edge 单体在同一台机器完成视频接入、推理、告警和回放。mini 提供站点级的轻量平台。在 standard 和 full 中，iot-node 根据 SENTINEL 上报的能力纳管算力节点，VIDEO 按任务检查运行时和权重产物。需要独立规划存储时，录像和抓拍可使用共享 NFS。
+
+#### 中心下发到 GPU 服务器
+
+中心使用 `standard` 或 `full`，在「集群管理 → 服务器节点」接入服务器并确认 SENTINEL 在线。以 NVIDIA 实时分析为例，先在目标机准备 `RUNTIME-NVIDIA`，并在该机上构建匹配 GPU 和 TensorRT 版本的引擎。
+
+在中心 WEB 新建「实时视频分析（低时延）」任务，选择 **指定节点**、目标服务器和 **NVIDIA**，确认运行时和模型就绪后启动。自动调度使用通用 `RUNTIME`，“优先 GPU”只影响节点选择。验收时查看任务控制端口的 [`/metrics`](RUNTIME-NVIDIA/README.md)，确认 `inferred` 持续增加且 `errors` 为 0。
+
+#### 独立盒子按需上报
+
+在盒子的任务清单或 INI 中配置视频源和模型，由本地服务启停推理。以 [NVIDIA 示例配置](RUNTIME-NVIDIA/config/config.example.ini) 为例，将 `[video_task]` 的 `heartbeat_url` 设为 `<中心 VIDEO 地址>/video/algorithm/heartbeat/realtime`，将 `[task]` 的 `id` 设为 [VIDEO 已有的算法任务 ID](VIDEO/app/blueprints/algorithm_task.py#L329)。这样中心就能按 `task_id` 关联心跳。
+
+告警按模块配置 HTTP 回调或 MQTT。支持带框推流的模块还可将视频推到 SRS。瑞芯微盒子的 MQTT Agent 还可单独上报温度和负载。
 
 ![云边部署与任务调度](.image/easyaiot-edge-deployment-architecture.png)
 
@@ -1724,7 +1746,7 @@ EasyAIoT支持在Linux、Mac、Windows三大主流操作系统上部署，为不
 构筑了物联网设备（尤其是海量摄像头）的高效接入与管控网络。我们深度融合流媒体实时传输技术与前沿人工智能（AI），打造一体化服务核心。这套方案不仅打通了异构设备的互联互通，更将高清视频流与强大的AI解析引擎深度集成，赋予监控系统"智能之眼"——精准实现人脸识别、异常行为分析、风险人员布控及周界入侵检测。
 </p>
 <p style="font-size: 14px; line-height: 1.8; color: #555; margin: 10px 0;">
-平台支持实时、抓拍与巡检等类型的算法任务：三类任务均可默认走 <strong>RUNTIME 高速执行层</strong>（<code>executor=cpp</code>）——以原生二进制完成长连接拉流、解码、YOLO 推理与结果回传，实时任务<strong>默认推带框 AI 检测流</strong>；抓拍按 Cron 采帧识别；巡检多路轮巡覆盖；推流转发亦可走同一高性能路径把多路原画省资源上墙。相对 Python 兼容后端，高性能路径更吃得住高路数与低时延。告警与心跳统一回 VIDEO。通过算法任务管理实现灵活的抽帧与排序策略，结合模型服务集群推理，确保毫秒级响应与高可用。同时提供全防 / 半防两种布防策略，按时段精准监控与告警。
+通用 RUNTIME 支持实时、抓拍与巡检三类算法任务，默认使用<strong>RUNTIME 高速执行层</strong>（<code>executor=cpp</code>）——以原生二进制完成长连接拉流、解码、YOLO 推理与结果回传，实时任务<strong>默认推带框 AI 检测流</strong>；抓拍按 Cron 采帧识别；巡检多路轮巡覆盖；推流转发亦可走同一高性能路径把多路原画省资源上墙。相对 Python 兼容后端，高性能路径更吃得住高路数与低时延。告警与心跳统一回 VIDEO。通过算法任务管理实现灵活的抽帧与排序策略，结合模型服务集群推理，确保毫秒级响应与高可用。同时提供全防 / 半防两种布防策略，按时段精准监控与告警。
 </p>
 <p style="font-size: 14px; line-height: 1.8; color: #555; margin: 10px 0;">
 在物联网设备管理方面，EasyAIoT提供完整的设备生命周期管理能力，支持多种物联网与工业协议（MQTT、TCP、HTTP、Modbus-TCP、Modbus-RTU、OPC UA）。设备管理中的网关是云上的 GATEWAY / 子设备拓扑；<strong>EDGE</strong> C# 边缘采集运行时在现场扮演该网关，承接工业协议采集与 MQTT 云边对接，数据回落到同一套设备管理，实现设备的快速接入、安全认证、实时监控和智能控制。通过规则引擎实现设备数据的智能流转与处理，结合AI能力对设备数据进行深度分析，实现从设备接入、数据采集、智能分析到决策执行的全流程自动化，真正实现万物互联、万物智控。

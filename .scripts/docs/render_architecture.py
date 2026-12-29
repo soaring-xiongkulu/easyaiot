@@ -258,7 +258,7 @@ ASCEND_ROWS = [row for row in CHIPS if row[0] in ("昇腾 310B", ASCEND_P)]
 
 
 def platform():
-    c = Diagram(1876, "EasyAIoT 总体架构", "从平台入口到现场设备，沿箭头查看控制、模型交付与数据回传", 1960)
+    c = Diagram(1876, "EasyAIoT 总体架构", "设备按芯片选择运行时和模型。算力服务器可由中心调度，边缘盒子可在现场独立运行。", 1960)
     c.legend()
     c.rect(44, 150, 1420, 126, WHITE, BORDER)
     c.text(64, 177, "客户端与业务应用", 25, True)
@@ -348,12 +348,15 @@ def platform():
                 c.text(1683, top + 27 + j * 28, line, 19, limit=224)
             if i:
                 c.line([(1506, top), (1899, top)], BORDER, 1)
-    c.arrow([(205, 883), (205, 987)])
-    c.text(228, 923, "任务、模型与配置下发", 24, True)
-    c.text(228, 958, "集群由 iot-node 与 SENTINEL 协同执行", 20)
-    c.arrow([(940, 987), (940, 883)], dashed=True)
-    c.text(965, 923, "视频、遥测、检测结果与告警回传", 24, True)
-    c.text(965, 958, "媒体流 → SRS    HTTP → VIDEO    MQTT → iot-sink", 20)
+    c.arrow([(77, 883), (77, 987)])
+    c.arrow([(713, 987), (713, 883)], dashed=True)
+    c.text(101, 919, "算力服务器  ·  中心下发任务，节点回传状态", 24, True)
+    c.text(101, 956, "VIDEO 通过 iot-node 和 SENTINEL 启停任务", 20)
+    c.arrow([(797, 987), (797, 883)], dashed=True)
+    c.text(822, 919, "独立边缘盒子  ·  本地管理任务，按需上报", 24, True)
+    c.text(822, 956, "任务心跳 → VIDEO    告警 → HTTP 或 MQTT", 20)
+    c.text(1491, 919, "视频与设备数据", 24, True)
+    c.text(1491, 956, "媒体流 → SRS    遥测 → EMQX", 20)
     c.rect(44, 987, 1872, 611, BODY, BORDER)
     c.text(65, 1017, "边缘执行与设备接入", 27, True)
     for i, node in enumerate(
@@ -364,7 +367,7 @@ def platform():
         ]
     ):
         c.node(65 + 615 * i, 1049, 600, 90, *node)
-    c.panel(65, 1157, 1830, 418, "RUNTIME  原生视频执行", "按芯片型号加载专用运行时和匹配的权重")
+    c.panel(65, 1157, 1830, 418, "RUNTIME  原生视频执行", "每台设备只安装与本机芯片匹配的模块和模型")
     c.device_grid(
         66,
         1208,
@@ -846,7 +849,7 @@ def technology():
 
 
 def deployment():
-    c = Diagram(1175, "云边部署与任务调度", "从节点能力上报到任务下发与结果回传，按运行时支持选择执行位置")
+    c = Diagram(1175, "云边部署与任务调度", "按芯片选择运行时与模型，按现场需要决定由中心还是本机管理任务")
     c.legend()
     c.panel(44, 150, 1712, 195, "部署形态")
     for i, item in enumerate(
@@ -858,33 +861,25 @@ def deployment():
         ]
     ):
         c.node(61 + 425 * i, 218, 403, 108, *item)
-    c.panel(44, 372, 759, 383, "中心平台", "standard / full")
-    c.panel(1026, 372, 730, 383, "纳管的算力节点")
-    for i, (control, edge, label) in enumerate(
-        [
-            (
-                ("DEVICE / iot-node", "纳管节点，记录硬件能力、负载与就绪状态"),
-                ("SENTINEL", "探测算力、驱动与运行时，定期上报节点资源"),
-                "就绪与能力上报",
-            ),
-            (
-                ("WEB / VIDEO / AI", "选择摄像头、模型与调度策略，核对芯片权重"),
-                ("工作负载", "接收部署指令、配置和权重，启动本机运行时"),
-                "任务部署与启停",
-            ),
-            (
-                ("VIDEO / iot-sink", "接收任务心跳、检测事件、告警与录像索引"),
-                ("通用 / 芯片专用 RUNTIME", "拉流、解码和推理，按任务策略回传结果"),
-                "心跳与业务回传",
-            ),
-        ]
-    ):
-        y = 437 + 103 * i
-        c.node(62, y, 723, 85, *control)
-        c.node(1044, y, 694, 85, *edge)
-        ends = [(804, y + 53), (1025, y + 53)]
-        c.arrow(ends if i == 1 else ends[::-1], dashed=i != 1)
-        c.text(914, y + 30, label, 20, align="center")
+    c.panel(44, 372, 1712, 383, "任务由谁管理", "同一平台可同时接入算力服务器和独立盒子")
+    c.node(62, 438, 705, 133, "中心调度  ·  standard / full",
+           "WEB 创建任务，VIDEO 选择模型和执行节点",
+           "iot-node 调用节点 Agent，管理任务启停")
+    c.node(1033, 438, 705, 133, "算力服务器  ·  例如 NVIDIA GPU",
+           "SENTINEL 上报资源，按调度指令启动 RUNTIME",
+           "专用模块和匹配的 TensorRT 引擎需提前就绪")
+    c.text(900, 458, "配置与启停", 20, align="center")
+    c.arrow([(786, 481), (1014, 481)])
+    c.text(900, 516, "能力、心跳与告警", 20, align="center")
+    c.arrow([(1014, 539), (786, 539)], dashed=True)
+    c.node(62, 597, 705, 133, "中心按需接收上报",
+           "VIDEO 按 task_id 更新已有任务的心跳",
+           "告警按模块配置走 HTTP 或 MQTT")
+    c.node(1033, 597, 705, 133, "边缘独立运行  ·  例如 RK3588 或 Jetson",
+           "在盒子上配置摄像头与模型，由本地服务启停任务",
+           "只装对应的 RUNTIME 即可在现场推理")
+    c.text(900, 641, "按需上报", 20, align="center")
+    c.arrow([(1014, 673), (786, 673)], dashed=True)
     c.panel(44, 779, 1712, 169, "昇腾 310P 系列的任务分配", "VIDEO 先选设备目标，再匹配 OM 权重")
     details = {
         "ascend310p": "按 Ascend310P1 编译 OM。",
@@ -903,15 +898,15 @@ def deployment():
     )
     c.footer(
         1107,
-        "通用 RUNTIME 支持自动调度。芯片任务按运行时能力选择本机或指定节点，BM1688、NVIDIA GPU 与 Jetson 由本机 VIDEO 编排。",
+        "自动调度使用通用 RUNTIME，GPU 优先影响节点选择。远程使用芯片专用运行时，请选择指定节点和对应芯片。",
     )
     c.save("easyaiot-edge-deployment-architecture.png")
 
 
 def topology():
-    c = Diagram(978, "云边端协同架构", "从上到下看任务由谁启动，从下到上看哪些数据回到中心")
+    c = Diagram(978, "云边端协同架构", "中心调度、本地独立执行与站点 VIDEO 编排可按现场需要组合")
     c.legend()
-    c.panel(44, 152, 1712, 178, "中心平台", "三种接入方式可在不同站点并存")
+    c.panel(44, 152, 1712, 178, "中心平台", "独立盒子可自行运行，按需接入中心")
     c.panel(44, 426, 1712, 309, "现场执行", "视频解码、预处理和推理在任务所在节点完成")
     c.panel(44, 809, 1712, 115, "现场视频源")
     for i, (center, down, up, edge, example, source) in enumerate(
@@ -921,15 +916,15 @@ def topology():
                 "部署与启停",
                 "就绪与心跳",
                 ("中心调度的算力节点", "SENTINEL 接收任务并拉起 RUNTIME", "按任务目标校验模块、模型和驱动"),
-                ("通用主机与专用节点", "CPU 节点可自动调度，昇腾按目标指定节点"),
+                ("通用主机与 GPU 服务器", "通用任务可自动调度，专用运行时指定节点"),
                 ("摄像机 / NVR", "RTSP、ONVIF 或 GB28181"),
             ),
             (
-                ("边缘计算  ·  mini 及以上", "EMQX / iot-sink / VIDEO", "查看设备温度、负载和推理状态"),
-                "纳管配置",
-                "MQTT 遥测",
-                ("独立运行时盒子", "本机清单配置视频流和模型", "本地服务管理进程，Agent 上报遥测"),
-                ("瑞芯微盒子", "RK3568 / RK3576 / RK3588"),
+                ("可选的中心服务", "VIDEO 接收已有任务的 HTTP 心跳", "按模块配置 HTTP 或 MQTT 告警"),
+                None,
+                "按需上报心跳与告警",
+                ("独立边缘盒子", "本机配置视频流和模型，本地服务启停任务", "只需对应的 RUNTIME 即可独立推理"),
+                ("现场推理设备", "例如 RK3568 / RK3576 / RK3588 或 Jetson"),
                 ("门店与园区摄像机", "本地持续检测，按需回传结果"),
             ),
             (
@@ -944,8 +939,9 @@ def topology():
     ):
         x = 62 + i * 566
         c.node(x, 215, 542, 101, *center)
-        c.arrow([(x + 80, 330), (x + 80, 426)])
-        c.text(x + 96, 378, down, 21, True)
+        if down:
+            c.arrow([(x + 80, 330), (x + 80, 426)])
+            c.text(x + 96, 378, down, 21, True)
         c.arrow([(x + 462, 426), (x + 462, 330)], dashed=True)
         c.text(x + 446, 378, up, 21, True, align="right")
         c.node(x, 493, 542, 118, *edge)

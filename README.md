@@ -43,10 +43,12 @@ Product introduction, feature overview, four hardware tiers, installer downloads
 
 ## 🏗️ Platform Architecture
 
-<p style="font-size: 15px; line-height: 1.8; color: #333; margin: 15px 0;">
-<strong>One EasyAIoT platform for multiple chip families.</strong> Devices, models, algorithm tasks, and alerts are managed in one place. Each chip uses its matching runtime and model artifacts.
-EasyAIoT unifies field devices, edge execution, platform intelligence, and business applications on a shared data and event foundation. Models, tasks, configurations, and control commands flow downward, while video, telemetry, inference results, and alerts return centrally—forming a complete loop from sensing and inference to assessment, alerting, and action.
-</p>
+**Each device runs the RUNTIME module and model that match its chip.** The same GPU host can receive tasks from a central scheduler or run tasks that operators manage on site.
+
+- **Centrally scheduled servers.** Operators create tasks in the central WEB console. VIDEO uses `iot-node` and the node agent to send configuration and start or stop inference. Servers report status and alerts to the center.
+- **Independent edge devices.** A local service starts RUNTIME with the cameras and models configured on the device. The device can run on its own and optionally [report heartbeats and alerts](#architecture-deployment). Reporting alone requires neither a local VIDEO installation nor the cluster agent that accepts tasks.
+
+A site appliance can also run WEB, VIDEO and RUNTIME together so operators can manage tasks on site. All three arrangements can coexist in one deployment.
 
 <div align="center">
     <a href=".image/easyaiot-platform-architecture.png"><img src=".image/easyaiot-platform-architecture.png" width="100%" alt="EasyAIoT unified multi-chip platform architecture"></a>
@@ -63,7 +65,7 @@ Many smart IoT projects hit the same wall at deployment: video systems, device p
 </p>
 
 <p style="font-size: 15px; line-height: 1.8; color: #333; margin: 15px 0;">
-The platform comprises core modules including <strong>WEB, APP, DEVICE, EDGE, SENTINEL, VIDEO, RTC, AI, MODEL-CONVERTER, RUNTIME, POST, VISUALIZE, TWIN, TRANSFORM, PANEL, IDEA, HARNESS, SITE, and TERMINAL</strong>, with <strong>COMPILE</strong> handling multi-platform packaging and delivery (including Ubuntu / CentOS·RHEL <strong>7–9</strong> (x86 + <strong>CentOS ARM</strong>, packages per el7/el8/el9) / <strong>Kylin (麒麟) / openEuler (欧拉)</strong> / Windows / macOS / ARM). On the capability side, the platform covers GB28181 / ONVIF multi-protocol camera access, <strong>RTC consumer-camera P2P bridging</strong> (based on go2rtc, covering <strong>Tapo, Tuya, Ring, Nest, Xiaomi, Wyze, DoorBird, GoPro, and Roborock</strong>—store Tapo fill-in, Tuya white-label onboarding, overseas Ring/Nest doorbells, Xiaomi reuse, Wyze low-cost scale-out, DoorBird intercom, GoPro mobile views, Roborock vacuum cameras—with one-click Web onboarding into unified video and AI judgment), <strong>DJI dock and drone aerial view access</strong>, real-time / snapshot / patrol algorithm tasks, <strong>RUNTIME native high-speed execution layer</strong> (compiled binary owns pull/decode, YOLO inference, boxed push, and multi-channel raw forward—lower CPU/memory and steadier latency than interpreted paths; one binary covers realtime / snap / patrol / forward), YOLO object detection and SAM zero-shot auto-annotation, face/plate recognition, <strong>POST custom judgment</strong> (after detection, filter and composite rules before alerting—change rules without retraining models), federated compute cluster scheduling, <strong>SENTINEL cluster-node sentinel</strong> (continuously reveals per-node readiness and schedulable business capacity, requests environment fill-in when gaps appear, and dispatches work by real capability), and <strong>Infinite Federated Edge Cluster mode</strong> (ordinary development boards ready out of the box, on-site intelligence for local decisions, alerts and evidence automatically aggregated to the cloud, compute scaling with business as needed), plus MQTT / TCP / HTTP / Modbus-TCP / Modbus-RTU / OPC UA IoT device lifecycle management, with the <strong>EDGE C# edge collection runtime</strong> handling Modbus RTU/TCP, OPC UA, and other on-site industrial protocols via pluggable collectors, local scheduling, and MQTT cloud-edge integration, plus <strong>visualization dashboards and Web SCADA configuration</strong>, so device data can be displayed as command-center situational awareness and mapped back to process screens; plus the new <strong>POST custom judgment service</strong>, which turns detections into field-ready business events—fewer false alarms, configurable rules, trial runs before go-live; plus the <strong>TRANSFORM multidirectional data-flow engine</strong>, which delivers platform-side business events to external systems such as MES / ERP / CRM / WMS by contract—multi-party integration that is configurable, traceable, and reusable; and the companion <strong>PANEL delivery & watch entry</strong>, so appliances can be installed and accepted on arrival day, and watch/troubleshooting no longer wait on developers running remote commands every time; plus the <strong>SITE official website</strong> to present product value, four hardware tiers, and installer entry—so visitors understand first, then download and deploy; and <strong>IDEA community cloud IDE</strong> so contributors can open the full repo in a browser, co-create with GitHub Copilot, publish local changes, and submit PRs—turning open-source collaboration from “set up the environment first” into “open and edit”; plus the <strong>TERMINAL module</strong> (integrated and renamed from the open-source uniTerm), an all-in-one terminal and remote-ops entry covering 30+ protocols including SSH / RDP / VNC / SFTP / databases / Kubernetes. On the experience side, the Web console and mobile App / mini-program are capability-aligned, so command centers and field inspections share the same business logic—handle incidents anytime, anywhere; and the new <strong>ANDROID / IOS / HARMONYOS packaging shells</strong> ship that mobile experience as installable apps on every mainstream phone OS (APK / IPA / HAP) from one frontend codebase, with one-command builds and unified version management.
+The platform comprises core modules including <strong>WEB, APP, DEVICE, EDGE, SENTINEL, VIDEO, RTC, AI, MODEL-CONVERTER, RUNTIME, POST, VISUALIZE, TWIN, TRANSFORM, PANEL, IDEA, HARNESS, SITE, and TERMINAL</strong>, with <strong>COMPILE</strong> handling multi-platform packaging and delivery (including Ubuntu / CentOS·RHEL <strong>7–9</strong> (x86 + <strong>CentOS ARM</strong>, packages per el7/el8/el9) / <strong>Kylin (麒麟) / openEuler (欧拉)</strong> / Windows / macOS / ARM). On the capability side, the platform covers GB28181 / ONVIF multi-protocol camera access, <strong>RTC consumer-camera P2P bridging</strong> (based on go2rtc, covering <strong>Tapo, Tuya, Ring, Nest, Xiaomi, Wyze, DoorBird, GoPro, and Roborock</strong>—store Tapo fill-in, Tuya white-label onboarding, overseas Ring/Nest doorbells, Xiaomi reuse, Wyze low-cost scale-out, DoorBird intercom, GoPro mobile views, Roborock vacuum cameras—with one-click Web onboarding into unified video and AI judgment), <strong>DJI dock and drone aerial view access</strong>, real-time / snapshot / patrol algorithm tasks, <strong>RUNTIME native high-speed execution layer</strong> (compiled binary owns pull/decode, YOLO inference, boxed push, and multi-channel raw forward—lower CPU/memory and steadier latency than interpreted paths. The generic RUNTIME handles real-time analysis, snapshots, patrols and forwarding), YOLO object detection and SAM zero-shot auto-annotation, face/plate recognition, <strong>POST custom judgment</strong> (after detection, filter and composite rules before alerting—change rules without retraining models), federated compute cluster scheduling, <strong>SENTINEL cluster-node sentinel</strong> (continuously reveals per-node readiness and schedulable business capacity, requests environment fill-in when gaps appear, and dispatches work by real capability), and <strong>Infinite Federated Edge Cluster mode</strong> (ordinary development boards ready out of the box, on-site intelligence for local decisions, alerts and evidence automatically aggregated to the cloud, compute scaling with business as needed), plus MQTT / TCP / HTTP / Modbus-TCP / Modbus-RTU / OPC UA IoT device lifecycle management, with the <strong>EDGE C# edge collection runtime</strong> handling Modbus RTU/TCP, OPC UA, and other on-site industrial protocols via pluggable collectors, local scheduling, and MQTT cloud-edge integration, plus <strong>visualization dashboards and Web SCADA configuration</strong>, so device data can be displayed as command-center situational awareness and mapped back to process screens; plus the new <strong>POST custom judgment service</strong>, which turns detections into field-ready business events—fewer false alarms, configurable rules, trial runs before go-live; plus the <strong>TRANSFORM multidirectional data-flow engine</strong>, which delivers platform-side business events to external systems such as MES / ERP / CRM / WMS by contract—multi-party integration that is configurable, traceable, and reusable; and the companion <strong>PANEL delivery & watch entry</strong>, so appliances can be installed and accepted on arrival day, and watch/troubleshooting no longer wait on developers running remote commands every time; plus the <strong>SITE official website</strong> to present product value, four hardware tiers, and installer entry—so visitors understand first, then download and deploy; and <strong>IDEA community cloud IDE</strong> so contributors can open the full repo in a browser, co-create with GitHub Copilot, publish local changes, and submit PRs—turning open-source collaboration from “set up the environment first” into “open and edit”; plus the <strong>TERMINAL module</strong> (integrated and renamed from the open-source uniTerm), an all-in-one terminal and remote-ops entry covering 30+ protocols including SSH / RDP / VNC / SFTP / databases / Kubernetes. On the experience side, the Web console and mobile App / mini-program are capability-aligned, so command centers and field inspections share the same business logic—handle incidents anytime, anywhere; and the new <strong>ANDROID / IOS / HARMONYOS packaging shells</strong> ship that mobile experience as installable apps on every mainstream phone OS (APK / IPA / HAP) from one frontend codebase, with one-command builds and unified version management.
 </p>
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
@@ -76,9 +78,7 @@ The platform comprises core modules including <strong>WEB, APP, DEVICE, EDGE, SE
 
 ### 🧠 Mainstream chip support and business value
 
-<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-<strong>One EasyAIoT platform spans the full compute spectrum—from low-cost edge boxes to central inference cards.</strong> The platform handles device onboarding, model conversion, task orchestration, alerts, and operations; chip-specific runtimes push decoding, preprocessing, and inference onto each chip's hardware. You do not maintain separate business stacks for each chip: choose by compute, power, network, and localization requirements, then scale smoothly from standalone to cluster as the business grows.
-</p>
+**Match the runtime to the chip and choose who manages the tasks.** An RTX server and a Jetson can both run `RUNTIME-NVIDIA`. Each builds its own TensorRT engine. The center can schedule the server while the Jetson runs a local configuration.
 
 | Chip / platform | Runtime & model | Core capabilities | Business value & typical scenarios |
 | :-- | :-- | :-- | :-- |
@@ -95,9 +95,13 @@ The platform comprises core modules including <strong>WEB, APP, DEVICE, EDGE, SE
 | **NVIDIA GPU** (RTX 2080 Ti / 3090 / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA`; TensorRT `.engine` | NVDEC hardware decode, fused CUDA preprocessing, TensorRT + CUDA Graph | Upgrade existing GPU servers/workstations; high-compute, high-accuracy multi-stream inference and on-premises deployment |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack; on-box TensorRT `.engine` | On-device `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` pipeline | Robotics, drones, mobile inspection, and weak-network sites; data stays on-box, low latency, network-resilient |
 
-<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
-<strong>Platform-level business value:</strong> One WEB/VIDEO/DEVICE business foundation plus one model-export and task-orchestration workflow abstracts away differences in SDKs, decoding, and inference across chips. New sites choose silicon by cost, power, compute, and compliance; later expansion or hardware replacement requires no rebuild of business systems. Export models once, convert for the target chip, schedule tasks uniformly, and aggregate alerts centrally—significantly lowering integration, operations, and migration costs for mixed-chip deployments.
-</p>
+**VIDEO C++ algorithm tasks**
+
+| Runtime target | Task types | Placement |
+| :-- | :-- | :-- |
+| Generic `RUNTIME` | Real-time, snapshot, patrol | Local, automatic or specific node |
+| Rockchip RK3568 / RK3576 / RK3588 | Real-time, snapshot, patrol | Local or specific node |
+| Sophon BM1684 / BM1688, NVIDIA, Ascend | Real-time only | Local or specific node |
 
 ### 🏆 Certificates
 
@@ -147,11 +151,9 @@ All green? You’re done—easier than you feared. Go grab that coffee early.
 
 ### 🧩 edge: standalone / cluster × generic / RK3568 / RK3576 / RK3588 / BM1684 / BM1688 (CV186X) / Ascend 310B / 310P1 / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
 
-[Edge topology and task ownership](.image/iframe5.png)
+![Edge topology and task ownership](.image/iframe5.png)
 
-<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
-Those three steps give you the lightest <strong>standalone mode</strong>. Choose a generic host or a dedicated runtime for RK3568, RK3576, RK3588, BM1684, BM1688 (CV186X), Ascend 310B / 310P1, Atlas 300V / Atlas 300I DUO, NVIDIA, or NVIDIA Jetson. The sections below give the standalone and cluster deployment commands and business value for each host and chip runtime.
-</p>
+Choose the installation steps according to who starts each task. In the examples below, the center schedules generic compute nodes, Rockchip boxes use local task manifests with optional central monitoring, and site appliances run their own WEB console.
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
 <strong>Alerts, but no notifications:</strong> SMS, email, IM robots and Webhooks are sent by the platform's <code>iot-message</code> service, which the edge tier does not deploy. Standalone mode raises, persists and shows alerts in its own WEB only. Cluster-mode nodes hand alerts to the center, and the center notifies only when it runs <strong>standard / full</strong>—mini does not deploy <code>iot-message</code> either. Where notifications are unavailable (edge standalone and a mini center), the algorithm-task form hides the notification settings and shows a one-line note instead.
@@ -303,7 +305,7 @@ The `control_plane` fields match the RK3588 example above; set `node_name` to th
 **Business value**: RK3576 sits between the single-core RK3568 and the triple-core RK3588. Its dual-core NPU delivers stronger parallel inference at controlled hardware cost and power; on real hardware it sustains two concurrent RTSP streams at about 15 fps each, with a YOLOv8n INT8 dual-core benchmark of about 93.9 fps.
 
 - **Standalone mode**: the box performs RTSP hardware decoding, RGA preprocessing and RKNN inference on site with no center platform or Docker dependency. It runs without public internet or center connectivity, keeps inference data on site, and has the lightest deployment and operations footprint—ideal for fast delivery and low-cost replication at a single store, site, or production line.
-- **Cluster mode**: multiple RK3576 boxes are centrally managed for task and model rollout and alert/health aggregation, with optional FRP remote operations. It suits campuses, store chains and multi-plant deployments that need unified operations, horizontal scaling and remote troubleshooting.
+- **Cluster mode**: the example uses an MQTT agent to report RK3576 device health, with optional FRP for remote maintenance. The local manifest selects cameras and models, and the box starts and stops inference locally.
 
 **BM1684 · standalone runtime**
 
@@ -419,14 +421,22 @@ RTX 5060 Ti uses Blackwell (SM 12.0) and requires a driver, CUDA and TensorRT 10
 - **RTX 5060 Ti:** current mainstream card balancing power and purchase cost; verified one 640×480 10 FPS stream over 65 seconds completed 624 decode and inference frames with no drops or errors—suited to new projects and batch replication.
 - **Standalone mode:** RTSP ingestion, NVDEC decode, CUDA preprocessing, TensorRT inference and alert callbacks close the loop on one machine; raw video stays on site and no central platform is required—fast delivery for a single store, site or production line.
 
-**⑩ NVIDIA · cluster mode (central platform + box-local VIDEO orchestration)**
+**⑩ NVIDIA · central dispatch to a GPU server or node-local VIDEO orchestration**
 
 ```bash
 # Central platform: standard or full; manages cameras, tasks, models and alert aggregation
 sudo EASYAIOT_DEPLOY_PROFILE=standard bash .scripts/docker/install_linux.sh install
 ```
 
-Each GPU node installs only the lightweight local control plane; its local VIDEO runs tasks on NVDEC + CUDA + TensorRT. Build the engine on each node for its actual GPU:
+**Central dispatch.** Choose the command block for the target card and run through `./install_linux.sh build` on the GPU server. Once the runtime and model are in place, the node agent starts inference on request from the center. See [dispatch and reporting](#architecture-deployment).
+
+Deploy the binary, engine and labels on the target node. The built-in YOLOv8n model uses these default paths.
+
+- `/opt/easyaiot/RUNTIME-NVIDIA/bin/RUNTIME`
+- `/opt/easyaiot/RUNTIME-NVIDIA/models/yolov8n-nvidia-fp16.engine`
+- `/opt/easyaiot/RUNTIME-NVIDIA/models/coco.names`
+
+**Site-local orchestration.** Run the `edge` installation and status commands below when operators create tasks in the server’s own WEB console.
 
 **RTX 2080 Ti node**
 
@@ -476,7 +486,7 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge EASYAIOT_RUNTIME_TARGET=nvidia bash .scripts/d
 bash .scripts/docker/install_linux.sh status
 ```
 
-NVIDIA engines are tied to the target GPU and TensorRT version, so they are not distributed through generic iot-node today. Create tasks in the node-local WEB; its VIDEO explicitly selects **NVIDIA · NVDEC + CUDA Graph + TensorRT**. Use ⑨ for a runtime-only appliance.
+Create tasks in the node’s WEB console and select **NVIDIA · NVDEC + CUDA Graph + TensorRT** in its local VIDEO. Use ⑨ for tasks managed by a local runtime configuration.
 
 **Business value**
 
@@ -1291,6 +1301,16 @@ AI manages asynchronous exports and registers completed chip artifacts by source
 
 In edge standalone, the same host handles video, inference, alerts, and playback. The mini profile adds a lightweight platform for site-level operation. In standard and full, iot-node uses SENTINEL reports to manage compute nodes, while VIDEO checks the runtime and model artifacts required by the task. Media storage can be provisioned separately through a shared NFS mount.
 
+#### Dispatch to a GPU server
+
+Use `standard` or `full` at the center. Enroll the server under Cluster Management → Server Nodes and verify that SENTINEL is online. For NVIDIA real-time inference, prepare `RUNTIME-NVIDIA` and build a TensorRT engine on the target machine for its GPU and TensorRT version.
+
+Create a real-time C++ task in the central WEB console. Choose **Specific node**, the server and **NVIDIA**, then check runtime and model readiness before starting. Automatic scheduling uses the generic `RUNTIME`. The GPU preference affects node selection. Check [`/metrics`](RUNTIME-NVIDIA/README.md) on the task’s control port. Confirm that `inferred` increases and `errors` stays at zero.
+
+#### Optional reporting from an independent device
+
+Manage the video source, model and service locally. In the [NVIDIA example](RUNTIME-NVIDIA/config/config.example.ini), set `heartbeat_url` to `<VIDEO base URL>/video/algorithm/heartbeat/realtime` and `id` under `[task]` to an [existing VIDEO task ID](VIDEO/app/blueprints/algorithm_task.py#L329). VIDEO uses the reported `task_id` to match each heartbeat. Configure HTTP or MQTT alerts as supported by the module. Annotated video can go to SRS. An optional Rockchip MQTT agent reports temperature and load separately.
+
 ![Cloud-edge deployment and task scheduling](.image/easyaiot-edge-deployment-architecture.png)
 
 <div style="margin: 30px 0; padding: 20px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 10px; color: white;">
@@ -1681,7 +1701,7 @@ Supports thousands of vertical scenarios, with customizable AI models and algori
 EasyAIoT constructs an efficient access and management network for IoT devices (especially massive cameras). We deeply integrate real-time streaming technology with cutting-edge AI to create a unified service core. This solution not only enables interoperability across heterogeneous devices but also deeply integrates HD video streams with powerful AI analytics engines, giving surveillance systems "intelligent eyes" – accurately enabling facial recognition, abnormal behavior analysis, risk personnel monitoring, and perimeter intrusion detection.
 </p>
 <p style="font-size: 14px; line-height: 1.8; color: #555; margin: 10px 0;">
-The platform supports real-time, snapshot, and patrol algorithm tasks: all three can default to the <strong>RUNTIME high-speed execution layer</strong> (<code>executor=cpp</code>)—a native binary for long-lived pull, decode, YOLO inference, and result callbacks; realtime <strong>default-pushes boxed AI detection streams</strong>; snap uses Cron capture; patrol rotates multi-channel coverage; stream forward can use the same high-performance path for resource-efficient raw walls. Versus the Python compatibility backend, RUNTIME holds up better under high channel counts and low latency. Alerts and heartbeats return to VIDEO. Algorithm task management keeps frame extraction and sorting flexible; model-service cluster inference ensures millisecond response and high availability. Full and half defense modes support precise time-based monitoring and alerting.
+Real-time, snapshot and patrol tasks on the generic runtime default to the <strong>RUNTIME high-speed execution layer</strong> (<code>executor=cpp</code>)—a native binary for long-lived pull, decode, YOLO inference, and result callbacks; realtime <strong>default-pushes boxed AI detection streams</strong>; snap uses Cron capture; patrol rotates multi-channel coverage; stream forward can use the same high-performance path for resource-efficient raw walls. Versus the Python compatibility backend, RUNTIME holds up better under high channel counts and low latency. Alerts and heartbeats return to VIDEO. Algorithm task management keeps frame extraction and sorting flexible; model-service cluster inference ensures millisecond response and high availability. Full and half defense modes support precise time-based monitoring and alerting.
 </p>
 <p style="font-size: 14px; line-height: 1.8; color: #555; margin: 10px 0;">
 In terms of IoT device management, EasyAIoT provides comprehensive device lifecycle management capabilities, supporting multiple IoT and industrial protocols (MQTT, TCP, HTTP, Modbus-TCP, Modbus-RTU, OPC UA). Gateways in device management are cloud-side GATEWAY / sub-device topology; the <strong>EDGE</strong> C# edge collection runtime acts as that gateway on site, handling industrial protocol acquisition and MQTT cloud-edge integration, with data flowing back into the same device management UI—achieving rapid device access, secure authentication, real-time monitoring, and intelligent control. Through the rule engine, intelligent data flow and processing of device data are realized, combined with AI capabilities for in-depth analysis of device data, achieving full-process automation from device access, data collection, intelligent analysis to decision execution, truly realizing interconnected everything and intelligent control of everything.
