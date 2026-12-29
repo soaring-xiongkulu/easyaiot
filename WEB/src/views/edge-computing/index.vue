@@ -4,7 +4,7 @@
       <div>
         <div class="eyebrow">EDGE AI CONTROL PLANE</div>
         <h1>边缘计算</h1>
-        <p>统一纳管 RK3568、RK3576、RK3588、BM1688、昇腾 300V、300I DUO 等异构 AI 盒子。盒子通过 MQTT 持续上报，页面每 30 秒刷新在线状态、硬件负载、推理管线与远程入口。</p>
+        <p>管理瑞芯微、算能、昇腾和 NVIDIA 等设备。盒子在本地运行推理，通过 MQTT 上报状态。页面每 30 秒刷新一次。</p>
       </div>
       <div class="hero-actions">
         <Tag color="blue">MQTT 实时上报</Tag>
@@ -19,7 +19,7 @@
       <div class="summary-card"><span>已纳管盒子</span><strong>{{ summary.total }}</strong><small>统一硬件资产</small></div>
       <div class="summary-card online"><span>在线节点</span><strong>{{ summary.online }}</strong><small>按中心心跳窗口判定</small></div>
       <div class="summary-card"><span>运行管线</span><strong>{{ summary.pipelines }}</strong><small>多路视频 / 多模型</small></div>
-      <div class="summary-card"><span>NPU 平均负载</span><strong>{{ summary.acceleratorLoad }}%</strong><small>当前节点快照</small></div>
+      <div class="summary-card"><span>加速器平均负载</span><strong>{{ summary.acceleratorLoad }}</strong><small>仅统计在线节点已上报的负载</small></div>
       <div class="summary-card"><span>远程入口</span><strong>{{ summary.remote }}</strong><small>FRP 服务或 SSH</small></div>
     </div>
 
@@ -27,7 +27,7 @@
       <div class="resource-header">
         <div>
           <h2>边缘节点资源</h2>
-          <span>节点按统一协议接入，芯片能力由 provider / SoC / accelerator / runtimeTarget 描述</span>
+          <span>按芯片型号筛选节点，在详情中查看各路推理状态。</span>
         </div>
         <Space wrap>
           <Input v-model:value="filters.keyword" allow-clear placeholder="节点名 / IP / 指纹" style="width: 210px" @pressEnter="search" />
@@ -36,7 +36,7 @@
             <SelectOption value="online">在线</SelectOption>
             <SelectOption value="offline">离线</SelectOption>
           </Select>
-          <Input v-model:value="filters.socModel" allow-clear placeholder="芯片，如 RK3588" style="width: 160px" @pressEnter="search" />
+          <Input v-model:value="filters.socModel" allow-clear placeholder="芯片型号，如 RK3588、BM1688" style="width: 160px" @pressEnter="search" />
           <Button type="primary" @click="search">查询</Button>
         </Space>
       </div>
@@ -63,7 +63,7 @@
           <template v-else-if="column.key === 'hardware'">
             <div class="hardware-cell">
               <strong>{{ record.socModel || '未知芯片' }}</strong>
-              <span>{{ record.hardwareProvider || '-' }} · {{ (record.acceleratorType || 'accelerator').toUpperCase() }} × {{ record.acceleratorCount || 0 }}</span>
+              <span>{{ record.hardwareProvider || '-' }} · {{ acceleratorLabel(record) }}</span>
               <code>{{ record.runtimeTarget || '等待运行时上报' }}</code>
             </div>
           </template>
@@ -75,7 +75,7 @@
             <div class="resource-lines">
               <span>CPU <Progress :percent="percent(record.cpuPercent)" :show-info="false" size="small" /></span>
               <span>内存 <Progress :percent="percent(record.memPercent)" :show-info="false" size="small" stroke-color="#5b8ff9" /></span>
-              <span class="temperature">{{ displayNumber(record.temperatureC) }}℃</span>
+              <span class="temperature">{{ displayNumber(record.temperatureC, '℃') }}</span>
             </div>
           </template>
           <template v-else-if="column.key === 'remote'">
@@ -99,7 +99,7 @@
                 <template #overlay>
                   <Menu>
                     <MenuItem @click="sendCommand(record, 'status')">刷新盒子状态</MenuItem>
-                    <MenuItem @click="confirmCommand(record, 'runtime.restart')">重启推理运行时</MenuItem>
+                    <MenuItem v-if="record.runtimeTarget !== 'generic'" @click="confirmCommand(record, 'runtime.restart')">重启推理运行时</MenuItem>
                     <MenuItem v-if="record.remoteAccess?.enabled" @click="confirmCommand(record, 'frp.restart')">重启 FRP</MenuItem>
                     <MenuDivider />
                     <MenuItem danger @click="disableNode(record)">停用纳管</MenuItem>
@@ -122,13 +122,22 @@
           <DescriptionsItem label="节点 ID">{{ current.id }}</DescriptionsItem>
           <DescriptionsItem label="IP / 主机">{{ current.host || '-' }}</DescriptionsItem>
           <DescriptionsItem label="芯片">{{ current.hardwareProvider || '-' }} {{ current.socModel || '-' }}</DescriptionsItem>
-          <DescriptionsItem label="加速器">{{ current.acceleratorType || '-' }} × {{ current.acceleratorCount || 0 }}</DescriptionsItem>
+          <DescriptionsItem label="加速器">{{ acceleratorLabel(current) }}</DescriptionsItem>
+          <DescriptionsItem v-if="current.acceleratorType && current.acceleratorType !== 'cpu'" label="加速器负载" :span="2">
+            <Space v-if="current.acceleratorInfo?.length" wrap>
+              <span v-for="(chip, index) in current.acceleratorInfo" :key="index">
+                {{ chip.name || current.acceleratorType.toUpperCase() + ' ' + index }}
+                {{ displayNumber(chip.loadPercent ?? chip.load, '%') }}
+              </span>
+            </Space>
+            <span v-else>—</span>
+          </DescriptionsItem>
           <DescriptionsItem label="运行目标">{{ current.runtimeTarget || '-' }}</DescriptionsItem>
           <DescriptionsItem label="运行时版本">{{ current.runtimeVersion || '-' }}</DescriptionsItem>
           <DescriptionsItem label="Agent">{{ current.agentVersion || '-' }}</DescriptionsItem>
           <DescriptionsItem label="遥测链路">EMQX → iot-sink → iot-video20</DescriptionsItem>
-          <DescriptionsItem label="CPU / 内存">{{ displayNumber(current.cpuPercent) }}% / {{ displayNumber(current.memPercent) }}%</DescriptionsItem>
-          <DescriptionsItem label="温度">{{ displayNumber(current.temperatureC) }}℃</DescriptionsItem>
+          <DescriptionsItem label="CPU / 内存">{{ displayNumber(current.cpuPercent, '%') }} / {{ displayNumber(current.memPercent, '%') }}</DescriptionsItem>
+          <DescriptionsItem label="温度">{{ displayNumber(current.temperatureC, '℃') }}</DescriptionsItem>
           <DescriptionsItem label="最近心跳" :span="2">{{ formatTime(current.lastHeartbeatAt) }}</DescriptionsItem>
         </Descriptions>
         <h3 class="section-title">推理管线</h3>
@@ -144,10 +153,10 @@
 
     <Modal v-model:open="metricsOpen" :title="`${current?.name || ''} · 运行监控`" width="900" :footer="null">
       <div class="metric-cards" v-if="current">
-        <div><span>CPU</span><strong>{{ displayNumber(current.cpuPercent) }}%</strong></div>
-        <div><span>内存</span><strong>{{ displayNumber(current.memPercent) }}%</strong></div>
-        <div><span>磁盘</span><strong>{{ displayNumber(current.diskPercent) }}%</strong></div>
-        <div><span>温度</span><strong>{{ displayNumber(current.temperatureC) }}℃</strong></div>
+        <div><span>CPU</span><strong>{{ displayNumber(current.cpuPercent, '%') }}</strong></div>
+        <div><span>内存</span><strong>{{ displayNumber(current.memPercent, '%') }}</strong></div>
+        <div><span>磁盘</span><strong>{{ displayNumber(current.diskPercent, '%') }}</strong></div>
+        <div><span>温度</span><strong>{{ displayNumber(current.temperatureC, '℃') }}</strong></div>
       </div>
       <Table size="small" :loading="metricsLoading" :pagination="{ pageSize: 8 }" row-key="id" :columns="metricColumns" :data-source="metrics" />
     </Modal>
@@ -189,24 +198,32 @@ const columns: TableColumnsType<EdgeNodeVO> = [
 ];
 const pipelineColumns = [
   { title: '管线', dataIndex: 'name', key: 'name' }, { title: '设备', dataIndex: 'deviceId', key: 'deviceId' },
-  { title: '状态', dataIndex: 'status', key: 'status' }, { title: 'FPS', dataIndex: 'fps', key: 'fps' },
+  { title: '状态', dataIndex: 'status', key: 'status',
+    customRender: ({ text }: any) => ({ online: '在线', offline: '离线', port_conflict: '控制端口冲突' } as Record<string, string>)[text] ?? text,
+  },
+  { title: 'FPS', dataIndex: 'fps', key: 'fps', customRender: ({ text }: any) => text ?? '—' },
 ];
 const metricColumns = [
   { title: '采集时间', dataIndex: 'collectedAt', key: 'collectedAt', customRender: ({ text }: any) => formatTime(text) },
-  { title: 'CPU', dataIndex: 'cpuPercent', customRender: ({ text }: any) => `${displayNumber(text)}%` },
-  { title: '内存', dataIndex: 'memPercent', customRender: ({ text }: any) => `${displayNumber(text)}%` },
-  { title: '磁盘', dataIndex: 'diskPercent', customRender: ({ text }: any) => `${displayNumber(text)}%` },
-  { title: '温度', dataIndex: 'temperatureC', customRender: ({ text }: any) => `${displayNumber(text)}℃` },
+  { title: 'CPU', dataIndex: 'cpuPercent', customRender: ({ text }: any) => displayNumber(text, '%') },
+  { title: '内存', dataIndex: 'memPercent', customRender: ({ text }: any) => displayNumber(text, '%') },
+  { title: '磁盘', dataIndex: 'diskPercent', customRender: ({ text }: any) => displayNumber(text, '%') },
+  { title: '温度', dataIndex: 'temperatureC', customRender: ({ text }: any) => displayNumber(text, '℃') },
   { title: '任务', dataIndex: 'activeTasks' },
 ];
 
 const summary = computed(() => {
   const online = nodes.value.filter((item) => item.status === 'online');
-  const loads = online.flatMap((item) => item.acceleratorInfo || []).map((item) => Number(item.loadPercent ?? item.load ?? 0)).filter(Number.isFinite);
+  const loads = online
+    .flatMap((item) => item.acceleratorInfo || [])
+    .map((item) => item.loadPercent ?? item.load)
+    .filter((value) => value !== null && value !== undefined && value !== '')
+    .map(Number)
+    .filter((value) => Number.isFinite(value) && value >= 0 && value <= 100);
   return {
     total: total.value, online: online.length,
     pipelines: nodes.value.reduce((sum, item) => sum + Number(item.activeTaskCount || 0), 0),
-    acceleratorLoad: loads.length ? Math.round(loads.reduce((a, b) => a + b, 0) / loads.length) : 0,
+    acceleratorLoad: loads.length ? Math.round(loads.reduce((a, b) => a + b, 0) / loads.length) + '%' : '—',
     remote: nodes.value.filter((item) => item.remoteAccess?.enabled).length,
   };
 });
@@ -224,8 +241,15 @@ async function loadNodes(notify = false) {
 }
 function search() { pagination.current = 1; loadNodes(); }
 function handleTableChange(page: any) { pagination.current = page.current; pagination.pageSize = page.pageSize; loadNodes(); }
+function acceleratorLabel(node: EdgeNodeRecord) {
+  const kind = node.acceleratorType?.toUpperCase();
+  if (!kind || kind === 'CPU') return kind || '—';
+  return node.acceleratorCount ? kind + ' × ' + node.acceleratorCount : kind;
+}
 function percent(value?: number) { return Math.max(0, Math.min(100, Number(value || 0))); }
-function displayNumber(value?: number) { return Number.isFinite(Number(value)) ? Number(value).toFixed(1) : '-'; }
+function displayNumber(value?: number | null, unit = '') {
+  return value !== undefined && value !== null && Number.isFinite(Number(value)) ? Number(value).toFixed(1) + unit : '—';
+}
 function formatTime(value?: string) { return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '-'; }
 function heartbeatAgo(value?: string) {
   if (!value) return '尚未上报';
