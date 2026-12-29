@@ -4214,6 +4214,9 @@ init_databases() {
             # 检查数据库是否已初始化
             if check_database_initialized "$db_name"; then
                 print_info "数据库 $db_name 已存在且已初始化，跳过 SQL 脚本执行"
+                if [ "$db_name" = "ruoyi-vue-pro20" ]; then
+                    bash "${SCRIPT_DIR}/apply_edge_computing_menu.sh" || print_warning "边缘计算菜单增量更新失败，请检查系统库"
+                fi
                 success_count=$((success_count + 1))
             else
                 if execute_sql_script "$db_name" "$sql_file"; then
@@ -6523,6 +6526,7 @@ update_middleware() {
     echo ""
     # update 也要清样例节点：历史数据卷 / 旧安装包不会再跑 initdb；host 被改写后仍靠指纹识别
     if wait_for_postgresql; then
+        bash "${SCRIPT_DIR}/apply_edge_computing_menu.sh" || print_warning "边缘计算菜单增量更新失败，请检查系统库"
         clear_iot_node_seed_data
         # 再扫一次：若仍残留样例容量指纹则强制清空
         if [ "${EASYAIOT_KEEP_NODE_SEED:-0}" != "1" ]; then

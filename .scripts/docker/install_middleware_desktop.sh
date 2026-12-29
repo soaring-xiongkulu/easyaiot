@@ -662,6 +662,7 @@ post_start_hooks() {
   bash "${SCRIPT_DIR}/set_permanent_token.sh" >/dev/null 2>&1 || true
   # 与 Linux 中间件对齐：历史卷/首次 initdb 后清掉 iot-node 样例节点（含改写 host 后的指纹）
   wait_postgres_for_node_seed_clear || true
+  bash "${SCRIPT_DIR}/apply_edge_computing_menu.sh" || warn "边缘计算菜单增量更新失败，请检查系统库"
   clear_iot_node_seed_data
   if [ "${EASYAIOT_KEEP_NODE_SEED:-0}" != "1" ]; then
     local _left=0
