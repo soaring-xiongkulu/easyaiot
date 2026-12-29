@@ -43,12 +43,10 @@ EasyAIoT 官方网站：[http://36.111.47.113:8090/](http://36.111.47.113:8090/)
 
 ## 🏗️ 平台架构
 
-**每台设备只部署与芯片匹配的 RUNTIME 和模型。** 同一台 GPU 主机可以接收中心下发的任务，也可以由现场人员在本机管理任务。
-
-- **中心调度**。运维人员在中心 WEB 创建任务，VIDEO 通过 `iot-node` 和节点 Agent 将配置发给算力服务器，控制任务启停。服务器回传状态和告警。
-- **边缘独立运行**。现场人员在盒子上配置摄像头和模型，由本地服务启动 RUNTIME。盒子可以离线推理，按需向中心[上报心跳和告警](#architecture-deployment)。只做上报时，盒子无需安装 VIDEO 或集群任务 Agent。
-
-需要现场操作界面的站点还可以把 WEB、VIDEO 和 RUNTIME 装在同一台机器上，通过本机 WEB 管理任务。三种部署方式可在同一项目中并存。
+<p style="font-size: 15px; line-height: 1.8; color: #333; margin: 15px 0;">
+<strong>一个 EasyAIoT 平台，统一纳管多芯片算力。</strong> 各芯片使用匹配的运行时和模型权重，设备、模型、算法任务和告警由同一套平台管理。
+EasyAIoT 以统一数据与事件底座贯通现场设备、边缘执行、平台智能与业务应用：模型、任务、配置和控制统一下发，视频、遥测、推理结果与告警集中回传，形成从感知、推理、研判到告警联动的完整闭环。
+</p>
 
 <div align="center">
     <a href=".image/easyaiot-platform-architecture.png"><img src=".image/easyaiot-platform-architecture.png" width="100%" alt="EasyAIoT 多芯片统一平台总体架构"></a>
@@ -78,7 +76,9 @@ EasyAIoT 官方网站：[http://36.111.47.113:8090/](http://36.111.47.113:8090/)
 
 ### 🧠 全主流芯片适配与业务价值
 
-机房的 RTX 服务器和现场的 Jetson 都可以使用 `RUNTIME-NVIDIA`，各自在目标设备上构建 TensorRT 引擎。前者适合中心调度，后者可以按本地清单独立推理。
+<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
+<strong>同一套 EasyAIoT 平台覆盖从低成本边缘盒子到中心推理卡的完整算力谱系。</strong>平台统一负责设备接入、模型转换、任务编排、告警与运维；芯片专用运行时负责把解码、预处理和推理压到各自硬件上。用户不必为不同芯片维护多套业务系统，可按点位算力、功耗、网络条件和国产化要求选型，并随业务增长从单机平滑扩展到集群。
+</p>
 
 | 芯片 / 平台 | 运行时与模型 | 核心能力 | 业务价值与典型场景 |
 | :-- | :-- | :-- | :-- |
@@ -95,13 +95,9 @@ EasyAIoT 官方网站：[http://36.111.47.113:8090/](http://36.111.47.113:8090/)
 | **NVIDIA GPU**（RTX 2080 Ti / 3090 / 4090 D / 5060 Ti） | `RUNTIME-NVIDIA`；TensorRT `.engine` | NVDEC 硬解、CUDA 融合预处理、TensorRT + CUDA Graph | 存量 GPU 服务器/工作站升级；高算力、高精度多路推理与私有化部署 |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack；盒端构建 TensorRT `.engine` | `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` 本机流水线 | 机器人、无人机、移动巡检与弱网现场；数据不出盒、低时延、耐断网 |
 
-**VIDEO 高性能算法任务的调度范围**
-
-| 运行时目标 | 可选任务 | 执行位置 |
-| :-- | :-- | :-- |
-| 通用 `RUNTIME` | 实时、抓拍、巡检 | 本机、自动调度或指定节点 |
-| 瑞芯微 RK3568 / RK3576 / RK3588 | 实时、抓拍、巡检 | 本机或指定节点 |
-| 算能 BM1684 / BM1688、NVIDIA、昇腾 | 仅实时 | 本机或指定节点 |
+<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
+<strong>平台级业务价值：</strong>一套 WEB/VIDEO/DEVICE 业务底座 + 一套模型导出与任务编排流程，屏蔽不同芯片的 SDK、解码与推理差异；新点位可按成本、功耗、算力和合规要求选芯片，后续扩容或替换硬件时无需重做业务系统。模型一次导出、按目标芯片转换，任务统一调度，告警统一汇聚，显著降低多芯片混合部署的集成、运维与迁移成本。
+</p>
 
 ### 🏆 资质证书
 

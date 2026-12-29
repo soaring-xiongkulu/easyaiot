@@ -43,12 +43,10 @@ Présentation produit, fonctionnalités, quatre niveaux matériels, télécharge
 
 ## 🏗️ Architecture de la plateforme
 
-**Chaque appareil utilise le module RUNTIME et le modèle adaptés à sa puce.** Une même machine GPU peut recevoir des tâches du centre ou les gérer localement.
-
-- **Serveur piloté par le centre.** Créez les tâches dans la console WEB centrale. VIDEO transmet la configuration et pilote le démarrage et l’arrêt via `iot-node` et l’agent du nœud. Le serveur remonte son état et ses alertes.
-- **Boîtier autonome.** Configurez les caméras et les modèles sur place. Un service local lance RUNTIME. Le boîtier peut envoyer des signaux de vie et des alertes au centre sans installer VIDEO ni l’agent de déploiement du cluster.
-
-Un site peut aussi héberger WEB, VIDEO et RUNTIME sur une même machine pour gérer ses tâches depuis l’interface locale. Les trois modes peuvent coexister.
+<p style="font-size: 15px; line-height: 1.8; color: #333; margin: 15px 0;">
+<strong>Une seule plateforme EasyAIoT pour plusieurs familles de puces.</strong> Les équipements, modèles, tâches algorithmiques et alertes sont gérés au même endroit. Chaque puce utilise un runtime et des poids de modèle adaptés.
+EasyAIoT relie les équipements de terrain, l'exécution en périphérie, l'intelligence de la plateforme et les applications métier grâce à un socle unifié de données et d'événements. Les modèles, tâches, configurations et commandes descendent de façon centralisée, tandis que les vidéos, télémesures, résultats d'inférence et alertes remontent, formant une boucle complète de la perception à l'action.
+</p>
 
 <div align="center">
     <a href=".image/easyaiot-platform-architecture.png"><img src=".image/easyaiot-platform-architecture.png" width="100%" alt="Architecture unifiée d’EasyAIoT pour plusieurs familles de puces"></a>
@@ -78,7 +76,9 @@ La plateforme comprend notamment les modules <strong>WEB, APP, DEVICE, EDGE, SEN
 
 ### 🧠 Compatibilité avec les principales puces et valeur métier
 
-**Choisissez le runtime selon la puce et le mode de gestion selon le site.** Un serveur RTX et un Jetson peuvent utiliser `RUNTIME-NVIDIA`, chacun avec son propre moteur TensorRT. Le centre peut piloter le serveur pendant que le Jetson exécute sa configuration locale.
+<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
+<strong>Une seule plateforme EasyAIoT couvre tout le spectre de calcul, du boîtier edge à faible coût à la carte d'inférence centrale.</strong> La plateforme gère l'intégration des équipements, la conversion des modèles, l'orchestration des tâches, les alertes et l'exploitation ; les runtimes dédiés à chaque puce placent le décodage, le prétraitement et l'inférence directement sur le matériel correspondant. Vous ne maintenez pas une pile métier distincte par puce : choisissez selon le calcul, la consommation, le réseau et les exigences de localisation, puis passez progressivement du mode autonome au cluster à mesure que l'activité grandit.
+</p>
 
 | Puce / plateforme | Runtime et modèle | Capacités clés | Valeur métier et scénarios typiques |
 | :-- | :-- | :-- | :-- |
@@ -95,13 +95,9 @@ La plateforme comprend notamment les modules <strong>WEB, APP, DEVICE, EDGE, SEN
 | **NVIDIA GPU** (RTX 2080 Ti / 3090 / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA` ; TensorRT `.engine` | Décodage matériel NVDEC, prétraitement CUDA fusionné, TensorRT + CUDA Graph | Mise à niveau de serveurs/postes GPU existants ; inférence multi-flux à haute puissance et haute précision, déploiement privé |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack ; `.engine` TensorRT construit sur le boîtier | Pipeline local `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` | Robotique, drones, inspection mobile et sites à réseau faible ; données confinées au boîtier, faible latence, tolérance aux coupures |
 
-**Tâches C++ de VIDEO**
-
-| Runtime cible | Tâches | Exécution |
-| :-- | :-- | :-- |
-| Générique `RUNTIME` | Temps réel, capture, patrouille | En local, automatique ou nœud désigné |
-| Rockchip RK3568 / RK3576 / RK3588 | Temps réel, capture, patrouille | En local ou sur un nœud désigné |
-| Sophon BM1684 / BM1688, NVIDIA, Ascend | Temps réel uniquement | En local ou sur un nœud désigné |
+<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
+<strong>Valeur métier de la plateforme :</strong> une base métier WEB/VIDEO/DEVICE unique et un flux unique d'export de modèles et d'orchestration des tâches masquent les différences de SDK, de décodage et d'inférence entre puces. Les nouveaux sites choisissent leur puce selon le coût, la consommation, la puissance de calcul et la conformité ; toute extension ou tout remplacement matériel ultérieur ne demande pas de refaire les applications métier. Exporter une fois un modèle, le convertir pour la puce cible, planifier les tâches et agréger les alertes de manière uniforme réduit nettement les coûts d'intégration, d'exploitation et de migration des déploiements multi-puces.
+</p>
 
 ### 🏆 Certificats
 

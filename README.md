@@ -43,12 +43,10 @@ Product introduction, feature overview, four hardware tiers, installer downloads
 
 ## 🏗️ Platform Architecture
 
-**Each device runs the RUNTIME module and model that match its chip.** The same GPU host can receive tasks from a central scheduler or run tasks that operators manage on site.
-
-- **Centrally scheduled servers.** Operators create tasks in the central WEB console. VIDEO uses `iot-node` and the node agent to send configuration and start or stop inference. Servers report status and alerts to the center.
-- **Independent edge devices.** A local service starts RUNTIME with the cameras and models configured on the device. The device can run on its own and optionally [report heartbeats and alerts](#architecture-deployment). Reporting alone requires neither a local VIDEO installation nor the cluster agent that accepts tasks.
-
-A site appliance can also run WEB, VIDEO and RUNTIME together so operators can manage tasks on site. All three arrangements can coexist in one deployment.
+<p style="font-size: 15px; line-height: 1.8; color: #333; margin: 15px 0;">
+<strong>One EasyAIoT platform for multiple chip families.</strong> Devices, models, algorithm tasks, and alerts are managed in one place. Each chip uses its matching runtime and model artifacts.
+EasyAIoT unifies field devices, edge execution, platform intelligence, and business applications on a shared data and event foundation. Models, tasks, configurations, and control commands flow downward, while video, telemetry, inference results, and alerts return centrally—forming a complete loop from sensing and inference to assessment, alerting, and action.
+</p>
 
 <div align="center">
     <a href=".image/easyaiot-platform-architecture.png"><img src=".image/easyaiot-platform-architecture.png" width="100%" alt="EasyAIoT unified multi-chip platform architecture"></a>
@@ -78,7 +76,9 @@ The platform comprises core modules including <strong>WEB, APP, DEVICE, EDGE, SE
 
 ### 🧠 Mainstream chip support and business value
 
-**Match the runtime to the chip and choose who manages the tasks.** An RTX server and a Jetson can both run `RUNTIME-NVIDIA`. Each builds its own TensorRT engine. The center can schedule the server while the Jetson runs a local configuration.
+<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 16px 0 8px 0;">
+<strong>One EasyAIoT platform spans the full compute spectrum—from low-cost edge boxes to central inference cards.</strong> The platform handles device onboarding, model conversion, task orchestration, alerts, and operations; chip-specific runtimes push decoding, preprocessing, and inference onto each chip's hardware. You do not maintain separate business stacks for each chip: choose by compute, power, network, and localization requirements, then scale smoothly from standalone to cluster as the business grows.
+</p>
 
 | Chip / platform | Runtime & model | Core capabilities | Business value & typical scenarios |
 | :-- | :-- | :-- | :-- |
@@ -95,13 +95,9 @@ The platform comprises core modules including <strong>WEB, APP, DEVICE, EDGE, SE
 | **NVIDIA GPU** (RTX 2080 Ti / 3090 / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA`; TensorRT `.engine` | NVDEC hardware decode, fused CUDA preprocessing, TensorRT + CUDA Graph | Upgrade existing GPU servers/workstations; high-compute, high-accuracy multi-stream inference and on-premises deployment |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack; on-box TensorRT `.engine` | On-device `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` pipeline | Robotics, drones, mobile inspection, and weak-network sites; data stays on-box, low latency, network-resilient |
 
-**VIDEO C++ algorithm tasks**
-
-| Runtime target | Task types | Placement |
-| :-- | :-- | :-- |
-| Generic `RUNTIME` | Real-time, snapshot, patrol | Local, automatic or specific node |
-| Rockchip RK3568 / RK3576 / RK3588 | Real-time, snapshot, patrol | Local or specific node |
-| Sophon BM1684 / BM1688, NVIDIA, Ascend | Real-time only | Local or specific node |
+<p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
+<strong>Platform-level business value:</strong> One WEB/VIDEO/DEVICE business foundation plus one model-export and task-orchestration workflow abstracts away differences in SDKs, decoding, and inference across chips. New sites choose silicon by cost, power, compute, and compliance; later expansion or hardware replacement requires no rebuild of business systems. Export models once, convert for the target chip, schedule tasks uniformly, and aggregate alerts centrally—significantly lowering integration, operations, and migration costs for mixed-chip deployments.
+</p>
 
 ### 🏆 Certificates
 
