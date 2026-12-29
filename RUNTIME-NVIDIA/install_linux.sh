@@ -73,6 +73,9 @@ remove_task() {
 }
 
 case "$ACTION" in
+  edge-check|edge-enable|edge-status|edge-disable)
+    exec bash "$ROOT/../RUNTIME/scripts/install_edge_agent.sh" nvidia "$CONFIG_DIR" "$SERVICE" "$@"
+    ;;
   build) build ;;
   preflight) bash "$ROOT/scripts/nvidia_preflight.sh" ;;
   install)
@@ -100,6 +103,8 @@ case "$ACTION" in
   help|-h|--help)
     cat <<EOF
 RUNTIME-NVIDIA 独立部署
+  edge-check|edge-enable <edge.json>   校验或启用「边缘计算」MQTT 纳管
+  edge-status|edge-disable             查看或停用纳管服务
   $0 preflight
   $0 build
   $0 install <config.ini> [task-name]

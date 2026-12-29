@@ -7,6 +7,7 @@
 #   ./install_linux.sh build        # 编译（TTY 下可选本机 conda / Docker）
 #   ./install_linux.sh status       # 检查二进制与依赖
 #
+#   ./install_linux.sh edge-check|edge-enable <edge.json>  # 纳管本机独立 INI 任务
 # 环境变量:
 #   EASYAIOT_RUNTIME_SKIP=1              # 跳过（供上层脚本探测）
 #   EASYAIOT_RUNTIME_REQUIRED=1          # 失败时以非 0 退出（由调用方决定）
@@ -1354,6 +1355,9 @@ main() {
   fi
 
   case "$cmd" in
+    edge-check|edge-enable|edge-status|edge-disable)
+      exec bash "$ROOT/scripts/install_edge_agent.sh" generic "${EASYAIOT_RUNTIME_INSTALL_DIR:-/opt/easyaiot/RUNTIME}/config" "" "$@"
+      ;;
     install|build|update|compile)
       if [[ "$cmd" == "compile" ]]; then
         BUILD_MODE=host

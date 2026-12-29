@@ -19,6 +19,8 @@ $module
   run <任务.ini>                   前台运行单路实时任务
   install <任务.ini> [任务名]      编译并安装 systemd 任务
   add <任务名> <任务.ini>          增加 systemd 任务
+  edge-check|edge-enable <edge.json>   校验或启用「边缘计算」MQTT 纳管
+  edge-status|edge-disable             查看或停用纳管服务
   start|stop|restart|status <任务名>
   logs|verify|remove <任务名>
 USAGE
@@ -101,6 +103,7 @@ deploy() {
 }
 
 case "${1:-help}" in
+    edge-check|edge-enable|edge-status|edge-disable) exec bash "$base/../RUNTIME/scripts/install_edge_agent.sh" ascend310b "$configs" "$service" "$@" ;;
     help|-h|--help) usage ;;
     preflight) preflight "${2:-0}" ;;
     build) shift; bash "$base/scripts/build_linux.sh" "$@" ;;

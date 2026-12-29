@@ -2306,6 +2306,7 @@ show_help() {
     echo "  rk3588 [子命令] [任务清单或任务ID] - RK3588 盒子独立部署（不依赖其他模块）"
     echo "  bm1684 [子命令] [参数] - BM1684 独立部署"
     echo "  bm1688 [子命令] [参数] - BM1688 盒子独立部署（不依赖其他模块）"
+    echo "  芯片盒子可在安装任务后单独执行 edge-check / edge-enable <edge.json>，或 edge-status / edge-disable"
     echo "  nvidia [子命令] [参数] - NVIDIA 盒子独立部署（不依赖其他模块）"
     echo "  ascend310b [子命令] [参数] - 昇腾 310B 独立部署"
     echo "  ascend310p [子命令] [参数] - 昇腾 310P 独立部署"
@@ -2466,7 +2467,7 @@ run_sophon_module() {
         return 1
     fi
     case "$bm_cmd" in
-        install|add|remove|preflight|build|start|stop|restart|status|clean|help|-h|--help)
+        install|add|remove|preflight|build|start|stop|restart|status|clean|edge-check|edge-enable|edge-status|edge-disable|help|-h|--help)
             print_section "RUNTIME-${chip} 盒子独立部署（${bm_cmd}）"
             print_info "仅处理 ${chip} 硬件运行时，不启动其他 EasyAIoT 模块，也不会回退 ONNX/CPU"
             (cd "$PROJECT_ROOT" && bash "$bm_script" "$bm_cmd" "$@")
@@ -2490,7 +2491,7 @@ run_nvidia_module() {
         return 1
     fi
     case "$nvidia_cmd" in
-        install|add|remove|preflight|build|start|stop|restart|status|clean|help|-h|--help)
+        install|add|remove|preflight|build|start|stop|restart|status|clean|edge-check|edge-enable|edge-status|edge-disable|help|-h|--help)
             print_section "RUNTIME-NVIDIA 盒子独立部署（${nvidia_cmd}）"
             print_info "仅处理 NVIDIA 硬件运行时，不启动其他模块，也不会回退 ONNX/CPU/软件解码"
             (cd "$PROJECT_ROOT" && bash "$nvidia_script" "$nvidia_cmd" "$@")
@@ -2705,7 +2706,7 @@ main() {
             bash "${PROJECT_ROOT}/RUNTIME-ASCEND-310P/install_linux.sh" "${@:2}"
             ;;
         ascend300v|ascend-300v|runtime-ascend-300v|atlas300v|atlas-300v)
-            bash "${PROJECT_ROOT}/RUNTIME-ASCEND-310P/install_linux.sh" "${@:2}"
+            EASYAIOT_ASCEND_EDGE_TARGET=ascend300v bash "${PROJECT_ROOT}/RUNTIME-ASCEND-310P/install_linux.sh" "${@:2}"
             ;;
         ascend300iduo|ascend-300iduo|ascend-300i-duo|ascend300i|runtime-ascend-300i-duo|runtime-ascend-300iduo|atlas300i-duo|atlas-300i-duo|atlas300iduo)
             bash "${PROJECT_ROOT}/RUNTIME-ASCEND-300I-DUO/install_linux.sh" "${@:2}"
@@ -2724,7 +2725,7 @@ main() {
                 ascend300iduo) chip=300I-DUO ;;
                 *) print_error "不支持的昇腾运行时: $target"; return 1 ;;
             esac
-            bash "${PROJECT_ROOT}/RUNTIME-ASCEND-${chip}/install_linux.sh" "${@:2}"
+            EASYAIOT_ASCEND_EDGE_TARGET="$target" bash "${PROJECT_ROOT}/RUNTIME-ASCEND-${chip}/install_linux.sh" "${@:2}"
             ;;
         mobile|移动端)
             run_mobile_module "${@:2}"

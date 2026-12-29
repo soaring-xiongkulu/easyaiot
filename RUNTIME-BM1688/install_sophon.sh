@@ -98,6 +98,9 @@ remove_task() {
 }
 
 case "$ACTION" in
+  edge-check|edge-enable|edge-status|edge-disable)
+    exec bash "$ROOT/../RUNTIME/scripts/install_edge_agent.sh" "$CHIP" "$CONFIG_DIR" "$SERVICE" "$@"
+    ;;
   build) build ;;
   preflight) bash "$ROOT/scripts/${CHIP}_preflight.sh" ;;
   install)
@@ -125,6 +128,8 @@ case "$ACTION" in
   help|-h|--help)
     cat <<EOF
 $MODULE 独立部署
+  edge-check|edge-enable <edge.json>   校验或启用「边缘计算」MQTT 纳管
+  edge-status|edge-disable             查看或停用纳管服务
   $ENTRY preflight
   $ENTRY build
   sudo $ENTRY install <config.ini> [task-name]
