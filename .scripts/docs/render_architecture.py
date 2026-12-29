@@ -348,14 +348,15 @@ def platform():
                 c.text(1683, top + 27 + j * 28, line, 19, limit=224)
             if i:
                 c.line([(1506, top), (1899, top)], BORDER, 1)
-    c.arrow([(404, 883), (404, 987)])
-    c.text(428, 917, "任务、模型与配置下发", 24, True)
-    c.text(428, 954, "中心统一调度算力服务器", 20)
-    c.arrow([(1103, 987), (1103, 883)], dashed=True)
-    c.text(1079, 917, "推理结果与告警回传", 24, True, align="right")
-    c.text(1079, 954, "独立盒子本地运行，按需上报", 20, align="right")
-    c.text(1491, 919, "视频与设备数据", 24, True)
-    c.text(1491, 956, "媒体流 → SRS    遥测 → EMQX", 20)
+    for x, upstream, title, detail in [
+        (210, False, "任务、模型与配置下发", "中心统一调度算力服务器"),
+        (655, True, "推理结果与告警回传", "独立盒子本地运行，按需上报"),
+        (1100, True, "视频与设备数据", "媒体流 → SRS    遥测 → EMQX"),
+    ]:
+        platform_edge = [(x, 883), (x, 987)]
+        c.arrow(platform_edge[::-1] if upstream else platform_edge, dashed=upstream)
+        c.text(x + 24, 917, title, 24, True, 330)
+        c.text(x + 24, 954, detail, 20, limit=330)
     c.rect(44, 987, 1872, 611, BODY, BORDER)
     c.text(65, 1017, "边缘执行与设备接入", 27, True)
     for i, node in enumerate(
