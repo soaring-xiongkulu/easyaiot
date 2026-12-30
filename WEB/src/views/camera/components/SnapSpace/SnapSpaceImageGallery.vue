@@ -61,7 +61,7 @@
         :loading="loading"
         :pagination="paginationProp"
         :row-selection="rowSelection"
-        :row-key="(record: SnapImage) => record.object_name"
+        row-key="id"
         size="middle"
         :scroll="{ y: 'calc(100vh - 360px)' }"
       >
@@ -204,7 +204,7 @@ const searchKeyword = ref('');
 const sourceFilter = ref<SnapImageSource | ''>('');
 const dateRange = ref<[string, string] | null>(null);
 const activeQuickDate = ref<QuickDateKey | ''>('');
-const selectedRowKeys = ref<string[]>([]);
+const selectedRowKeys = ref<number[]>([]);
 const page = ref(1);
 const pageSize = ref(20);
 const total = ref(0);
@@ -215,7 +215,7 @@ const analysisItem = ref<SnapImage | null>(null);
 const batchOpen = ref(false);
 
 const selectedImages = computed(() =>
-  imageList.value.filter((item) => selectedRowKeys.value.includes(item.object_name)),
+  imageList.value.filter((item) => selectedRowKeys.value.includes(item.id)),
 );
 
 const paginationProp = computed(() => {
@@ -236,7 +236,7 @@ const paginationProp = computed(() => {
 const rowSelection = computed(() => ({
   selectedRowKeys: selectedRowKeys.value,
   onChange: (keys: (string | number)[]) => {
-    selectedRowKeys.value = keys.map(String);
+    selectedRowKeys.value = keys.map(Number);
   },
 }));
 
@@ -384,7 +384,7 @@ const isAllSelected = computed(() => {
 function handleSelectAll() {
   selectedRowKeys.value = isAllSelected.value
     ? []
-    : imageList.value.map((item) => item.object_name);
+    : imageList.value.map((item) => item.id);
 }
 
 async function handleDownload(record: SnapImage) {
@@ -435,31 +435,31 @@ async function handleDownload(record: SnapImage) {
 }
 
 async function handleDelete(record: SnapImage) {
-  if (!props.spaceId) return;
-  try {
-    await deleteSnapImages(props.spaceId, [record.object_name]);
-    createMessage.success('删除成功');
-    if (previewItem.value?.object_name === record.object_name) {
-      previewOpen.value = false;
-      previewItem.value = null;
-    }
-    loadImageList();
-  } catch (error: unknown) {
-    console.error('删除失败', error);
-    createMessage.error('删除失败');
-  }
+  await deleteImages([record.id]);
 }
 
 async function handleBatchDelete() {
-  if (!props.spaceId || selectedRowKeys.value.length === 0) return;
+  await deleteImages(selectedRowKeys.value);
+}
+
+async function deleteImages(ids: number[]) {
+  if (!props.spaceId || ids.length === 0) return;
   try {
-    await deleteSnapImages(props.spaceId, selectedRowKeys.value);
-    createMessage.success(`成功删除 ${selectedRowKeys.value.length} 张图片`);
+    const result = await deleteSnapImages(props.spaceId, ids);
+    if (result.failed_count > 0) {
+      createMessage.warning(`成功删除 ${result.deleted_count} 张，${result.failed_count} 张删除失败`);
+    } else {
+      createMessage.success(`成功删除 ${result.deleted_count} 张图片`);
+    }
+    if (previewItem.value && ids.includes(previewItem.value.id)) {
+      previewOpen.value = false;
+      previewItem.value = null;
+    }
     selectedRowKeys.value = [];
-    loadImageList();
+    await loadImageList();
   } catch (error: unknown) {
-    console.error('批量删除失败', error);
-    createMessage.error('批量删除失败');
+    console.error('删除失败', error);
+    createMessage.error('删除失败');
   }
 }
 

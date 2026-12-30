@@ -568,7 +568,7 @@ export const cleanupDeviceStorage = (device_id: string) => {
 export type SnapImageSource = 'snap' | 'frame' | 'algorithm';
 
 export interface SnapImage {
-  id?: number;
+  id: number;
   object_name: string;
   filename: string;
   size: number;
@@ -615,8 +615,8 @@ export const getSnapImageList = (space_id: number, params: {
 /**
  * 批量删除抓拍图片
  */
-export const deleteSnapImages = (space_id: number, object_names: string[]) => {
-  return commonApi('delete', `${SNAP_PREFIX}/space/${space_id}/images`, { object_names });
+export const deleteSnapImages = (space_id: number, image_ids: number[]) => {
+  return commonApi('delete', `${SNAP_PREFIX}/space/${space_id}/images`, { image_ids });
 };
 
 /**
