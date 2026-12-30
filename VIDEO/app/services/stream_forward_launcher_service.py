@@ -664,7 +664,7 @@ def _build_stream_forward_deploy_env(
             env['LD_LIBRARY_PATH'] = REMOTE_RUNTIME_LD_LIBRARY_PATH
         else:
             runtime_target = resolve_runtime_target(task)
-            if runtime_target in ASCEND_RUNTIME_TARGETS:
+            if runtime_target in ASCEND_RUNTIME_TARGETS or runtime_target in ('amd', 'amd-npu'):
                 runtime_target = 'generic'
             env['EASYAIOT_RUNTIME_TARGET'] = runtime_target
             env['RUNTIME_BIN'] = resolve_runtime_bin(task, runtime_target=runtime_target)
@@ -674,7 +674,7 @@ def _build_stream_forward_deploy_env(
                 env['RUNTIME_PREFER_GPU'] = 'false'
             lib_path = runtime_library_path_env(runtime_target)
             if lib_path:
-                if runtime_target in ('rk3568', 'rk3576', 'rk3588', 'bm1684', 'bm1688', 'nvidia'):
+                if runtime_target in ('rk3568', 'rk3576', 'rk3588', 'bm1684', 'bm1688', 'nvidia', 'amd', 'amd-npu'):
                     env['LD_LIBRARY_PATH'] = lib_path
                 else:
                     existing = (env.get('LD_LIBRARY_PATH') or '').strip()
@@ -1696,7 +1696,8 @@ def start_stream_forward_task(task_id: int):
         try:
             runtime_target = resolve_runtime_target(task)
             ensure_runtime_bin_ready(
-                task, runtime_target='generic' if runtime_target in ASCEND_RUNTIME_TARGETS else runtime_target,
+                task,
+                runtime_target='generic' if runtime_target in ASCEND_RUNTIME_TARGETS or runtime_target in ('amd', 'amd-npu') else runtime_target,
             )
         except Exception as e:
             # 桌面预构建镜像不一定携带 RUNTIME；worker 会自动退回已有 FFmpeg native relay。

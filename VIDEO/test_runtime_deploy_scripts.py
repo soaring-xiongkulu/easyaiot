@@ -248,6 +248,96 @@ class RuntimeComposeMountTest(unittest.TestCase):
             )
 
 
+class AmdComposeMountTest(unittest.TestCase):
+    def _prepare_tree(self, root: Path):
+        script = root / 'VIDEO' / 'scripts' / 'ensure_runtime_cpp.sh'
+        script.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(VIDEO_DIR / 'scripts' / script.name, script)
+        gpu_module = root / 'RUNTIME-AMD-GPU'
+        _write_executable(gpu_module / 'build' / 'RUNTIME')
+        (gpu_module / 'models').mkdir(parents=True)
+        (gpu_module / 'models' / 'coco.names').write_text('person\n', encoding='utf-8')
+        npu_module = root / 'RUNTIME-AMD-NPU'
+        _write_executable(npu_module / 'build' / 'RUNTIME')
+        (npu_module / 'models').mkdir(parents=True)
+        (npu_module / 'models' / 'coco.names').write_text('person\n', encoding='utf-8')
+        runtime_repo = root / 'RUNTIME'
+        (runtime_repo / 'scripts').mkdir(parents=True)
+        (runtime_repo / 'scripts' / 'ensure_onnx_model.py').write_text('', encoding='utf-8')
+        deps = root / 'rtamd-deps'
+        for relative in ('ort/lib', 'rocm/lib', 'rocm/lib/migraphx/lib', 'miopen/lib'):
+            (deps / relative).mkdir(parents=True)
+        npu_deps = npu_module / 'deps' / 'ryzenai'
+        (npu_deps / 'deployment' / 'lib').mkdir(parents=True)
+        (npu_deps / 'voe-4.0-linux_x86_64').mkdir(parents=True)
+        gufo = root / 'gufo-runtime'
+        (gufo / 'rln8-hipblaslt-gfx1150-gfx1151' / 'lib').mkdir(parents=True)
+        return script, gpu_module, npu_module, runtime_repo, deps, npu_deps, gufo
+
+    def test_amd_wire_mounts_gpu_and_npu_runtime_deps_and_devices(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script, gpu_module, npu_module, runtime_repo, deps, npu_deps, gufo = self._prepare_tree(root)
+            env = {
+                **os.environ,
+                'EASYAIOT_ROOT': str(root),
+                'EASYAIOT_RUNTIME_TARGET': 'amd-npu',
+                'EASYAIOT_AMD_DEPS_DIR': str(deps),
+                'EASYAIOT_AMD_NPU_DEPS_DIR_HOST': str(npu_deps),
+                'EASYAIOT_AMD_GUFO_RUNTIME': str(gufo),
+            }
+            subprocess.run(['bash', str(script), 'wire'], check=True, env=env, capture_output=True, text=True)
+            override = (root / 'VIDEO' / '.docker-compose.runtime.override.yaml').read_text(encoding='utf-8')
+            env_docker = (root / 'VIDEO' / '.env.docker').read_text(encoding='utf-8')
+            self.assertIn(f'{gpu_module}:/opt/easyaiot/RUNTIME-AMD-GPU:ro', override)
+            self.assertIn(f'{gpu_module}/config:/opt/easyaiot/RUNTIME-AMD-GPU/config:rw', override)
+            self.assertIn(f'{npu_module}:/opt/easyaiot/RUNTIME-AMD-NPU:ro', override)
+            self.assertIn(f'{npu_module}/config:/opt/easyaiot/RUNTIME-AMD-NPU/config:rw', override)
+            self.assertIn(f'{npu_deps}:/opt/easyaiot/ryzenai-deps:ro', override)
+            self.assertIn(f'{deps}:/opt/easyaiot/rtamd-deps:ro', override)
+            self.assertIn(f'{gufo}:/opt/easyaiot/gufo-runtime:ro', override)
+            self.assertIn(f'{runtime_repo}:/opt/easyaiot/RUNTIME:ro', override)
+            self.assertIn('EASYAIOT_RUNTIME_TARGET=amd-npu', override)
+            self.assertIn('RUNTIME_AMD_BIN=/opt/easyaiot/RUNTIME-AMD-GPU/build/RUNTIME', override)
+            self.assertIn('RUNTIME_AMD_CONFIG_DIR=/opt/easyaiot/RUNTIME-AMD-GPU/config', override)
+            self.assertIn('RUNTIME_AMD_CLASSES_PATH=/opt/easyaiot/RUNTIME-AMD-GPU/models/coco.names', override)
+            self.assertIn('RUNTIME_AMD_NPU_BIN=/opt/easyaiot/RUNTIME-AMD-NPU/build/RUNTIME', override)
+            self.assertIn('RUNTIME_AMD_NPU_CONFIG_DIR=/opt/easyaiot/RUNTIME-AMD-NPU/config', override)
+            self.assertIn('RUNTIME_AMD_NPU_CLASSES_PATH=/opt/easyaiot/RUNTIME-AMD-NPU/models/coco.names', override)
+            self.assertIn('EASYAIOT_AMD_DEPS_DIR=/opt/easyaiot/rtamd-deps', override)
+            self.assertIn('EASYAIOT_AMD_NPU_DEPS_DIR=/opt/easyaiot/ryzenai-deps', override)
+            self.assertIn('RUNTIME_AMD_NPU_CONFIG_FILE=/opt/easyaiot/RUNTIME-AMD-NPU/config/vaiml_config.json', override)
+            self.assertIn('RYZEN_AI_INSTALLATION_PATH=/opt/easyaiot/ryzenai-deps', override)
+            self.assertIn('XILINX_XRT=/opt/xilinx/xrt', override)
+            self.assertIn('IPC_LOCK', override)
+            self.assertIn('EASYAIOT_AMD_GUFO_RUNTIME=/opt/easyaiot/gufo-runtime', override)
+            # ROCm/MIGraphX 库由 VIDEO 仅为目标子进程注入 LD_LIBRARY_PATH，
+            # 不写入容器全局环境，避免覆盖 PyTorch ROCm wheel 自带库。
+            self.assertNotIn('LD_LIBRARY_PATH', override)
+            self.assertIn('LIBVA_DRIVER_NAME=radeonsi', override)
+            self.assertIn('EASYAIOT_RUNTIME_TARGET=amd-npu', env_docker)
+            self.assertIn('RUNTIME_AMD_NPU_BIN=/opt/easyaiot/RUNTIME-AMD-NPU/build/RUNTIME', env_docker)
+
+    def test_amd_gpu_wire_uses_gpu_runtime_as_default_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script, gpu_module, _npu_module, _runtime_repo, deps, npu_deps, gufo = self._prepare_tree(root)
+            env = {
+                **os.environ,
+                'EASYAIOT_ROOT': str(root),
+                'EASYAIOT_RUNTIME_TARGET': 'amd',
+                'EASYAIOT_AMD_DEPS_DIR': str(deps),
+                'EASYAIOT_AMD_NPU_DEPS_DIR_HOST': str(npu_deps),
+                'EASYAIOT_AMD_GUFO_RUNTIME': str(gufo),
+            }
+            subprocess.run(['bash', str(script), 'wire'], check=True, env=env, capture_output=True, text=True)
+            override = (root / 'VIDEO' / '.docker-compose.runtime.override.yaml').read_text(encoding='utf-8')
+            self.assertIn('EASYAIOT_RUNTIME_TARGET=amd\n', override)
+            self.assertIn(f'{gpu_module}:/opt/easyaiot/RUNTIME-AMD-GPU:ro', override)
+            self.assertIn('RUNTIME_AMD_BIN=/opt/easyaiot/RUNTIME-AMD-GPU/build/RUNTIME', override)
+            self.assertIn('RUNTIME_AMD_NPU_BIN=/opt/easyaiot/RUNTIME-AMD-NPU/build/RUNTIME', override)
+
+
 class AscendTargetDetectTest(unittest.TestCase):
     def _detect(self, npu_smi_script: str) -> subprocess.CompletedProcess:
         with tempfile.TemporaryDirectory() as tmp:

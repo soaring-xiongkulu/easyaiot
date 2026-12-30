@@ -785,7 +785,7 @@ def _deploy_task_on_remote_node(task_id: int, task: AlgorithmTask) -> Tuple[bool
         env['RUNTIME_BIN'] = remote_bin
         env['EASYAIOT_RUNTIME_TARGET'] = remote_target
         env['LD_LIBRARY_PATH'] = remote_runtime_library_path(remote_target)
-        env['USE_GPU'] = 'true' if remote_target in ('generic', 'nvidia') and getattr(task, 'prefer_gpu', True) else 'false'
+        env['USE_GPU'] = 'true' if remote_target in ('generic', 'nvidia', 'amd', 'amd-npu') and getattr(task, 'prefer_gpu', True) else 'false'
         env['RUNTIME_PREFER_GPU'] = env['USE_GPU']
         if getattr(task, 'runtime_control_port', None):
             task.service_port = int(task.runtime_control_port)

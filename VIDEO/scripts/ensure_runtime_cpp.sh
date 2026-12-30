@@ -8,8 +8,8 @@
 #   bash VIDEO/scripts/ensure_runtime_cpp.sh skip-check
 #
 # 目标芯片:
-#   EASYAIOT_RUNTIME_TARGET=auto|generic|rk3568|rk3576|rk3588|bm1684|bm1688|nvidia|ascend310b|ascend310p|ascend300v|ascend300iduo
-#   auto（默认）识别 RK3568 / RK3576 / RK3588 / BM1684 SoC / BM1688 / NVIDIA / 昇腾 310B、310P、300V 与 300I DUO
+#   EASYAIOT_RUNTIME_TARGET=auto|generic|rk3568|rk3576|rk3588|bm1684|bm1688|nvidia|amd|ascend310b|ascend310p|ascend300v|ascend300iduo
+#   auto（默认）识别 RK3568 / RK3576 / RK3588 / BM1684 SoC / BM1688 / NVIDIA / AMD GPU / 昇腾 310B、310P、300V 与 300I DUO
 #
 # 依赖环境变量（可由调用方设置）:
 #   EASYAIOT_ROOT          仓库根（默认由本脚本推断）
@@ -63,6 +63,8 @@ detect_runtime_target() {
     bm1684|sophon-bm1684|runtime-bm1684|sophgo-bm1684) echo "bm1684"; return 0 ;;
     bm1688|cv186x|sophon-bm1688|runtime-bm1688|sophgo-bm1688) echo "bm1688"; return 0 ;;
     nvidia|runtime-nvidia|tensorrt|nvdec) echo "nvidia"; return 0 ;;
+    amd|runtime-amd|amd-gpu|runtime-amd-gpu|rocm|hip|amdgpu|migraphx) echo "amd"; return 0 ;;
+    amd-npu|runtime-amd-npu|ryzenai|ryzen-ai|vitisai|xdna) echo "amd-npu"; return 0 ;;
     ascend|runtime-ascend)
       probe_ascend_target || { print_error "请明确设置 ascend310b、ascend310p、ascend300v 或 ascend300iduo" >&2; return 1; }
       return 0 ;;
@@ -108,6 +110,20 @@ detect_runtime_target() {
   if [[ -r /proc/device-tree/compatible ]] &&
      tr '\0' ' ' < /proc/device-tree/compatible 2>/dev/null | grep -Eqi 'nvidia,tegra'; then
     echo "nvidia"
+    return 0
+  fi
+  if [[ -e /dev/kfd ]] && compgen -G '/dev/dri/renderD*' >/dev/null 2>&1; then
+    echo "amd"
+    return 0
+  fi
+  if compgen -G '/sys/class/drm/card*/device/vendor' >/dev/null 2>&1 &&
+     grep -qis '^0x1002$' /sys/class/drm/card*/device/vendor 2>/dev/null; then
+    echo "amd"
+    return 0
+  fi
+  if compgen -G '/sys/bus/pci/devices/*/vendor' >/dev/null 2>&1 &&
+     grep -qis '^0x1002$' /sys/bus/pci/devices/*/vendor 2>/dev/null; then
+    echo "amd"
     return 0
   fi
   local detected status
@@ -219,7 +235,7 @@ _set_env_docker_kv_local() {
 # 切换硬件目标时清掉其他硬件运行时遗留的 .env.docker 配置，避免容器继承过期路径。
 _clear_other_hardware_env() {
   local env_file="$1" keep="$2" prefix suffix
-  for prefix in RK3568 RK3576 RK3588 BM1684 BM1688 NVIDIA ASCEND_310B ASCEND_310P ASCEND_300V ASCEND_300I_DUO; do
+  for prefix in RK3568 RK3576 RK3588 BM1684 BM1688 NVIDIA AMD ASCEND_310B ASCEND_310P ASCEND_300V ASCEND_300I_DUO; do
     [[ "$prefix" == "$keep" ]] && continue
     for suffix in BIN CONFIG_DIR CLASSES_PATH MODEL_PATH DEVICE_ID DEVICE_COUNT; do
       _set_env_docker_kv_local "$env_file" "RUNTIME_${prefix}_${suffix}" ""
@@ -236,6 +252,8 @@ wire_runtime_override() {
     wire_sophon_override "$target"
   elif [[ "$target" == "nvidia" ]]; then
     wire_nvidia_override
+  elif [[ "$target" == "amd" || "$target" == "amd-npu" ]]; then
+    wire_amd_runtimes "$target"
   elif [[ "$target" == ascend310b || "$target" == ascend310p || "$target" == ascend300v || "$target" == ascend300iduo ]]; then
     wire_ascend_override "$target"
   else
@@ -498,6 +516,168 @@ wire_nvidia_override() {
     echo "      - RUNTIME_CONFIG_DIR="
   } > "$override_file"
   print_success "已配置 RUNTIME-NVIDIA 容器挂载与 NVIDIA Container Runtime ($override_file)"
+}
+
+wire_amd_runtimes() {
+  local preferred="${1:-amd}"
+  local override_file="${VIDEO_DIR}/.docker-compose.runtime.override.yaml"
+  local env_file="${VIDEO_DIR}/.env.docker"
+  local gpu_dir="${EASYAIOT_ROOT}/RUNTIME-AMD-GPU"
+  local npu_dir="${EASYAIOT_ROOT}/RUNTIME-AMD-NPU"
+  local gpu_bin="${gpu_dir}/build/RUNTIME"
+  local npu_bin="${npu_dir}/build/RUNTIME"
+  local gpu_ready=0 npu_ready=0
+  [[ -x "$gpu_bin" ]] && gpu_ready=1
+  [[ -x "$npu_bin" ]] && npu_ready=1
+  if [[ "$gpu_ready" == "0" && "$npu_ready" == "0" ]]; then
+    rm -f "$override_file"
+    print_warning "AMD GPU/NPU 运行时均未编译（${gpu_bin} / ${npu_bin}），已清理旧挂载配置"
+    return 0
+  fi
+  local target="$preferred"
+  if [[ "$target" != "amd-npu" ]]; then
+    target="amd"
+    if [[ "$gpu_ready" == "0" && "$npu_ready" == "1" ]]; then
+      target="amd-npu"
+      print_warning "RUNTIME-AMD-GPU 未编译，AMD 目标暂使用 RUNTIME-AMD-NPU"
+    fi
+  elif [[ "$npu_ready" == "0" && "$gpu_ready" == "1" ]]; then
+    target="amd"
+    print_warning "RUNTIME-AMD-NPU 未编译，AMD 目标暂使用 RUNTIME-AMD-GPU"
+  fi
+  if [[ ! -f "$env_file" ]]; then
+    if [[ -f "${VIDEO_DIR}/env.example" ]]; then cp "${VIDEO_DIR}/env.example" "$env_file"; else touch "$env_file"; fi
+  fi
+  [[ "$gpu_ready" == "1" ]] && mkdir -p "${gpu_dir}/config"
+  [[ "$npu_ready" == "1" ]] && mkdir -p "${npu_dir}/config"
+  local deps_dir="${EASYAIOT_AMD_DEPS_DIR:-/home/AI600/rtamd-deps}"
+  local npu_deps_dir="${EASYAIOT_AMD_NPU_DEPS_DIR_HOST:-${npu_dir}/deps/ryzenai}"
+  local gufo_dir="${EASYAIOT_AMD_GUFO_RUNTIME:-/home/AI600/gufo/runtime}"
+  if [[ "$gpu_ready" == "1" && ! -d "$deps_dir" ]]; then
+    print_warning "未找到 AMD GPU 依赖目录: $deps_dir；请先执行 RUNTIME-AMD-GPU/install_linux.sh deps"
+  fi
+  if [[ "$npu_ready" == "1" && ! -d "$npu_deps_dir" ]]; then
+    print_warning "未找到 Ryzen AI NPU 依赖目录: $npu_deps_dir；请先执行 RUNTIME-AMD-NPU/scripts/setup_ryzenai_runtime.sh"
+  fi
+  local gpu_container_dir="/opt/easyaiot/RUNTIME-AMD-GPU"
+  local npu_container_dir="/opt/easyaiot/RUNTIME-AMD-NPU"
+  local container_deps="/opt/easyaiot/rtamd-deps"
+  local container_npu_deps="/opt/easyaiot/ryzenai-deps"
+  local container_gufo="/opt/easyaiot/gufo-runtime"
+  local gpu_classes_path="${gpu_container_dir}/models/coco.names"
+  local npu_classes_path="${npu_container_dir}/models/coco.names"
+  local npu_config="${npu_container_dir}/config/vaiml_config.json"
+
+  _set_env_docker_kv_local "$env_file" EASYAIOT_RUNTIME_TARGET "$target"
+  _clear_other_hardware_env "$env_file" AMD
+  if [[ "$gpu_ready" == "1" ]]; then
+    _set_env_docker_kv_local "$env_file" RUNTIME_AMD_BIN "${gpu_container_dir}/build/RUNTIME"
+    _set_env_docker_kv_local "$env_file" RUNTIME_AMD_CONFIG_DIR "${gpu_container_dir}/config"
+    _set_env_docker_kv_local "$env_file" RUNTIME_AMD_CLASSES_PATH "$gpu_classes_path"
+  else
+    _set_env_docker_kv_local "$env_file" RUNTIME_AMD_BIN ""
+    _set_env_docker_kv_local "$env_file" RUNTIME_AMD_CONFIG_DIR ""
+    _set_env_docker_kv_local "$env_file" RUNTIME_AMD_CLASSES_PATH ""
+  fi
+  if [[ "$npu_ready" == "1" ]]; then
+    _set_env_docker_kv_local "$env_file" RUNTIME_AMD_NPU_BIN "${npu_container_dir}/build/RUNTIME"
+    _set_env_docker_kv_local "$env_file" RUNTIME_AMD_NPU_CONFIG_DIR "${npu_container_dir}/config"
+    _set_env_docker_kv_local "$env_file" RUNTIME_AMD_NPU_CLASSES_PATH "$npu_classes_path"
+  else
+    _set_env_docker_kv_local "$env_file" RUNTIME_AMD_NPU_BIN ""
+    _set_env_docker_kv_local "$env_file" RUNTIME_AMD_NPU_CONFIG_DIR ""
+    _set_env_docker_kv_local "$env_file" RUNTIME_AMD_NPU_CLASSES_PATH ""
+  fi
+  _set_env_docker_kv_local "$env_file" EASYAIOT_AMD_DEPS_DIR "$container_deps"
+  _set_env_docker_kv_local "$env_file" EASYAIOT_AMD_NPU_DEPS_DIR "$container_npu_deps"
+  _set_env_docker_kv_local "$env_file" RUNTIME_AMD_NPU_CONFIG_FILE "$npu_config"
+  _set_env_docker_kv_local "$env_file" RUNTIME_AMD_NPU_CACHE_DIR "${npu_container_dir}/config/.vitisai-cache"
+  _set_env_docker_kv_local "$env_file" RUNTIME_AMD_NPU_DEVICE "/dev/accel/accel0"
+  _set_env_docker_kv_local "$env_file" RYZEN_AI_INSTALLATION_PATH "$container_npu_deps"
+  _set_env_docker_kv_local "$env_file" XILINX_XRT "/opt/xilinx/xrt"
+  _set_env_docker_kv_local "$env_file" EASYAIOT_AMD_GUFO_RUNTIME "$container_gufo"
+  _set_env_docker_kv_local "$env_file" RUNTIME_BIN ""
+  _set_env_docker_kv_local "$env_file" RUNTIME_CONFIG_DIR ""
+  _set_env_docker_kv_local "$env_file" USE_GPU "true"
+  _set_env_docker_kv_local "$env_file" RUNTIME_PREFER_GPU "true"
+  _set_env_docker_kv_local "$env_file" GPU_MAX_HW_QUEUES "1"
+
+  local devices_block="" dev
+  for dev in /dev/kfd /dev/dri /dev/accel/accel0; do
+    [[ -e "$dev" ]] || continue
+    devices_block+="      - ${dev}:${dev}"$'\n'
+  done
+  {
+    echo "# Auto-generated by VIDEO/scripts/ensure_runtime_cpp.sh — AMD GPU/NPU 硬件运行时挂载（默认 target=${target}）"
+    echo "services:"
+    echo "  video-service:"
+    if [[ -n "${EASYAIOT_RUNTIME_VIDEO_IMAGE:-}" ]]; then
+      echo "    image: ${EASYAIOT_RUNTIME_VIDEO_IMAGE}"
+    fi
+    echo "    security_opt:"
+    echo "      - seccomp:unconfined"
+    echo "    cap_add:"
+    echo "      - IPC_LOCK"
+    echo "    ulimits:"
+    echo "      memlock:"
+    echo "        soft: -1"
+    echo "        hard: -1"
+    echo "    volumes:"
+    if [[ "$gpu_ready" == "1" ]]; then
+      echo "      - ${gpu_dir}:${gpu_container_dir}:ro"
+      echo "      - ${gpu_dir}/config:${gpu_container_dir}/config:rw"
+    fi
+    if [[ "$npu_ready" == "1" ]]; then
+      echo "      - ${npu_dir}:${npu_container_dir}:ro"
+      echo "      - ${npu_dir}/config:${npu_container_dir}/config:rw"
+    fi
+    if [[ -d "$deps_dir" ]]; then echo "      - ${deps_dir}:${container_deps}:ro"; fi
+    if [[ -d "$npu_deps_dir" ]]; then echo "      - ${npu_deps_dir}:${container_npu_deps}:ro"; fi
+    if [[ -d /opt/xilinx/xrt ]]; then echo "      - /opt/xilinx/xrt:/opt/xilinx/xrt:ro"; fi
+    if [[ -d "$gufo_dir" ]]; then echo "      - ${gufo_dir}:${container_gufo}:ro"; fi
+    if [[ -d "${EASYAIOT_ROOT}/RUNTIME" ]] && [[ -f "${EASYAIOT_ROOT}/RUNTIME/scripts/ensure_onnx_model.py" ]]; then
+      echo "      - ${EASYAIOT_ROOT}/RUNTIME:/opt/easyaiot/RUNTIME:ro"
+    fi
+    if [[ -n "$devices_block" ]]; then
+      echo "    devices:"
+      printf '%s' "$devices_block"
+    else
+      print_warning "未检测到 AMD 设备节点（/dev/kfd、/dev/dri、/dev/accel/accel0）"
+    fi
+    echo "    environment:"
+    echo "      - EASYAIOT_RUNTIME_TARGET=${target}"
+    if [[ "$gpu_ready" == "1" ]]; then
+      echo "      - RUNTIME_AMD_BIN=${gpu_container_dir}/build/RUNTIME"
+      echo "      - RUNTIME_AMD_CONFIG_DIR=${gpu_container_dir}/config"
+      echo "      - RUNTIME_AMD_CLASSES_PATH=${gpu_classes_path}"
+    else
+      echo "      - RUNTIME_AMD_BIN="
+    fi
+    if [[ "$npu_ready" == "1" ]]; then
+      echo "      - RUNTIME_AMD_NPU_BIN=${npu_container_dir}/build/RUNTIME"
+      echo "      - RUNTIME_AMD_NPU_CONFIG_DIR=${npu_container_dir}/config"
+      echo "      - RUNTIME_AMD_NPU_CLASSES_PATH=${npu_classes_path}"
+    else
+      echo "      - RUNTIME_AMD_NPU_BIN="
+    fi
+    echo "      - EASYAIOT_AMD_DEPS_DIR=${container_deps}"
+    echo "      - EASYAIOT_AMD_NPU_DEPS_DIR=${container_npu_deps}"
+    echo "      - RUNTIME_AMD_NPU_CONFIG_FILE=${npu_config}"
+    echo "      - RUNTIME_AMD_NPU_CACHE_DIR=${npu_container_dir}/config/.vitisai-cache"
+    echo "      - RUNTIME_AMD_NPU_DEVICE=/dev/accel/accel0"
+    echo "      - RYZEN_AI_INSTALLATION_PATH=${container_npu_deps}"
+    echo "      - XILINX_XRT=/opt/xilinx/xrt"
+    echo "      - EASYAIOT_AMD_GUFO_RUNTIME=${container_gufo}"
+    echo "      - RUNTIME_BIN="
+    echo "      - RUNTIME_CONFIG_DIR="
+    echo "      - USE_GPU=true"
+    echo "      - RUNTIME_PREFER_GPU=true"
+    echo "      - LIBVA_DRIVER_NAME=radeonsi"
+    echo "      - AI_DECODE_HWACCEL=vaapi"
+    echo "      - FFMPEG_HWACCEL=auto"
+    echo "      - GPU_MAX_HW_QUEUES=1"
+  } > "$override_file"
+  print_success "已配置 AMD 运行时容器挂载（GPU=$gpu_ready NPU=$npu_ready 默认=${target}: $override_file）"
 }
 
 ascend_runtime_module_suffix() {
@@ -802,6 +982,43 @@ ensure_nvidia_runtime() {
   wire_nvidia_override
 }
 
+ensure_amd_runtime() {
+  local target="${1:-amd}"
+  local module_name="RUNTIME-AMD-GPU"
+  if [[ "$target" == "amd-npu" ]]; then
+    module_name="RUNTIME-AMD-NPU"
+  fi
+  local module_dir="${EASYAIOT_ROOT}/${module_name}"
+  local runtime_install="${module_dir}/install_linux.sh"
+  local runtime_bin="${module_dir}/build/RUNTIME"
+  if [[ ! -f "$runtime_install" ]]; then
+    print_warning "未找到 $runtime_install，跳过 ${module_name} 编译"
+    return 0
+  fi
+  if [[ "${EASYAIOT_RUNTIME_PREINSTALLED:-0}" == "1" ]] || [[ -x "$runtime_bin" ]]; then
+    print_info "检测到 ${module_name} 已编译，仅配置 VIDEO 容器挂载..."
+    wire_amd_runtimes "$target"
+    return 0
+  fi
+  local desc="VAAPI 硬解 + HIP 预处理 + MIGraphX GPU 推理 + VAAPI 硬编"
+  if [[ "$target" == "amd-npu" ]]; then
+    desc="VAAPI 硬解 + HIP 预处理 + VitisAI NPU 推理 + VAAPI 硬编"
+  fi
+  print_info "编译 ${module_name}（${desc}）..."
+  local rt_log="${EASYAIOT_ROOT}/.scripts/docker/logs/runtime_$(echo "${module_name}" | tr '[:upper:]' '[:lower:]')_$(date +%Y%m%d_%H%M%S).log"
+  mkdir -p "$(dirname "$rt_log")" 2>/dev/null || true
+  print_info "${module_name} 编译日志: ${rt_log}"
+  if ! bash "$runtime_install" build 2>&1 | tee "$rt_log"; then
+    print_error "${module_name} 编译失败；不会回退到 ONNX/CPU/软件编解码"
+    print_error "完整日志: ${rt_log}"
+    tail -n 80 "$rt_log" 2>/dev/null | while IFS= read -r line; do print_error "  ${line}"; done || true
+    rm -f "${VIDEO_DIR}/.docker-compose.runtime.override.yaml"
+    if [[ "${EASYAIOT_RUNTIME_REQUIRED:-0}" == "1" ]]; then return 1; fi
+    return 0
+  fi
+  wire_amd_runtimes "$target"
+}
+
 ensure_runtime_cpp() {
   if [[ "$(uname -s)" != "Linux" ]]; then
     print_warning "当前系统 $(uname -s) 非 Linux：跳过 RUNTIME（C++/CUDA）一键编译。mac/Windows 请使用普通算法任务，或自行交叉编译。"
@@ -818,6 +1035,7 @@ ensure_runtime_cpp() {
     rk3568|rk3576|rk3588) ensure_rockchip_runtime "$target"; return 0 ;;
     bm1684|bm1688) ensure_sophon_runtime "$target"; return ;;
     nvidia) ensure_nvidia_runtime; return 0 ;;
+    amd|amd-npu) ensure_amd_runtime "$target"; return 0 ;;
     ascend310b|ascend310p|ascend300v|ascend300iduo) ensure_ascend_runtime "$target"; return ;;
   esac
 

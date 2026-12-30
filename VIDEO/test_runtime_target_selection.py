@@ -35,6 +35,15 @@ class RuntimeTargetParsingTest(unittest.TestCase):
         self.assertEqual(rcs.parse_runtime_target('TensorRT'), 'nvidia')
         self.assertEqual(rcs.parse_runtime_target('generic'), 'generic')
         self.assertEqual(rcs.parse_runtime_target('onnx'), 'generic')
+        self.assertEqual(rcs.parse_runtime_target('amd'), 'amd')
+        self.assertEqual(rcs.parse_runtime_target('runtime-amd'), 'amd')
+        self.assertEqual(rcs.parse_runtime_target('amd-gpu'), 'amd')
+        self.assertEqual(rcs.parse_runtime_target('ROCm'), 'amd')
+        self.assertEqual(rcs.parse_runtime_target('migraphx'), 'amd')
+        self.assertEqual(rcs.parse_runtime_target('amd-npu'), 'amd-npu')
+        self.assertEqual(rcs.parse_runtime_target('runtime-amd-npu'), 'amd-npu')
+        self.assertEqual(rcs.parse_runtime_target('RyzenAI'), 'amd-npu')
+        self.assertEqual(rcs.parse_runtime_target('vitisai'), 'amd-npu')
 
     def test_parse_unknown_target_fails_loudly(self):
         with self.assertRaises(ValueError):
@@ -54,6 +63,10 @@ class RuntimeTargetParsingTest(unittest.TestCase):
         self.assertEqual(rcs.runtime_bin_env_key('rk3588'), 'RUNTIME_RK3588_BIN')
         self.assertEqual(rcs.runtime_bin_env_key('bm1688'), 'RUNTIME_BM1688_BIN')
         self.assertEqual(rcs.runtime_bin_env_key('nvidia'), 'RUNTIME_NVIDIA_BIN')
+        self.assertEqual(rcs.runtime_module_name('amd'), 'RUNTIME-AMD-GPU')
+        self.assertEqual(rcs.runtime_module_name('amd-npu'), 'RUNTIME-AMD-NPU')
+        self.assertEqual(rcs.runtime_bin_env_key('amd'), 'RUNTIME_AMD_BIN')
+        self.assertEqual(rcs.runtime_bin_env_key('amd-npu'), 'RUNTIME_AMD_NPU_BIN')
         self.assertEqual(rcs.runtime_bin_env_key('generic'), 'RUNTIME_BIN')
 
 
@@ -131,6 +144,37 @@ class RuntimeTargetResolutionTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '只开放实时'):
                 rcs.validate_runtime_task_policy('bm1684', 'snap', policy)
 
+    def test_auto_detects_amd_gpu_from_kfd_and_render_node(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            kfd = Path(tmp) / 'kfd'
+            dri = Path(tmp) / 'dri'
+            dri.mkdir()
+            (dri / 'renderD128').write_text('', encoding='utf-8')
+            with patch.dict(os.environ, {}, clear=True), patch.object(rcs, '_AMD_KFD_DEVICE', kfd), \
+                    patch.object(rcs, '_AMD_DRI_DIR', dri), patch.object(rcs, '_AMD_DRM_ROOT', Path(tmp) / 'drm'), \
+                    patch.object(rcs, '_AMD_PCI_ROOT', Path(tmp) / 'pci'):
+                self.assertFalse(rcs._host_is_amd())
+                kfd.write_text('', encoding='utf-8')
+                self.assertTrue(rcs._host_is_amd())
+                self.assertEqual(rcs.resolve_runtime_target(None, 'auto'), 'amd')
+
+    def test_auto_detects_amd_gpu_from_pci_vendor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            card = Path(tmp) / 'drm' / 'card0' / 'device'
+            card.mkdir(parents=True)
+            (card / 'vendor').write_text('0x1002\n', encoding='ascii')
+            with patch.dict(os.environ, {}, clear=True), patch.object(rcs, '_AMD_KFD_DEVICE', Path(tmp) / 'kfd'), \
+                    patch.object(rcs, '_AMD_DRI_DIR', Path(tmp) / 'dri'), \
+                    patch.object(rcs, '_AMD_DRM_ROOT', Path(tmp) / 'drm'), \
+                    patch.object(rcs, '_AMD_PCI_ROOT', Path(tmp) / 'pci'):
+                self.assertTrue(rcs._host_is_amd())
+
+    def test_amd_placement_still_requires_realtime(self):
+        for target in ('amd', 'amd-npu'):
+            for policy in ('local', 'node'):
+                with self.assertRaisesRegex(ValueError, '只开放实时'):
+                    rcs.validate_runtime_task_policy(target, 'snap', policy)
+
 
 class RuntimePlacementTest(unittest.TestCase):
     def test_remote_cache_supports_a_model_registered_only_as_pt(self):
@@ -164,6 +208,9 @@ class RuntimePlacementTest(unittest.TestCase):
         from app.services import runtime_placement_service as placement
 
         for target, profile in placement.HARDWARE_MODELS.items():
+            if target in ('amd', 'amd-npu'):
+                # AMD GPU/NPU 复用通用 ONNX 模型解析与自动导出，不走芯片专用权重登记
+                continue
             with self.subTest(target=target):
                 suffix = profile.suffixes[-1]
                 model = {profile.fields[0]: '/api/v1/buckets/models/objects/download?prefix=a' + suffix,
@@ -288,6 +335,64 @@ class RuntimeTargetPathsTest(unittest.TestCase):
                 self.assertEqual(rcs.runtime_config_dir('rk3588'), Path(rk_dir))
                 self.assertEqual(rcs.runtime_config_dir('bm1688'), Path(bm_dir))
                 self.assertEqual(rcs.runtime_config_dir('nvidia'), Path(nvidia_dir))
+
+    def test_amd_config_dir_and_library_path_use_container_deps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            deps = root / 'rtamd-deps'
+            for relative in ('ort/lib', 'rocm/lib', 'rocm/lib/migraphx/lib', 'miopen/lib'):
+                (deps / relative).mkdir(parents=True)
+            gufo = root / 'gufo'
+            (gufo / 'rln8-hipblaslt-gfx1150-gfx1151' / 'lib').mkdir(parents=True)
+            with patch.dict(
+                os.environ,
+                {
+                    'RUNTIME_AMD_CONFIG_DIR': str(root),
+                    'EASYAIOT_AMD_DEPS_DIR': str(deps),
+                    'EASYAIOT_AMD_GUFO_RUNTIME': str(gufo),
+                    'LD_LIBRARY_PATH': '/opt/easyaiot/ort-lib:/opt/mesa/lib',
+                },
+                clear=True,
+            ):
+                self.assertEqual(rcs.runtime_config_dir('amd'), root)
+                lib_path = rcs.runtime_library_path_env('amd')
+        self.assertIn(str(deps / 'ort/lib'), lib_path)
+        self.assertIn(str(deps / 'rocm/lib/migraphx/lib'), lib_path)
+        self.assertIn(str(deps / 'miopen/lib'), lib_path)
+        self.assertIn(str(gufo / 'rln8-hipblaslt-gfx1150-gfx1151' / 'lib'), lib_path)
+        self.assertNotIn('/opt/easyaiot/ort-lib', lib_path)
+        self.assertIn('/opt/mesa/lib', lib_path)
+        self.assertNotIn('ryzenai-deps', lib_path)
+
+    def test_amd_npu_config_dir_and_library_path_use_npu_deps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            npu_deps = root / 'ryzenai-deps'
+            (npu_deps / 'deployment' / 'lib').mkdir(parents=True)
+            deps = root / 'rtamd-deps'
+            for relative in ('ort/lib', 'rocm/lib', 'rocm/lib/migraphx/lib', 'miopen/lib'):
+                (deps / relative).mkdir(parents=True)
+            gufo = root / 'gufo'
+            (gufo / 'rln8-hipblaslt-gfx1150-gfx1151' / 'lib').mkdir(parents=True)
+            with patch.dict(
+                os.environ,
+                {
+                    'RUNTIME_AMD_NPU_CONFIG_DIR': str(root),
+                    'EASYAIOT_AMD_NPU_DEPS_DIR': str(npu_deps),
+                    'EASYAIOT_AMD_DEPS_DIR': str(deps),
+                    'EASYAIOT_AMD_GUFO_RUNTIME': str(gufo),
+                },
+                clear=True,
+            ):
+                self.assertEqual(rcs.runtime_config_dir('amd-npu'), root)
+                lib_path = rcs.runtime_library_path_env('amd-npu')
+        self.assertIn(str(npu_deps / 'deployment/lib'), lib_path)
+        self.assertLess(
+            lib_path.index(str(npu_deps / 'deployment/lib')),
+            lib_path.index(str(deps / 'ort/lib')),
+        )
+        self.assertIn(str(deps / 'rocm/lib/migraphx/lib'), lib_path)
+        self.assertIn(str(gufo / 'rln8-hipblaslt-gfx1150-gfx1151' / 'lib'), lib_path)
 
     def test_rk3588_library_path_excludes_generic_ort_cuda_paths(self):
         with patch.dict(
@@ -552,6 +657,112 @@ class NvidiaRuntimeIniTest(unittest.TestCase):
             rcs.generate_runtime_inis(task, log_path='', write_local=False)
 
 
+class AmdRuntimeIniTest(unittest.TestCase):
+    def test_amd_ini_uses_vaapi_hip_migraphx_and_rtmp(self):
+        task = RknnRuntimeIniTest()._task()
+        task.runtime_target = 'amd'
+        task.task_type = 'realtime'
+        task.model_names = 'amd'
+        task.devices[0].id = 'cam-amd'
+        with tempfile.TemporaryDirectory() as tmp:
+            model_path = Path(tmp) / 'models' / 'yolov8n.onnx'
+            model_path.parent.mkdir()
+            model_path.write_bytes(b'onnx')
+            names_path = model_path.parent / 'coco.names'
+            names_path.write_text('person\n', encoding='utf-8')
+            with patch.dict(
+                os.environ,
+                {
+                    'RUNTIME_AMD_CONFIG_DIR': tmp,
+                    'RUNTIME_AMD_INFER_STREAMS': '1',
+                    'RUNTIME_AMD_OUTPUT_WIDTH': '1280',
+                    'RUNTIME_AMD_OUTPUT_HEIGHT': '721',
+                    'RUNTIME_AMD_BITRATE_KBPS': '3500',
+                    'RUNTIME_AMD_GOP': '50',
+                },
+                clear=True,
+            ), patch.object(
+                rcs,
+                '_resolve_amd_models_with_ids',
+                return_value=[(-2, str(model_path), str(names_path))],
+            ):
+                paths = rcs.generate_runtime_inis(
+                    task, log_path=os.path.join(tmp, 'log'), write_local=True
+                )
+                content = Path(paths[0]).read_text(encoding='utf-8')
+        self.assertIn('target=amd', content)
+        self.assertIn(f'model_path={model_path}', content)
+        self.assertIn('[amd]', content)
+        self.assertIn('infer_streams=1', content)
+        self.assertIn('require_vaapi=true', content)
+        self.assertIn('require_rocm=true', content)
+        self.assertNotIn('[npu]', content)
+        self.assertNotIn('require_npu=', content)
+        self.assertIn('require_vaapi_encode=true', content)
+        self.assertIn('encoder=h264_vaapi', content)
+        self.assertIn('output_width=1280', content)
+        self.assertIn('output_height=720', content)
+        self.assertIn('bitrate_kbps=3500', content)
+        self.assertIn('gop=50', content)
+        self.assertIn('enable_rtmp=true', content)
+        self.assertNotIn('prefer_gpu=', content)
+
+    def test_amd_npu_ini_uses_vitisai_config_and_npu_section(self):
+        task = RknnRuntimeIniTest()._task()
+        task.runtime_target = 'amd-npu'
+        task.task_type = 'realtime'
+        task.model_names = 'amd-npu'
+        task.devices[0].id = 'cam-amd-npu'
+        with tempfile.TemporaryDirectory() as tmp:
+            model_path = Path(tmp) / 'models' / 'yolov8n.onnx'
+            model_path.parent.mkdir()
+            model_path.write_bytes(b'onnx')
+            names_path = model_path.parent / 'coco.names'
+            names_path.write_text('person\n', encoding='utf-8')
+            with patch.dict(
+                os.environ,
+                {
+                    'RUNTIME_AMD_NPU_CONFIG_DIR': tmp,
+                    'RUNTIME_AMD_INFER_STREAMS': '1',
+                    'RUNTIME_AMD_OUTPUT_WIDTH': '1280',
+                    'RUNTIME_AMD_OUTPUT_HEIGHT': '720',
+                },
+                clear=True,
+            ), patch.object(
+                rcs,
+                '_resolve_amd_models_with_ids',
+                return_value=[(-2, str(model_path), str(names_path))],
+            ):
+                paths = rcs.generate_runtime_inis(
+                    task, log_path=os.path.join(tmp, 'log'), write_local=True
+                )
+                content = Path(paths[0]).read_text(encoding='utf-8')
+        self.assertIn('target=amd-npu', content)
+        self.assertIn('[npu]', content)
+        self.assertIn('require_npu=true', content)
+        self.assertIn('config_file=', content)
+        self.assertIn('cache_dir=', content)
+        self.assertIn('device=/dev/accel/accel0', content)
+        self.assertIn('[amd]', content)
+        self.assertIn('require_vaapi=true', content)
+        self.assertIn('require_rocm=true', content)
+        self.assertIn('encoder=h264_vaapi', content)
+
+    def test_amd_rejects_snapshot_contract_instead_of_falling_back(self):
+        task = RknnRuntimeIniTest()._task()
+        task.runtime_target = 'amd'
+        with self.assertRaisesRegex(ValueError, 'realtime'):
+            rcs.generate_runtime_inis(task, log_path='', write_local=False)
+
+    def test_amd_model_contract_accepts_generic_onnx_resolution(self):
+        from app.services import runtime_placement_service as placement
+
+        with patch.dict(os.environ, {'RUNTIME_AMD_CONFIG_DIR': '/tmp', 'RUNTIME_AMD_NPU_CONFIG_DIR': '/tmp'}, clear=True):
+            for target in ('amd', 'amd-npu'):
+                self.assertEqual(placement.model_availability(target, [12]), {})
+                placement.validate_task_runtime(target, 'realtime', 'local', None, [12])
+
+
 class AscendRuntimeTaskTest(unittest.TestCase):
     def test_detects_supported_socs_and_rejects_other_ascend_devices(self):
         for name, expected in (
@@ -568,6 +779,7 @@ class AscendRuntimeTaskTest(unittest.TestCase):
                 patch.object(rcs, '_host_is_bm1684', return_value=False), \
                 patch.object(rcs, '_host_is_bm1688', return_value=False), \
                 patch.object(rcs, '_host_is_nvidia', return_value=False), \
+                patch.object(rcs, '_host_is_amd', return_value=False), \
                 patch.object(rcs, '_host_ascend_targets', return_value={'ascend310p'}):
             self.assertEqual(rcs.resolve_runtime_target(requested='auto'), 'ascend310p')
             self.assertEqual(rcs.resolve_runtime_target(requested='ascend'), 'ascend310p')

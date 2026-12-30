@@ -565,7 +565,7 @@ def _deploy_shard_locally(
     if runtime_target in ASCEND_RUNTIME_TARGETS:
         env['LD_LIBRARY_PATH'] = lib_path
     elif lib_path:
-        if runtime_target in ('rk3568', 'rk3576', 'rk3588', 'bm1684', 'bm1688', 'nvidia'):
+        if runtime_target in ('rk3568', 'rk3576', 'rk3588', 'bm1684', 'bm1688', 'nvidia', 'amd', 'amd-npu'):
             env['LD_LIBRARY_PATH'] = lib_path
         else:
             existing = (env.get('LD_LIBRARY_PATH') or '').strip()

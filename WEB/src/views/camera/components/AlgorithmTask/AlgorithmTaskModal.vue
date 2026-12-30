@@ -185,7 +185,7 @@ const runtimeInfoTaskMode = ref<string>('realtime_cpp');
  * 编辑已有任务时查询的是任务自身 target，不能覆盖宿主机检测结果。
  */
 type AscendRuntime = 'ascend310b' | 'ascend310p' | 'ascend300v' | 'ascend300iduo';
-type RuntimeProfile = 'rk3568' | 'rk3576' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | AscendRuntime | 'generic' | '';
+type RuntimeProfile = 'rk3568' | 'rk3576' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'amd' | 'amd-npu' | AscendRuntime | 'generic' | '';
 const hostRuntimeTarget = ref<RuntimeProfile>('');
 function isRockchipRuntime(target: string): boolean {
   return target === 'rk3568' || target === 'rk3576' || target === 'rk3588';
@@ -195,8 +195,12 @@ function isHardwareRuntimeTarget(target: string): boolean {
   return isRockchipRuntime(target) || isRealtimeOnlyRuntime(target);
 }
 
+function isAmdRuntime(target: string): boolean {
+  return target === 'amd' || target === 'amd-npu';
+}
+
 function isRealtimeOnlyRuntime(target: string): boolean {
-  return ['bm1684', 'bm1688', 'nvidia'].includes(target) || isAscendRuntime(target) || target === 'ascend';
+  return ['bm1684', 'bm1688', 'nvidia', 'amd', 'amd-npu'].includes(target) || isAscendRuntime(target) || target === 'ascend';
 }
 
 function isSophonRuntime(target: string): boolean {
@@ -212,6 +216,8 @@ function hardwareRuntimeLabel(target: string): string {
   if (target === 'ascend') return '昇腾（历史任务）';
   if (isSophonRuntime(target)) return target.toUpperCase();
   if (target === 'nvidia') return 'NVIDIA';
+  if (target === 'amd') return 'AMD GPU';
+  if (target === 'amd-npu') return 'AMD NPU';
   return target === 'rk3568' ? 'RK3568' : target === 'rk3576' ? 'RK3576' : 'RK3588';
 }
 
@@ -237,7 +243,8 @@ const showHardwareProfileNotice = computed(() => showRuntimeVersionBanner.value 
 const hardwareProfileNotice = computed(() => {
   const target = placementRuntimeTarget(formValues.value);
   const model = isSophonRuntime(target) ? 'BModel'
-    : target === 'nvidia' ? 'TensorRT engine' : (isAscendRuntime(target) || target === 'ascend') ? 'OM' : 'RKNN';
+    : target === 'nvidia' ? 'TensorRT engine' : isAmdRuntime(target) ? 'ONNX'
+    : (isAscendRuntime(target) || target === 'ascend') ? 'OM' : 'RKNN';
   return `请选择为 ${hardwareRuntimeLabel(target)} 编译的 ${model} 权重，并在实际执行节点安装对应运行时。`;
 });
 const schedulePolicyHelp = '边缘接入的摄像头在同一接入节点执行。芯片任务支持本机部署和指定节点，自动调度使用通用运行时。';
@@ -392,6 +399,8 @@ const runtimeTargetOptions = [
   bm1684RuntimeOption,
   { label: 'BM1688 · VPU + VPSS/BMCV + 双核 TPU', value: 'bm1688' },
   { label: 'NVIDIA · NVDEC + CUDA Graph + TensorRT', value: 'nvidia' },
+  { label: 'AMD GPU · VAAPI + HIP + MIGraphX', value: 'amd' },
+  { label: 'AMD NPU · Ryzen AI + VAAPI + HIP + VitisAI', value: 'amd-npu' },
   ascend310bRuntimeOption,
   ascend310pRuntimeOption,
   ascend300vRuntimeOption,
@@ -452,6 +461,18 @@ function modelHasOmWeights(model: any): boolean {
   return modelFileSuffix(model?.model_path) === '.om';
 }
 
+function modelHasOnnxWeights(model: any): boolean {
+  if (model?.onnx_model_path) return true;
+  return [model?.model_path, model?.onnx_model_path]
+    .some((path) => modelFileSuffix(path) === '.onnx');
+}
+
+function modelHasAmdSource(model: any): boolean {
+  if (modelHasOnnxWeights(model)) return true;
+  return [model?.model_path, model?.onnx_model_path, model?.torchscript_model_path]
+    .some((path) => ['.pt', '.pth', '.torchscript'].includes(modelFileSuffix(path)));
+}
+
 function modelHasGenericWeights(model: any): boolean {
   const genericSuffixes = ['.onnx', '.pt', '.pth', '.torchscript', '.engine', '.plan', '.xml'];
   return [
@@ -483,6 +504,7 @@ function isModelCompatibleWithProfile(model: any, profile: string): boolean {
   if (isRockchipRuntime(profile)) return hasRknn;
   if (isSophonRuntime(profile)) return hasBmodel;
   if (profile === 'nvidia') return hasTensorRt;
+  if (isAmdRuntime(profile)) return modelHasAmdSource(model);
   return (!hasRknn && !hasBmodel && !hasOm) || hasGeneric;
 }
 
@@ -509,6 +531,9 @@ function modelOptionLabel(model: any, profile: string): string {
   }
   if (profile === 'nvidia' && modelHasTensorRtWeights(model)) {
     return `${base}（TensorRT engine）`;
+  }
+  if (isAmdRuntime(profile) && modelHasOnnxWeights(model)) {
+    return `${base}（ONNX）`;
   }
   if (isAscendRuntime(profile) && modelHasOmWeights(model)) {
     return `${base}（OM）`;
@@ -537,6 +562,9 @@ function modelHelpForProfile(profile: RuntimeProfile): string {
   if (profile === 'nvidia') {
     return '请选择内置 yolov8n 或为目标 NVIDIA 节点构建的静态 TensorRT .engine/.plan。';
   }
+  if (isAmdRuntime(profile)) {
+    return '请选择内置 yolov8n（自动导出 ONNX）或 ONNX 模型；.pt 模型会在任务启动时自动导出为 ONNX。AMD NPU 首次启动会编译模型并缓存。';
+  }
   if (isAscendRuntime(profile)) {
     return '请选择与当前芯片匹配的 ATC .om 权重。使用内置 YOLOv8n 前需先生成该芯片的 OM 文件。';
   }
@@ -551,7 +579,7 @@ function activeModelProfile(target?: string): RuntimeProfile {
     ...formValues.value,
     runtime_target: target ?? formValues.value?.runtime_target,
   });
-  return ['rk3568', 'rk3576', 'rk3588', 'bm1684', 'bm1688', 'nvidia', 'ascend310b', 'ascend310p', 'ascend300v', 'ascend300iduo', 'generic'].includes(effective)
+  return ['rk3568', 'rk3576', 'rk3588', 'bm1684', 'bm1688', 'nvidia', 'amd', 'amd-npu', 'ascend310b', 'ascend310p', 'ascend300v', 'ascend300iduo', 'generic'].includes(effective)
     ? effective as RuntimeProfile
     : '';
 }
