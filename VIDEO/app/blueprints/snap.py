@@ -971,11 +971,17 @@ def delete_space_images(space_id):
         if not data:
             return jsonify({'code': 400, 'msg': '请求数据不能为空'}), 400
         
-        object_names = data.get('object_names', [])
-        if not object_names or not isinstance(object_names, list):
-            return jsonify({'code': 400, 'msg': 'object_names必须是非空数组'}), 400
-        
-        result = delete_snap_images(space_id, object_names)
+        if not isinstance(data, dict):
+            raise ValueError('请求数据必须是对象')
+        if 'image_ids' in data:
+            if not isinstance(data['image_ids'], list) or 'object_names' in data:
+                raise ValueError('请单独传入 image_ids 数组')
+            result = delete_snap_images(space_id, image_ids=data['image_ids'])
+        else:
+            object_names = data.get('object_names')
+            if not isinstance(object_names, list):
+                raise ValueError('object_names 必须是非空数组')
+            result = delete_snap_images(space_id, object_names)
         return jsonify({
             'code': 0,
             'msg': '删除完成',

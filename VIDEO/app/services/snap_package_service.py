@@ -29,7 +29,7 @@ from urllib.parse import quote
 import requests
 from flask import current_app, has_app_context
 from minio import Minio
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, tuple_
 
 from app.services.snap_space_service import SNAP_SPACE_BUCKET
 from app.utils.service_urls import shanghai_isoformat
@@ -646,16 +646,20 @@ def index_package_image(row: SnapPackage) -> Optional[SnapImage]:
 def expire_packages(now: Optional[datetime] = None) -> int:
     """索引侧过期标记；对象本体由对象存储生命周期规则（按前缀）删除。"""
     now = now or datetime.now(timezone.utc).replace(tzinfo=None)
-    rows = (SnapPackage.query
-            .filter(SnapPackage.status == 'ready')
-            .filter(SnapPackage.expires_at.isnot(None))
-            .filter(SnapPackage.expires_at < now)
-            .all())
-    for row in rows:
-        row.status = 'expired'
-    if rows:
-        db.session.commit()
-    return len(rows)
+    expired = SnapPackage.query.filter(
+        SnapPackage.status == 'ready', SnapPackage.expires_at < now,
+    )
+    # 先移除同桶同路径的图库索引，避免过期图片继续出现在列表里。
+    keys = expired.filter(SnapPackage.kind.in_((KIND_EVENT, KIND_SAMPLE))).with_entities(
+        SnapPackage.bucket_name, SnapPackage.object_key,
+    )
+    SnapImage.query.filter(
+        SnapImage.source.in_((KIND_EVENT, KIND_SAMPLE)),
+        tuple_(SnapImage.bucket_name, SnapImage.object_name).in_(keys.statement),
+    ).delete(synchronize_session='fetch')
+    count = expired.update({SnapPackage.status: 'expired'}, synchronize_session='fetch')
+    db.session.commit()
+    return count
 
 
 # --------------------------------------------------------------------------- 包查询（前端）
@@ -1537,7 +1541,7 @@ def scan_sample_objects(lookback_days: Any = None, analyze: Optional[bool] = Non
                 continue
         node_id, device_id, captured = parsed
         existing = SnapPackage.query.filter_by(bucket_name=bucket, object_key=key).first()
-        if existing is not None and existing.status == 'ready':
+        if existing is not None and existing.status in ('ready', 'expired'):
             skipped += 1
             continue
         if captured is None and modified_utc is not None:

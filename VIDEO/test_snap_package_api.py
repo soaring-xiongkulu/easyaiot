@@ -21,6 +21,7 @@ from models import (Alert, db, Device, DeviceDirectory, EdgeComputeNode, Nvr,
                     SnapCapturePolicy, SnapImage, SnapPackage, SnapSampleAnalysis,
                     SnapSpace)
 from app.services import snap_package_service as service
+from app.services import snap_image_service as gallery
 
 TOKEN = 'test-internal-token'
 NODE_ID = 7
@@ -80,6 +81,10 @@ class FakeMinio:
         data = raw[offset:] if length is None else raw[offset:offset + length]
         return _FakeObjectResponse(data)
 
+    def remove_object(self, bucket, key):
+        # S3 删除不存在的对象也会成功，不能用返回码判断是否选对桶。
+        self.objects.pop((bucket, key), None)
+
     def list_objects(self, bucket, prefix='', recursive=False):
         for (name, key), raw in list(self.objects.items()):
             if name != bucket or not key.startswith(prefix):
@@ -95,6 +100,7 @@ class FakeMinio:
 def fake_minio(monkeypatch, tmp_path):
     client = FakeMinio()
     monkeypatch.setattr(service, 'minio_client', lambda: client)
+    monkeypatch.setattr(gallery, 'get_minio_client', lambda: client)
     monkeypatch.setenv('MINIO_ENABLED', 'true')
     monkeypatch.setenv('MEDIA_INTERNAL_TOKEN', TOKEN)
     monkeypatch.setenv('SNAP_CAPTURE_BUCKET', 'snap-capture')
@@ -742,6 +748,117 @@ def test_sample_auto_analyze_submits_and_retries(app, fake_minio, monkeypatch):
                           json={'package_id': record.package_id}).get_json()['data']
     assert retried['task_id'] == '9999'
     assert SnapSampleAnalysis.query.count() == 1, '重试原地更新，不产生重复记录'
+
+@pytest.fixture()
+def mixed_gallery(app, fake_minio):
+    from app.blueprints.snap import snap_bp
+    app.register_blueprint(snap_bp, url_prefix='/video/snap')
+    space = SnapSpace(space_name='旧图库', space_code='OLD', device_id='cam_76',
+                      bucket_name='snap-space')
+    db.session.add(space)
+    db.session.flush()
+    fake_minio.buckets.update(('snap-space', 'snap-capture'))
+    key = 'cam_76/old.jpg'
+    fake_minio.objects[('snap-space', key)] = TINY_JPEG
+    old = SnapImage(space_id=space.id, device_id='cam_76', object_name=key,
+                    bucket_name='snap-space', filename='old.jpg', url='/api/old.jpg',
+                    captured_at=datetime(2020, 1, 1), source='snap')
+    db.session.add(old)
+    db.session.commit()
+    sample_key = 'snap-sample/box7/cam_76/20261221/235000.jpg'
+    fake_minio.objects[('snap-capture', sample_key)] = TINY_JPEG
+    service.scan_sample_objects(analyze=False)
+    sample = SnapImage.query.filter_by(source='sample').one()
+    assert old.space_id == sample.space_id == space.id
+    return space, old, sample
+
+
+def test_mixed_gallery_delete_by_name_and_id(app, mixed_gallery, fake_minio):
+    space, old, sample = mixed_gallery
+    client = app.test_client()
+    url = f'/video/snap/space/{space.id}/images'
+    package = SnapPackage.query.filter_by(kind='sample').one()
+    key = sample.object_name
+    fake_minio.objects['snap-space', key] = b'untouched'
+    response = client.delete(url, json={'object_names': [key, key]})
+    assert response.get_json()['data'] == {'deleted_count': 1, 'failed_count': 0, 'failed_objects': []}
+    assert ('snap-capture', key) not in fake_minio.objects
+    assert fake_minio.objects['snap-space', key] == b'untouched'
+    assert package.status == 'expired'
+    assert SnapImage.query.one() == old
+    old_key = old.object_name
+    response = client.delete(url, json={'image_ids': [old.id]})
+    assert response.get_json()['data']['deleted_count'] == 1
+    assert ('snap-space', old_key) not in fake_minio.objects
+    assert SnapImage.query.count() == 0
+
+
+def test_mixed_gallery_partial_failure_and_space_boundary(app, mixed_gallery, fake_minio, monkeypatch):
+    space, old, sample = mixed_gallery
+    other = service.ensure_device_snap_space('cam_78')
+    db.session.commit()
+    key = sample.object_name
+    old_key = old.object_name
+    assert gallery.delete_snap_images(other.id, [old_key])['failed_count'] == 1
+    assert gallery.delete_snap_images(other.id, image_ids=[sample.id])['failed_count'] == 1
+    assert ('snap-space', old_key) in fake_minio.objects
+    assert ('snap-capture', key) in fake_minio.objects
+
+    remove = fake_minio.remove_object
+
+    def fail_capture(bucket, name):
+        if bucket == 'snap-capture':
+            raise OSError('storage unavailable')
+        remove(bucket, name)
+
+    monkeypatch.setattr(fake_minio, 'remove_object', fail_capture)
+    url = f'/video/snap/space/{space.id}/images'
+    result = app.test_client().delete(url, json={'image_ids': [old.id, sample.id]}).get_json()['data']
+    assert result == {'deleted_count': 1, 'failed_count': 1, 'failed_objects': [key]}
+    assert ('snap-space', old_key) not in fake_minio.objects
+    assert ('snap-capture', key) in fake_minio.objects
+    assert SnapImage.query.one() == sample
+    assert SnapPackage.query.one().status == 'ready'
+
+
+def test_same_key_different_buckets_requires_image_id(app, mixed_gallery, fake_minio):
+    space, old, sample = mixed_gallery
+    key = sample.object_name
+    old.object_name = key
+    fake_minio.objects['snap-space', key] = b'legacy'
+    db.session.commit()
+    assert gallery.delete_snap_images(space.id, [key])['failed_count'] == 1
+    assert SnapImage.query.count() == 2
+    assert gallery.delete_snap_images(space.id, image_ids=[sample.id])['deleted_count'] == 1
+    assert fake_minio.objects['snap-space', key] == b'legacy'
+    assert ('snap-capture', key) not in fake_minio.objects
+    assert SnapImage.query.one() == old
+
+
+def test_gallery_cleanup_and_capture_expiry_are_independent(app, mixed_gallery, fake_minio):
+    space, old, sample = mixed_gallery
+    sample.captured_at = old.captured_at
+    db.session.commit()
+    result = gallery.cleanup_old_images_by_save_time(space.id, 1)
+    assert result['deleted_count'] == 1
+    assert SnapImage.query.one() == sample
+    assert ('snap-capture', sample.object_name) in fake_minio.objects
+    assert service.expire_packages(datetime(2030, 1, 1)) == 1
+    assert SnapImage.query.count() == 0
+    assert service.scan_sample_objects(analyze=False)['created'] == 0
+
+
+def test_local_gallery_delete_only_indexed_files(app, mixed_gallery, monkeypatch, tmp_path):
+    space, old, sample = mixed_gallery
+    monkeypatch.setenv('MINIO_ENABLED', 'false')
+    monkeypatch.setattr(gallery, 'get_snap_staging_dir', lambda: str(tmp_path))
+    path = tmp_path / old.object_name
+    path.parent.mkdir()
+    path.write_bytes(TINY_JPEG)
+    result = gallery.delete_snap_images(space.id, [old.object_name, sample.object_name, 'unknown.jpg'])
+    assert result['deleted_count'] == 1 and result['failed_count'] == 2
+    assert not path.exists()
+    assert SnapImage.query.one() == sample
 
 
 @pytest.mark.parametrize('bucket', ['snap-space', 'snap-archive', 'legacy-custom'])

@@ -8,13 +8,14 @@ import io
 import logging
 import os
 import zipfile
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Dict, List, Optional
 
 from flask import current_app
 from minio.error import S3Error
+from sqlalchemy import tuple_
 
-from models import db, SnapSpace, SnapImage
+from models import db, SnapSpace, SnapImage, SnapPackage
 from app.services.snap_space_service import get_minio_client
 from app.services.playback_disk_guard_service import get_snap_staging_dir
 from app.utils.service_urls import minio_storage_enabled
@@ -71,55 +72,78 @@ def list_snap_images(
         raise RuntimeError(f"获取抓拍图片列表失败: {str(e)}")
 
 
-def delete_snap_images(space_id: int, object_names: List[str]) -> Dict:
-    """批量删除抓拍图片（MinIO/本地 + 数据库）"""
-    try:
-        snap_space = SnapSpace.query.get_or_404(space_id)
-        bucket_name = snap_space.bucket_name
+def delete_snap_images(space_id: int, object_names: Optional[List[str]] = None,
+                       *, image_ids: Optional[List[int]] = None) -> Dict:
+    """按空间内的图片索引定位对象。旧客户端只传文件名时，拒绝跨桶重名的请求。"""
+    SnapSpace.query.get_or_404(space_id)
+    query = SnapImage.query.filter_by(space_id=space_id)
+    if image_ids is not None:
+        if not image_ids or any(type(key) is not int or key <= 0 for key in image_ids):
+            raise ValueError('image_ids 必须为正整数数组')
+        keys = list(dict.fromkeys(image_ids))
+        records = query.filter(SnapImage.id.in_(keys)).all()
+        by_key = {row.id: row for row in records}
+    else:
+        if not object_names or any(not isinstance(key, str) or not key for key in object_names):
+            raise ValueError('object_names 必须为非空字符串数组')
+        keys = list(dict.fromkeys(object_names))
+        records = query.filter(SnapImage.object_name.in_(keys)).all()
+        by_key = {}
+        for row in records:
+            by_key[row.object_name] = None if row.object_name in by_key else row
 
-        deleted_count = 0
-        failed_count = 0
-        failed_objects = []
+    failed = []
+    removed = []
+    client = None
+    use_minio = minio_storage_enabled()
+    for key in keys:
+        row = by_key.get(key)
+        if row is None:
+            failed.append(str(key))
+            continue
+        try:
+            if not use_minio and row.source in ('event', 'sample'):
+                raise ValueError('对象存储未启用，无法删除盒子上传的图片')
+            if use_minio:
+                if client is None:
+                    client = get_minio_client()
+                client.remove_object(row.bucket_name, row.object_name)
+            else:
+                root = os.path.realpath(get_snap_staging_dir())
+                path = os.path.join(root, row.object_name)
+                if os.path.isabs(row.url) and os.path.isfile(row.url):
+                    path = row.url
+                if os.path.commonpath([root, os.path.realpath(path)]) != root:
+                    raise ValueError('抓拍路径超出本地抓拍目录')
+                if os.path.isfile(path):
+                    os.remove(path)
+            removed.append(row)
+        except Exception as exc:
+            failed.append(row.object_name)
+            logger.warning('删除抓拍图片失败: %s/%s, error=%s', row.bucket_name, row.object_name, exc)
 
-        if not minio_storage_enabled():
-            snap_root = get_snap_staging_dir()
-            for object_name in object_names:
-                local_path = os.path.join(snap_root, object_name.replace('/', os.sep))
-                try:
-                    if os.path.isfile(local_path):
-                        os.remove(local_path)
-                    deleted_count += 1
-                    logger.info('mini 形态删除抓拍图片: %s', local_path)
-                except OSError as e:
-                    failed_count += 1
-                    failed_objects.append(object_name)
-                    logger.warning('mini 形态删除抓拍图片失败: %s error=%s', local_path, e)
-        else:
-            minio_client = get_minio_client()
-            if not minio_client.bucket_exists(bucket_name):
-                raise ValueError(f"抓拍空间的MinIO bucket不存在: {bucket_name}")
+    if removed:
+        try:
+            # 事件帧和抽样帧是一图一包，删除后也要停用包预览和下载。
+            package_keys = [(row.bucket_name, row.object_name) for row in removed
+                            if row.source in ('event', 'sample')]
+            if package_keys:
+                SnapPackage.query.filter(
+                    SnapPackage.kind.in_(('event', 'sample')),
+                    tuple_(SnapPackage.bucket_name, SnapPackage.object_key).in_(package_keys),
+                ).update({SnapPackage.status: 'expired'}, synchronize_session='fetch')
+            for row in removed:
+                db.session.delete(row)
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            raise
 
-            for object_name in object_names:
-                try:
-                    minio_client.remove_object(bucket_name, object_name)
-                    deleted_count += 1
-                    logger.info(f"删除抓拍图片成功: {bucket_name}/{object_name}")
-                except Exception as e:
-                    failed_count += 1
-                    failed_objects.append(object_name)
-                    logger.warning(f"删除抓拍图片失败: {bucket_name}/{object_name}, error={str(e)}")
-
-        success_objects = [n for n in object_names if n not in failed_objects]
-        delete_snap_images_metadata(bucket_name, success_objects)
-
-        return {
-            'deleted_count': deleted_count,
-            'failed_count': failed_count,
-            'failed_objects': failed_objects,
-        }
-    except Exception as e:
-        logger.error(f"批量删除抓拍图片失败: {str(e)}", exc_info=True)
-        raise RuntimeError(f"批量删除抓拍图片失败: {str(e)}")
+    return {
+        'deleted_count': len(removed),
+        'failed_count': len(failed),
+        'failed_objects': failed,
+    }
 
 
 def get_snap_image(space_id: int, object_name: str):
@@ -129,13 +153,11 @@ def get_snap_image(space_id: int, object_name: str):
 
     try:
         snap_space = SnapSpace.query.get_or_404(space_id)
-        bucket_name = snap_space.bucket_name
+        record = (SnapImage.query.filter_by(space_id=space_id, object_name=object_name)
+                  .order_by((SnapImage.bucket_name == snap_space.bucket_name).desc()).first())
+        bucket_name = record.bucket_name if record else snap_space.bucket_name
 
         if not minio_storage_enabled():
-            record = SnapImage.query.filter_by(
-                space_id=space_id,
-                object_name=object_name,
-            ).first()
             local_path = (record.url if record and record.url else '').strip()
             if local_path.startswith('/video/'):
                 local_path = ''
@@ -187,6 +209,9 @@ def cleanup_old_images_by_save_time(space_id: int, save_time_hours: int) -> Dict
         records = SnapImage.query.filter(
             SnapImage.space_id == space_id,
             SnapImage.device_id == snap_space.device_id,
+            # 事件/抽样帧由抓拍包生命周期管理，旧空间的归档和清理只处理本桶。
+            SnapImage.bucket_name == bucket_name,
+            SnapImage.source.notin_(('event', 'sample')),
             SnapImage.captured_at < cutoff_time,
         ).all()
 
