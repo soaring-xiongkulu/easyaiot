@@ -627,3 +627,242 @@ export const cleanupSnapImages = (space_id: number, save_time_hours: number) => 
   return commonApi('post', `${SNAP_PREFIX}/space/${space_id}/images/cleanup`, { save_time_hours });
 };
 
+// ====================== 抓拍包（全量帧）接口 ======================
+export type SnapPackageKind = 'full' | 'event' | 'sample';
+export type SnapPackageStatus = 'uploading' | 'ready' | 'expired' | 'failed';
+
+export interface SnapPackageItem {
+  id: number;
+  kind: SnapPackageKind;
+  node_id: number;
+  device_id: string;
+  space_code: string;
+  bucket_name: string;
+  object_key: string;
+  manifest_key?: string | null;
+  window_start?: string | null;
+  window_end?: string | null;
+  file_size: number;
+  expected_count: number;
+  actual_count: number;
+  missing_count: number;
+  status: SnapPackageStatus;
+  content_type?: string | null;
+  etag?: string;
+  sha256?: string;
+  expires_at?: string | null;
+  created_at?: string | null;
+}
+
+export interface SnapPackageEntry {
+  name: string;
+  bytes: number;
+  slot_ts?: string | null;
+  actual_ts?: string | null;
+  fetch_ms?: number | null;
+  sha256?: string;
+  missing: boolean;
+}
+
+export interface SnapPackageDetail {
+  package: SnapPackageItem;
+  manifest: Record<string, any> | null;
+  entries: SnapPackageEntry[];
+  source: 'manifest' | 'zip' | 'single' | null;
+}
+
+/**
+ * 获取抓拍包列表（按节点/设备/类别/状态/时间窗分页）
+ */
+export const getSnapPackageList = (params: {
+  kind?: SnapPackageKind;
+  node_id?: number;
+  device_id?: string;
+  status?: SnapPackageStatus | '';
+  startTime?: string;
+  endTime?: string;
+  pageNo?: number;
+  pageSize?: number;
+}) => {
+  const payload: Record<string, any> = { ...params };
+  if (!payload.status) delete payload.status;
+  if (!payload.device_id) delete payload.device_id;
+  if (!payload.node_id) delete payload.node_id;
+  return commonApi('get', `${SNAP_PREFIX}/package/list`, payload);
+};
+
+/**
+ * 获取抓拍包详情（含 manifest 条目，缺失时服务端回退解析 zip 中央目录）
+ */
+export const getSnapPackageDetail = (package_id: number) => {
+  return commonApi('get', `${SNAP_PREFIX}/package/detail`, { package_id });
+};
+
+/**
+ * 包内成员图片地址（thumb=1 走服务端 320px 缩略图）
+ */
+export const buildSnapPackageMemberUrl = (package_id: number, member: string, thumb = false) => {
+  const query = `package_id=${package_id}&member=${encodeURIComponent(member)}${thumb ? '&thumb=1' : ''}`;
+  return `${SNAP_PREFIX}/package/member?${query}`;
+};
+
+/**
+ * 整包下载地址（预签名 GET，直连对象存储）
+ */
+export const getSnapPackageDownloadUrl = (package_id: number) => {
+  return commonApi('get', `${SNAP_PREFIX}/package/download-url`, { package_id });
+};
+
+// ====================== 包统计 / 批量策略 / 抽样分析 ======================
+
+export interface SnapPackageStatsBucket {
+  package_count: number;
+  expected: number;
+  actual: number;
+  missing: number;
+  bytes: number;
+}
+
+export interface SnapPackageStats {
+  totals: SnapPackageStatsBucket;
+  by_kind: Record<string, SnapPackageStatsBucket>;
+  by_day: Array<SnapPackageStatsBucket & { date: string }>;
+  by_node: Array<SnapPackageStatsBucket & { node_id: number; node_name: string }>;
+  range: { startTime?: string | null; endTime?: string | null };
+}
+
+/**
+ * 包统计/存储用量（按类别、按日、按节点汇总缺帧与占用字节）
+ */
+export const getSnapPackageStats = (params: {
+  node_id?: number;
+  device_id?: string;
+  startTime?: string;
+  endTime?: string;
+}) => {
+  const payload: Record<string, any> = { ...params };
+  if (!payload.node_id) delete payload.node_id;
+  if (!payload.device_id) delete payload.device_id;
+  return commonApi('get', `${SNAP_PREFIX}/package/stats`, payload);
+};
+
+// ====================== 批量图片分析（二期）接口 ======================
+export type ImageAnalysisBatchStatus =
+  | 'pending'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+
+export type ImageAnalysisItemStatus = 'pending' | 'running' | 'done' | 'dead' | 'cancelled';
+
+export interface ImageAnalysisBatchItem {
+  id: number;
+  status: ImageAnalysisBatchStatus;
+  model_id: number;
+  model_service_id?: number | null;
+  service_name?: string | null;
+  input_mode: 'objects' | 'device_range';
+  filter_payload?: string | null;
+  total: number;
+  succeeded: number;
+  failed: number;
+  dead: number;
+  concurrency: number;
+  progress: number;
+  created_by?: string | null;
+  error_message?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+  created_at?: string | null;
+  status_counts?: Record<ImageAnalysisItemStatus, number>;
+}
+
+export interface ImageAnalysisItem {
+  id: number;
+  batch_id: number;
+  bucket_name: string;
+  object_name: string;
+  filename?: string | null;
+  device_id?: string | null;
+  captured_at?: string | null;
+  status: ImageAnalysisItemStatus;
+  attempts: number;
+  detection_count?: number | null;
+  annotated_url?: string | null;
+  result_json_url?: string | null;
+  error?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+}
+
+export interface ImageAnalysisLimits {
+  max_items: number;
+  max_bytes: number;
+  default_concurrency: number;
+  max_concurrency: number;
+  max_attempts: number;
+  rate_per_minute: number;
+}
+
+export interface SnapAnalysisBatchCreatePayload {
+  model_id: number;
+  model_service_id?: number;
+  service_name?: string;
+  concurrency?: number;
+  /** 图库多选入口：传对象列表 */
+  objects?: Array<{
+    object_name: string;
+    bucket_name?: string;
+    device_id?: string;
+    captured_at?: string;
+    size?: number;
+  }>;
+  /** 按设备 + 时间范围入口：服务端按 SnapImage 展开 */
+  device_id?: string;
+  start_time?: string;
+  end_time?: string;
+  source?: SnapImageSource | '';
+  space_id?: number;
+}
+
+export const getSnapAnalysisLimits = () => {
+  return commonApi('get', `${SNAP_PREFIX}/analysis/limits`);
+};
+
+export const createSnapAnalysisBatch = (data: SnapAnalysisBatchCreatePayload) => {
+  return commonApi('post', `${SNAP_PREFIX}/analysis/batch`, data);
+};
+
+export const getSnapAnalysisBatchList = (params: {
+  status?: ImageAnalysisBatchStatus | '';
+  pageNo?: number;
+  pageSize?: number;
+}) => {
+  const payload: Record<string, any> = { ...params };
+  if (!payload.status) delete payload.status;
+  return commonApi('get', `${SNAP_PREFIX}/analysis/batch/list`, payload);
+};
+
+export const getSnapAnalysisBatchDetail = (batch_id: number) => {
+  return commonApi('get', `${SNAP_PREFIX}/analysis/batch/detail`, { batch_id });
+};
+
+export const cancelSnapAnalysisBatch = (batch_id: number) => {
+  return commonApi('post', `${SNAP_PREFIX}/analysis/batch/cancel`, { batch_id });
+};
+
+export const getSnapAnalysisItemList = (params: {
+  batch_id: number;
+  status?: ImageAnalysisItemStatus | '';
+  pageNo?: number;
+  pageSize?: number;
+}) => {
+  const payload: Record<string, any> = { ...params };
+  if (!payload.status) delete payload.status;
+  return commonApi('get', `${SNAP_PREFIX}/analysis/item/list`, payload);
+};
+
+export const retrySnapAnalysisItems = (data: { item_ids?: number[]; batch_id?: number }) => {
+  return commonApi('post', `${SNAP_PREFIX}/analysis/item/retry`, data);
+};

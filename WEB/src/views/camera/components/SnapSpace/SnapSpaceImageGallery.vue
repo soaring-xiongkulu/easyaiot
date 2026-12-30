@@ -40,6 +40,9 @@
         <Button type="primary" @click="handleSearch">查询</Button>
         <Button @click="handleSelectAll">{{ isAllSelected ? '取消全选' : '全选' }}</Button>
         <Button @click="handleRefresh">刷新</Button>
+        <Button @click="openBatchAnalysis">
+          批量分析{{ selectedRowKeys.length ? ` (${selectedRowKeys.length})` : '' }}
+        </Button>
         <Button
           type="primary"
           danger
@@ -90,6 +93,7 @@
           <template v-else-if="column.key === 'action'">
             <div class="row-actions">
               <Button type="link" size="small" @click="openPreview(record)">预览</Button>
+              <Button type="link" size="small" @click="openAnalysis(record)">分析</Button>
               <Button type="link" size="small" @click="handleDownload(record)">下载</Button>
               <Button type="link" size="small" danger @click="handleDelete(record)">删除</Button>
             </div>
@@ -122,6 +126,19 @@
         </div>
       </div>
     </BasicModal>
+
+    <SnapImageAnalysisModal
+      v-model:open="analysisOpen"
+      :image="analysisItem"
+      :image-url="analysisItem ? getImageUrl(analysisItem) : ''"
+    />
+
+    <SnapImageBatchAnalysisModal
+      v-model:open="batchOpen"
+      :space-id="spaceId"
+      :images="selectedImages"
+      @created="handleBatchCreated"
+    />
   </div>
 </template>
 
@@ -146,6 +163,8 @@ import {
   formatSnapImageSource,
   snapImageSourceColor,
 } from '@/views/camera/utils/snapImageSource';
+import SnapImageAnalysisModal from './SnapImageAnalysisModal.vue';
+import SnapImageBatchAnalysisModal from './SnapImageBatchAnalysisModal.vue';
 
 defineOptions({ name: 'SnapSpaceImageGallery' });
 
@@ -162,7 +181,7 @@ const columns: TableColumnsType<SnapImage> = [
   { title: '来源', key: 'source', width: 110 },
   { title: '大小', key: 'size', width: 100 },
   { title: '抓拍时间', key: 'time', width: 140 },
-  { title: '操作', key: 'action', width: 180, fixed: 'right' },
+  { title: '操作', key: 'action', width: 220, fixed: 'right' },
 ];
 
 const sourceOptions = SNAP_IMAGE_SOURCE_OPTIONS.map((item) => ({
@@ -191,6 +210,13 @@ const pageSize = ref(20);
 const total = ref(0);
 const previewOpen = ref(false);
 const previewItem = ref<SnapImage | null>(null);
+const analysisOpen = ref(false);
+const analysisItem = ref<SnapImage | null>(null);
+const batchOpen = ref(false);
+
+const selectedImages = computed(() =>
+  imageList.value.filter((item) => selectedRowKeys.value.includes(item.object_name)),
+);
 
 const paginationProp = computed(() => {
   if (total.value === 0) return false;
@@ -276,6 +302,20 @@ function formatTime(timeStr?: string) {
 function openPreview(item: SnapImage) {
   previewItem.value = item;
   previewOpen.value = true;
+}
+
+function openAnalysis(item: SnapImage) {
+  analysisItem.value = item;
+  analysisOpen.value = true;
+}
+
+function openBatchAnalysis() {
+  batchOpen.value = true;
+}
+
+function handleBatchCreated() {
+  selectedRowKeys.value = [];
+  loadImageList();
 }
 
 async function loadImageList() {

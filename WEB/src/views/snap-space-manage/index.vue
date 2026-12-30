@@ -40,9 +40,16 @@
             抓拍图库
           </span>
         </RadioButton>
+        <RadioButton value="packages">
+          <span class="mode-radio-item">
+            <Icon icon="ant-design:hdd-outlined" />
+            全量帧
+          </span>
+        </RadioButton>
       </RadioGroup>
       <span v-if="contentTab === 'alerts'" class="mode-hint">按日期查看设备算法告警，支持跳转抓拍图库与告警录像</span>
-      <span v-else class="mode-hint">图片列表来自数据库索引，按抓拍时间倒序展示（无需同步 MinIO）</span>
+      <span v-else-if="contentTab === 'images'" class="mode-hint">图片列表来自数据库索引，按抓拍时间倒序展示（无需同步 MinIO）</span>
+      <span v-else class="mode-hint">全量帧按窗口打包为 zip 存证，可浏览包内单张、导出选中帧（不提供分析入口）</span>
     </div>
 
     <div class="content-body">
@@ -69,6 +76,14 @@
       >
         <SnapSpaceImageGallery ref="galleryRef" :space-id="activeSpaceId" />
       </div>
+
+      <div
+        v-if="packageMounted"
+        v-show="contentTab === 'packages'"
+        class="panel-shell gallery-shell"
+      >
+        <SnapPackageGallery ref="packageRef" :device-id="spaceInfo?.device_id" />
+      </div>
     </div>
   </div>
 </template>
@@ -80,6 +95,7 @@ import { RadioButton, RadioGroup } from 'ant-design-vue';
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
 import SnapSpaceImageGallery from '@/views/camera/components/SnapSpace/SnapSpaceImageGallery.vue';
+import SnapPackageGallery from '@/views/camera/components/SnapSpace/SnapPackageGallery.vue';
 import SpaceAlgorithmAlertPanel, {
   type SpaceAlertItem,
 } from '@/views/camera/components/SpaceAlgorithmAlertPanel.vue';
@@ -107,6 +123,7 @@ function parseRouteSpaceId(param: unknown): number | null {
 
 const activeSpaceId = ref<number | null>(null);
 const galleryRef = ref<InstanceType<typeof SnapSpaceImageGallery> | null>(null);
+const packageRef = ref<InstanceType<typeof SnapPackageGallery> | null>(null);
 const alertPanelRef = ref<InstanceType<typeof SpaceAlgorithmAlertPanel> | null>(null);
 let loadToken = 0;
 
@@ -121,26 +138,31 @@ function teardownPage() {
 }
 
 const spaceInfo = ref<{ space_name: string; device_id?: string } | null>(null);
-type ContentTab = 'images' | 'alerts';
+type ContentTab = 'images' | 'alerts' | 'packages';
 const contentTab = ref<ContentTab>('alerts');
 const alertsMounted = ref(contentTab.value === 'alerts');
 const galleryMounted = ref(contentTab.value === 'images');
+const packageMounted = ref(contentTab.value === 'packages');
 
 function normalizeContentTab(value: unknown): ContentTab {
   if (value === 'images') return 'images';
+  if (value === 'packages') return 'packages';
   return 'alerts';
+}
+
+function markTabMounted(tab: ContentTab) {
+  if (tab === 'alerts') alertsMounted.value = true;
+  else if (tab === 'images') galleryMounted.value = true;
+  else packageMounted.value = true;
 }
 
 function syncContentTabFromRoute() {
   contentTab.value = normalizeContentTab(route.query.view);
-  if (contentTab.value === 'alerts') alertsMounted.value = true;
-  else galleryMounted.value = true;
+  markTabMounted(contentTab.value);
 }
 
 function handleContentTabChange() {
-  const view = contentTab.value;
-  if (view === 'alerts') alertsMounted.value = true;
-  else galleryMounted.value = true;
+  markTabMounted(contentTab.value);
   // 与分屏监控一致：仅本地 v-show 切换，不写 URL（fullPath 变化会导致整页 remount）
 }
 
@@ -219,8 +241,7 @@ onMounted(() => {
 });
 
 watch(contentTab, (tab) => {
-  if (tab === 'alerts') alertsMounted.value = true;
-  else galleryMounted.value = true;
+  markTabMounted(tab);
 });
 
 watch(
