@@ -8,13 +8,20 @@ RTSP → VAAPI 硬解 → HIP GPU 预处理 → ONNX Runtime VitisAI NPU 推理 
 
 硬件链路缺失时直接失败，不回退 CPU 推理、软件解码或软件编码；CPU 只负责 YOLO 后处理（NMS / 框解码）、告警和心跳。
 
+## 适用硬件
+
+- SoC：AMD Ryzen AI Max+ 395 / Max 395 / Max 385（Strix Halo）
+- iGPU：Radeon 8060S / 8050S（`gfx1151`）
+- NPU：XDNA2（`aie2p` 架构，50 TOPS，6x8）
+
 ## 已验证环境
 
-| 项目 | 实机值（AI600） |
+| 项目 | 实机值 |
 | :-- | :-- |
-| 硬件 | Lenovo Baiying AI Center / AMD Ryzen AI Max+ 395（Strix Halo） |
+| 参考实机 | 联想百应 AI Center（192.168.1.221） |
+| 硬件 | AMD Ryzen AI Max+ 395（Strix Halo） |
 | iGPU | Radeon 8060S（`gfx1151`），`/dev/kfd`、`/dev/dri/renderD128` |
-| NPU | XDNA2（`aie2p`，6x8），BDF `0000:c6:00.1`，Firmware `1.1.2.65` |
+| NPU | XDNA2（`aie2p`，6x8，50 TOPS），BDF `0000:c6:00.1`，Firmware `1.1.2.65` |
 | 系统 | Ubuntu 26.04.1 LTS，内核 `7.0.0-48-generic` |
 | XRT | `2.26.89`（`/opt/xilinx/xrt`） |
 | Ryzen AI C++ runtime | `ryzen-ai-runtime_1.9.0-1_amd64.deb`，ONNX Runtime `1.30.0` + VitisAI NPU EP |
@@ -173,8 +180,8 @@ encoder = h264_vaapi
 要点：
 
 - 模型必须是静态输入 `[1,3,H,W]` 的 ONNX；`require_npu=true` 表示不允许回退 CPU。
-- 首次启动会用 VitisAI 对模型做离线编译（CPU 高占用约 5~10 分钟），结果缓存在 `[npu] cache_dir`（AI600 默认 `config/.vitisai-cache/<model_id>_<model_name>.rai`），之后启动直接复用。
-- 当前 `vaiml_config.json` 使用 VAIML target（`optimize_level=2`）；在 AI600 的 YOLO11n 上验证通过，旧 VAIP 流程对该模型不适用。
+- 首次启动会用 VitisAI 对模型做离线编译（CPU 高占用约 5~10 分钟），结果缓存在 `[npu] cache_dir`（参考实机默认 `config/.vitisai-cache/<model_id>_<model_name>.rai`），之后启动直接复用。
+- 当前 `vaiml_config.json` 使用 VAIML target（`optimize_level=2`）；在参考实机（联想百应 AI Center）的 YOLO11n 上验证通过，旧 VAIP 流程对该模型不适用。
 - NPU 编译期间不要重启任务；进程存活即视为健康，等待编译完成即可。
 
 ## 4. 独立运行与部署
@@ -236,7 +243,7 @@ curl -s http://127.0.0.1:<control_port>/health
 }
 ```
 
-实机验证（AI600，YOLO11n，`frame_skip=1`）：
+实机验证（联想百应 AI Center，YOLO11n，`frame_skip=1`）：
 
 - 解码约 25 fps，NPU 推理约 25 次/秒，单次约 `10.5 ms`
 - 以“推理次数 × 单次耗时”估算 NPU 占空比约 `26%`

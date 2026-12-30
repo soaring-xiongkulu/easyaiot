@@ -8,11 +8,18 @@ RTSP → VAAPI 硬解 → HIP GPU 预处理 → ONNX Runtime MIGraphX GPU 推理
 
 硬件链路缺失时直接失败，不回退 CPU 推理、软件解码或软件编码；CPU 只负责 YOLO 后处理（NMS / 框解码）、告警和心跳。GPU 推理与 VAAPI 编码在进程内互斥串行，避免 MIGraphX 与 VAAPI 并发冲突。
 
+## 适用硬件
+
+- SoC：AMD Ryzen AI Max+ 395 / Max 395 / Max 385（Strix Halo）
+- iGPU：Radeon 8060S / 8050S（`gfx1151`）
+- NPU：XDNA2（`aie2p` 架构，50 TOPS，仅 NPU 运行时使用）
+
 ## 已验证环境
 
-| 项目 | 实机值（AI600） |
+| 项目 | 实机值 |
 | :-- | :-- |
-| 硬件 | Lenovo Baiying AI Center / AMD Ryzen AI Max+ 395（Strix Halo） |
+| 参考实机 | 联想百应 AI Center（192.168.1.221） |
+| 硬件 | AMD Ryzen AI Max+ 395（Strix Halo） |
 | iGPU | Radeon 8060S（`gfx1151`），`/dev/kfd`、`/dev/dri/renderD128` |
 | 系统 | Ubuntu 26.04.1 LTS，内核 `7.0.0-48-generic` |
 | ROCm / MIGraphX | ROCm 7.2.4 最小 HIP 运行时 + MIGraphX，MIOpen 7.1 |
@@ -25,7 +32,7 @@ RTSP → VAAPI 硬解 → HIP GPU 预处理 → ONNX Runtime MIGraphX GPU 推理
 ```text
 RUNTIME-AMD-GPU/
 ├── config/config.example.ini
-├── deps/                          # 可通过 EASYAIOT_AMD_DEPS_DIR 指向已有目录（AI600 为 /home/AI600/rtamd-deps）
+├── deps/                          # 可通过 EASYAIOT_AMD_DEPS_DIR 指向已有目录（参考实机为 /home/AI600/rtamd-deps）
 │   ├── env.sh                     # setup 脚本自动生成
 │   ├── ort/lib/                   # libonnxruntime.so.1.27.1 + MIGraphX EP
 │   ├── rocm/lib/                  # HIP 运行时 + MIGraphX（libmigraphx_c.so.3 等）
@@ -68,7 +75,7 @@ ffmpeg -hide_banner -encoders | grep h264_vaapi
 amdgpu-install -y --usecase=rocm --no-dkms
 ```
 
-也可以只依赖 `scripts/setup_ort_migraphx.sh` 抽取的 7.2.4 共享库（AI600 采用此方式，系统只需提供 `rocminfo` / `hipcc`）。
+也可以只依赖 `scripts/setup_ort_migraphx.sh` 抽取的 7.2.4 共享库（参考实机采用此方式，系统只需提供 `rocminfo` / `hipcc`）。
 
 ### 1.3 构建依赖
 
@@ -94,9 +101,9 @@ cd RUNTIME-AMD-GPU
 - 从 `repo.radeon.com/rocm/apt/7.2.4/pool/main` 下载并解包 `comgr`、`half`、`hip-runtime-amd`、`hsa-rocr`、`migraphx`、`rocm-core`、`rocminfo`、`rocm-smi-lib`、`rocprofiler-register`、`roctracer` 等 deb，抽取共享库到 `deps/rocm/lib/`
 - 下载 `miopen-hip` 7.1 的 `libMIOpen.so.1`
 - 从 pip wheel（`onnxruntime-migraphx==1.27.1`）抽取 `libonnxruntime.so.1.27.1`、`libonnxruntime_providers_migraphx.so`、`libonnxruntime_providers_shared.so` 到 `deps/ort/lib/`
-- 生成 `deps/env.sh`，并把 `/home/AI600/gufo/runtime` 下的 hipBLASLt / yaml-cpp / fmt / gflags 等库路径加入 `LD_LIBRARY_PATH`
+- 生成 `deps/env.sh`，并把参考实机 `/home/AI600/gufo/runtime` 下的 hipBLASLt / yaml-cpp / fmt / gflags 等库路径加入 `LD_LIBRARY_PATH`
 
-AI600 实际使用的依赖目录是 `/home/AI600/rtamd-deps`，`deps/env.sh` 内容示例：
+参考实机（联想百应 AI Center）实际使用的依赖目录是 `/home/AI600/rtamd-deps`，`deps/env.sh` 内容示例：
 
 ```bash
 export EASYAIOT_AMD_DEPS_DIR="/home/AI600/rtamd-deps"

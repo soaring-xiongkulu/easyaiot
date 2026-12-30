@@ -8,13 +8,20 @@ RTSP → VAAPI hardware decode → HIP GPU preprocessing → ONNX Runtime VitisA
 
 Missing hardware capability fails fast: there is no fallback to CPU inference, software decode, or software encode. The CPU handles only YOLO post-processing (NMS / box decoding), alerts, and heartbeats.
 
+## Supported Hardware
+
+- SoC: AMD Ryzen AI Max+ 395 / Max 395 / Max 385 (Strix Halo)
+- iGPU: Radeon 8060S / 8050S (`gfx1151`)
+- NPU: XDNA2 (`aie2p` architecture, 50 TOPS, 6x8)
+
 ## Validated Environment
 
-| Item | Value on AI600 |
+| Item | Value |
 | :-- | :-- |
-| Hardware | Lenovo Baiying AI Center / AMD Ryzen AI Max+ 395 (Strix Halo) |
+| Reference machine | Lenovo Baiying AI Center (192.168.1.221) |
+| Hardware | AMD Ryzen AI Max+ 395 (Strix Halo) |
 | iGPU | Radeon 8060S (`gfx1151`), `/dev/kfd`, `/dev/dri/renderD128` |
-| NPU | XDNA2 (`aie2p`, 6x8), BDF `0000:c6:00.1`, firmware `1.1.2.65` |
+| NPU | XDNA2 (`aie2p`, 6x8, 50 TOPS), BDF `0000:c6:00.1`, firmware `1.1.2.65` |
 | OS | Ubuntu 26.04.1 LTS, kernel `7.0.0-48-generic` |
 | XRT | `2.26.89` (`/opt/xilinx/xrt`) |
 | Ryzen AI C++ runtime | `ryzen-ai-runtime_1.9.0-1_amd64.deb`, ONNX Runtime `1.30.0` + VitisAI NPU EP |
@@ -173,8 +180,8 @@ encoder = h264_vaapi
 Key points:
 
 - Models must be ONNX with static input `[1,3,H,W]`; `require_npu=true` forbids CPU fallback.
-- The first launch compiles the model offline with VitisAI (high CPU for about 5–10 minutes) and caches it under `[npu] cache_dir` (default on AI600: `config/.vitisai-cache/<model_id>_<model_name>.rai`); later starts reuse the cache.
-- The current `vaiml_config.json` uses the VAIML target (`optimize_level=2`), validated with YOLO11n on AI600; the legacy VAIP flow does not work for that model.
+- The first launch compiles the model offline with VitisAI (high CPU for about 5–10 minutes) and caches it under `[npu] cache_dir` (default on the reference machine: `config/.vitisai-cache/<model_id>_<model_name>.rai`); later starts reuse the cache.
+- The current `vaiml_config.json` uses the VAIML target (`optimize_level=2`), validated with YOLO11n on the reference machine (Lenovo Baiying AI Center); the legacy VAIP flow does not work for that model.
 - Do not restart a task during NPU compilation; the process staying alive is considered healthy while compiling.
 
 ## 4. Standalone Run and Deployment
@@ -236,7 +243,7 @@ Expected key fields:
 }
 ```
 
-Validated on AI600 (YOLO11n, `frame_skip=1`):
+Validated on the reference machine (Lenovo Baiying AI Center, YOLO11n, `frame_skip=1`):
 
 - About 25 fps decoded, about 25 NPU inferences/s, about `10.5 ms` per inference
 - Estimated NPU duty cycle (inference rate × inference time): about `26%`

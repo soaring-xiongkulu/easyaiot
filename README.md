@@ -94,8 +94,8 @@ The platform comprises core modules including <strong>WEB, APP, DEVICE, EDGE, SE
 | **Atlas 300I Duo** (dual Ascend310P3) | `RUNTIME-ASCEND-300I-DUO`; `.om` | Single card, dual chips with round-robin assignment; one process per chip; reuses Ascend310P3 OM | Uses both chips on one card; high-density deployments across campuses, factories, stores, and gas stations |
 | **NVIDIA GPU** (RTX 2080 Ti / 3090 / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA`; TensorRT `.engine` | NVDEC hardware decode, fused CUDA preprocessing, TensorRT + CUDA Graph | Upgrade existing GPU servers/workstations; high-compute, high-accuracy multi-stream inference and on-premises deployment |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack; on-box TensorRT `.engine` | On-device `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` pipeline | Robotics, drones, mobile inspection, and weak-network sites; data stays on-box, low latency, network-resilient |
-| **AMD GPU** (Radeon / Ryzen AI iGPU) | `RUNTIME-AMD-GPU`; ONNX (MIGraphX EP) | VAAPI hardware decode, HIP GPU preprocessing, MIGraphX GPU inference, VAAPI hardware encode, RTMP push | Local real-time video analytics on existing AMD iGPU/GPU compute; Ryzen AI workstations and AMD GPU edge nodes |
-| **AMD Ryzen AI NPU** (XDNA) | `RUNTIME-AMD-NPU`; ONNX (VitisAI NPU EP) | VAAPI hardware decode, HIP GPU preprocessing, VitisAI NPU inference, VAAPI hardware encode, RTMP push, local NPU compile cache | Energy-efficient real-time edge analytics; Ryzen AI devices offload inference to the NPU while the iGPU handles decode/preprocess/encode |
+| **AMD GPU** (Ryzen AI Max+ 395 / Max 395 / Max 385, Radeon 8060S / 8050S) | `RUNTIME-AMD-GPU`; ONNX (MIGraphX EP) | VAAPI hardware decode, HIP GPU preprocessing, MIGraphX GPU inference, VAAPI hardware encode, RTMP push | Local real-time video analytics on existing AMD iGPU/GPU compute; Ryzen AI workstations and AMD GPU edge nodes |
+| **AMD Ryzen AI NPU** (XDNA2, aie2p, 50 TOPS) | `RUNTIME-AMD-NPU`; ONNX (VitisAI NPU EP) | VAAPI hardware decode, HIP GPU preprocessing, VitisAI NPU inference, VAAPI hardware encode, RTMP push, local NPU compile cache | Energy-efficient real-time edge analytics; Ryzen AI devices offload inference to the NPU while the iGPU handles decode/preprocess/encode |
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
 <strong>Platform-level business value:</strong> One WEB/VIDEO/DEVICE business foundation plus one model-export and task-orchestration workflow abstracts away differences in SDKs, decoding, and inference across chips. New sites choose silicon by cost, power, compute, and compliance; later expansion or hardware replacement requires no rebuild of business systems. Export models once, convert for the target chip, schedule tasks uniformly, and aggregate alerts centrally—significantly lowering integration, operations, and migration costs for mixed-chip deployments.
@@ -542,6 +542,8 @@ AMD platforms have two hardware runtime pipelines, maintained separately in `RUN
 - **`RUNTIME-AMD-GPU` (`amd` target)**: VAAPI decode → HIP GPU preprocessing → ONNX Runtime MIGraphX GPU inference → VAAPI encode → RTMP push, for Radeon / Ryzen AI iGPUs and AMD GPU workstations.
 - **`RUNTIME-AMD-NPU` (`amd-npu` target)**: VAAPI decode → HIP GPU preprocessing → ONNX Runtime VitisAI NPU inference → VAAPI encode → RTMP push, for Ryzen AI (XDNA NPU, Ryzen AI 1.9 + XRT 2.26).
 
+**Supported hardware**: AMD Ryzen AI Max+ 395 / Max 395 / Max 385 (Strix Halo) — iGPU: Radeon 8060S / 8050S (`gfx1151`); NPU: XDNA2 (`aie2p` architecture, 50 TOPS). Reference machine: Lenovo Baiying AI Center (192.168.1.221), Ubuntu 26.04.1 LTS, kernel `7.0.0-48`.
+
 Both targets share the host prerequisites: `amdgpu` / `amdkfd` loaded with `/dev/kfd` and `/dev/dri/renderD128` present; NPU additionally requires `amdxdna` and `/dev/accel/accel0`. Install ROCm base tools, VAAPI utilities, and build dependencies (Ubuntu 26.04 ships the drivers in-kernel; do not build `amdgpu-dkms`):
 
 ```bash
@@ -569,7 +571,7 @@ sudo ./install_linux.sh install ./amd-gpu-gate.ini gate-a
 cd ..
 ```
 
-GPU dependencies default to `RUNTIME-AMD-GPU/deps`; point `EASYAIOT_AMD_DEPS_DIR` at an existing tree (AI600 uses `/home/AI600/rtamd-deps`). hipBLASLt and related libraries come from `EASYAIOT_AMD_GUFO_RUNTIME` (default `/home/AI600/gufo/runtime`).
+GPU dependencies default to `RUNTIME-AMD-GPU/deps`; point `EASYAIOT_AMD_DEPS_DIR` at an existing tree (the reference machine, Lenovo Baiying AI Center, uses `/home/AI600/rtamd-deps`). hipBLASLt and related libraries come from `EASYAIOT_AMD_GUFO_RUNTIME` (default `/home/AI600/gufo/runtime`).
 
 **② Deploy the AMD NPU target (`amd-npu` = `RUNTIME-AMD-NPU`)**
 

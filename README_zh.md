@@ -94,8 +94,8 @@ EasyAIoT 以统一数据与事件底座贯通现场设备、边缘执行、平�
 | **Atlas 300I Duo**（双 Ascend310P3） | `RUNTIME-ASCEND-300I-DUO`；`.om` | 单卡双芯片轮询分配、每芯片独立进程、复用 310P3 OM | 充分利用单卡双芯算力；园区、工厂、门店、加油站等高密度部署 |
 | **NVIDIA GPU**（RTX 2080 Ti / 3090 / 4090 D / 5060 Ti） | `RUNTIME-NVIDIA`；TensorRT `.engine` | NVDEC 硬解、CUDA 融合预处理、TensorRT + CUDA Graph | 存量 GPU 服务器/工作站升级；高算力、高精度多路推理与私有化部署 |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack；盒端构建 TensorRT `.engine` | `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` 本机流水线 | 机器人、无人机、移动巡检与弱网现场；数据不出盒、低时延、耐断网 |
-| **AMD GPU**（Radeon / Ryzen AI iGPU） | `RUNTIME-AMD-GPU`；ONNX（MIGraphX EP） | VAAPI 硬解、HIP GPU 预处理、MIGraphX GPU 推理、VAAPI 硬编、RTMP 推流 | 利用 AMD iGPU/GPU 存量算力做本地实时视频分析；锐龙 AI 工作站与 AMD GPU 边缘节点 |
-| **AMD Ryzen AI NPU**（XDNA） | `RUNTIME-AMD-NPU`；ONNX（VitisAI NPU EP） | VAAPI 硬解、HIP GPU 预处理、VitisAI NPU 推理、VAAPI 硬编、RTMP 推流，NPU 编译结果本地缓存 | 高能效边缘实时分析；锐龙 AI 设备将推理卸载到 NPU，iGPU 负责解码/预处理/编码 |
+| **AMD GPU**（Ryzen AI Max+ 395 / Max 395 / Max 385，Radeon 8060S / 8050S） | `RUNTIME-AMD-GPU`；ONNX（MIGraphX EP） | VAAPI 硬解、HIP GPU 预处理、MIGraphX GPU 推理、VAAPI 硬编、RTMP 推流 | 利用 AMD iGPU/GPU 存量算力做本地实时视频分析；锐龙 AI 工作站与 AMD GPU 边缘节点 |
+| **AMD Ryzen AI NPU**（XDNA2，aie2p，50 TOPS） | `RUNTIME-AMD-NPU`；ONNX（VitisAI NPU EP） | VAAPI 硬解、HIP GPU 预处理、VitisAI NPU 推理、VAAPI 硬编、RTMP 推流，NPU 编译结果本地缓存 | 高能效边缘实时分析；锐龙 AI 设备将推理卸载到 NPU，iGPU 负责解码/预处理/编码 |
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
 <strong>平台级业务价值：</strong>一套 WEB/VIDEO/DEVICE 业务底座 + 一套模型导出与任务编排流程，屏蔽不同芯片的 SDK、解码与推理差异；新点位可按成本、功耗、算力和合规要求选芯片，后续扩容或替换硬件时无需重做业务系统。模型一次导出、按目标芯片转换，任务统一调度，告警统一汇聚，显著降低多芯片混合部署的集成、运维与迁移成本。
@@ -538,6 +538,8 @@ AMD 平台提供两条硬件运行时链路，分别维护在 `RUNTIME-AMD-GPU` 
 - **`RUNTIME-AMD-GPU`（`amd` 目标）**：VAAPI 硬解 → HIP GPU 预处理 → ONNX Runtime MIGraphX GPU 推理 → VAAPI 硬编 → RTMP 推流，面向 Radeon / Ryzen AI iGPU 与 AMD GPU 工作站。
 - **`RUNTIME-AMD-NPU`（`amd-npu` 目标）**：VAAPI 硬解 → HIP GPU 预处理 → ONNX Runtime VitisAI NPU 推理 → VAAPI 硬编 → RTMP 推流，面向 Ryzen AI（XDNA NPU，Ryzen AI 1.9 + XRT 2.26）。
 
+**适用硬件**：AMD Ryzen AI Max+ 395 / Max 395 / Max 385（Strix Halo）—— iGPU：Radeon 8060S / 8050S（`gfx1151`）；NPU：XDNA2（`aie2p` 架构，50 TOPS）。参考实机：联想百应 AI Center（192.168.1.221），Ubuntu 26.04.1 LTS，内核 `7.0.0-48`。
+
 两个目标共用宿主机前置条件：`amdgpu` / `amdkfd` 已加载，存在 `/dev/kfd` 与 `/dev/dri/renderD128`；NPU 还需 `amdxdna` 驱动与 `/dev/accel/accel0`。安装 ROCm 基础命令、VAAPI 工具与构建依赖（Ubuntu 26.04 内核自带驱动，不要编译 `amdgpu-dkms`）：
 
 ```bash
@@ -565,7 +567,7 @@ sudo ./install_linux.sh install ./amd-gpu-gate.ini gate-a
 cd ..
 ```
 
-GPU 依赖默认位于 `RUNTIME-AMD-GPU/deps`，可通过 `EASYAIOT_AMD_DEPS_DIR` 指向已有目录（AI600 使用 `/home/AI600/rtamd-deps`）；hipBLASLt 等库由 `EASYAIOT_AMD_GUFO_RUNTIME`（默认 `/home/AI600/gufo/runtime`）提供。
+GPU 依赖默认位于 `RUNTIME-AMD-GPU/deps`，可通过 `EASYAIOT_AMD_DEPS_DIR` 指向已有目录（参考实机（联想百应 AI Center）使用 `/home/AI600/rtamd-deps`）；hipBLASLt 等库由 `EASYAIOT_AMD_GUFO_RUNTIME`（默认 `/home/AI600/gufo/runtime`）提供。
 
 **② 部署 AMD NPU 目标（`amd-npu` = `RUNTIME-AMD-NPU`）**
 
