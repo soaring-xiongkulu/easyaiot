@@ -27,9 +27,11 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
 import requests
+from flask import current_app, has_app_context
 from minio import Minio
 from sqlalchemy import func, or_
 
+from app.services.snap_space_service import SNAP_SPACE_BUCKET
 from app.utils.service_urls import shanghai_isoformat
 from models import (Alert, db, Device, EdgeComputeNode, SnapCapturePolicy, SnapImage,
                     SnapPackage, SnapSampleAnalysis, SnapSpace)
@@ -112,7 +114,14 @@ MAX_MANIFEST_BYTES = 2 * 1024 * 1024
 # --------------------------------------------------------------------------- 基础
 
 def snap_bucket() -> str:
-    return (os.getenv('SNAP_CAPTURE_BUCKET') or 'snap-capture').strip()
+    """抓拍包只能使用独立桶，错误配置仅阻止新采集链路。"""
+    bucket = (os.getenv('SNAP_CAPTURE_BUCKET') or '').strip() or 'snap-capture'
+    reserved = {SNAP_SPACE_BUCKET, 'snap-archive'}
+    if has_app_context():
+        reserved.add(current_app.config.get('MINIO_ARCHIVE_BUCKET'))
+    if bucket in reserved or (has_app_context() and SnapSpace.query.filter_by(bucket_name=bucket).first()):
+        raise ValueError(f'SNAP_CAPTURE_BUCKET 必须使用独立桶，不能复用图库或归档桶 {bucket}')
+    return bucket
 
 
 def minio_client() -> Minio:
@@ -427,8 +436,8 @@ def _max_object_bytes(kind: str, payload: Dict[str, Any], object_key: str) -> in
     return MAX_IMAGE_BYTES
 
 
-def _get_or_create_package(kind: str, node_id: int, device_id: str, object_key: str) -> SnapPackage:
-    bucket = snap_bucket()
+def _get_or_create_package(kind: str, node_id: int, device_id: str, object_key: str,
+                           bucket: str) -> SnapPackage:
     row = SnapPackage.query.filter_by(bucket_name=bucket, object_key=object_key).first()
     if row is None:
         row = SnapPackage(
@@ -456,8 +465,8 @@ def issue_upload_tickets(node_id: int, kind: str, device_id: str,
     prefix = object_prefix(kind, node_id, device_id)
     suffix_allow = {'.zip', '.json'} if kind == KIND_FULL else {'.jpg'}
 
-    client = minio_client()
     bucket = snap_bucket()
+    client = minio_client()
     ensure_bucket(client, bucket)
     urls: Dict[str, str] = {}
     zip_key = ''
@@ -490,14 +499,14 @@ def issue_upload_tickets(node_id: int, kind: str, device_id: str,
             raise ValueError('全量包必须包含 .zip 对象')
         if manifest_key and manifest_key != zip_key[:-4] + '.manifest.json':
             raise ValueError('manifest 对象必须与包同名')
-        row = _get_or_create_package(kind, node_id, device_id, zip_key)
+        row = _get_or_create_package(kind, node_id, device_id, zip_key, bucket)
         row.content_type = 'application/zip'
         if manifest_key:
             row.manifest_key = manifest_key
         row.file_size = max(int(row.file_size or 0), zip_size)
     else:
         for key in image_keys:
-            row = _get_or_create_package(kind, node_id, device_id, key)
+            row = _get_or_create_package(kind, node_id, device_id, key, bucket)
             row.content_type = 'image/jpeg'
     db.session.commit()
     return urls
@@ -515,15 +524,15 @@ def complete_upload(node_id: int, data: Dict[str, Any]) -> SnapPackage:
     if not object_key.startswith(object_prefix(kind, node_id, device_id)):
         raise ValueError('对象路径不属于该节点/设备')
 
-    client = minio_client()
     bucket = snap_bucket()
+    client = minio_client()
     try:
         stat = client.stat_object(bucket, object_key)
     except Exception as exc:
         raise ValueError('对象尚未上传成功: %s' % exc)
 
     payload = effective_policy(node_id)
-    row = _get_or_create_package(kind, node_id, device_id, object_key)
+    row = _get_or_create_package(kind, node_id, device_id, object_key, bucket)
     reported = int(data.get('bytes') or 0)
     if reported and int(stat.size) != reported:
         raise ValueError('对象大小与上报不一致: 实际 %s / 上报 %s' % (stat.size, reported))
@@ -582,7 +591,7 @@ def ensure_device_snap_space(device_id: str) -> SnapSpace:
     space = SnapSpace(
         space_name='抓拍采集 · %s' % device_id,
         space_code=('SNAPCAP_%s' % device_id)[:255],
-        bucket_name=snap_bucket(),
+        bucket_name=SNAP_SPACE_BUCKET,
         save_mode=0,
         save_time=0,
         save_time_custom=True,
@@ -1510,8 +1519,8 @@ def scan_sample_objects(lookback_days: Any = None, analyze: Optional[bool] = Non
     """
     days = max(1, int(lookback_days or SAMPLE_SCAN_LOOKBACK_DAYS))
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
-    client = minio_client()
     bucket = snap_bucket()
+    client = minio_client()
     ensure_bucket(client, bucket)
     created = skipped = submitted = failed = 0
     for obj in client.list_objects(bucket, prefix=SAMPLE_SCAN_PREFIX, recursive=True):
@@ -1533,7 +1542,7 @@ def scan_sample_objects(lookback_days: Any = None, analyze: Optional[bool] = Non
             continue
         if captured is None and modified_utc is not None:
             captured = modified_utc.replace(tzinfo=None)
-        row = existing or _get_or_create_package(KIND_SAMPLE, node_id, device_id, key)
+        row = existing or _get_or_create_package(KIND_SAMPLE, node_id, device_id, key, bucket)
         row.status = 'ready'
         row.content_type = row.content_type or 'image/jpeg'
         row.file_size = int(getattr(obj, 'size', 0) or row.file_size or 0)

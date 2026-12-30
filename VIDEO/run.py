@@ -1763,7 +1763,8 @@ def create_app(start_background_tasks=None):
 
             def snap_lifecycle_wrapper():
                 try:
-                    result = apply_snap_lifecycle()
+                    with app.app_context():
+                        result = apply_snap_lifecycle()
                     if result.get('applied'):
                         print('✅ 抓拍桶生命周期规则已下发/更新')
                     return result

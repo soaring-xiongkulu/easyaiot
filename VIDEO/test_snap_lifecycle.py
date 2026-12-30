@@ -24,7 +24,7 @@ class FakeMinio:
 
     def get_bucket_lifecycle(self, bucket):
         if self.config is None:
-            raise RuntimeError('NoSuchLifecycleConfiguration')
+            return None
         return self.config
 
     def set_bucket_lifecycle(self, bucket, config):
@@ -34,7 +34,7 @@ class FakeMinio:
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
-    for key in ('SNAP_LIFECYCLE_ENABLED', 'SNAP_FULL_RETENTION_DAYS',
+    for key in ('SNAP_CAPTURE_BUCKET', 'SNAP_LIFECYCLE_ENABLED', 'SNAP_FULL_RETENTION_DAYS',
                 'SNAP_EVENT_RETENTION_DAYS', 'SNAP_SAMPLE_RETENTION_DAYS'):
         monkeypatch.delenv(key, raising=False)
 
@@ -104,3 +104,39 @@ def test_apply_skipped_when_disabled(monkeypatch):
     result = service.apply_snap_lifecycle(client=client)
     assert result['enabled'] is False
     assert client.set_calls == []
+
+@pytest.mark.parametrize('bucket', ['snap-space', 'snap-archive', ' snap-space '])
+def test_lifecycle_rejects_gallery_and_archive_even_when_forced(monkeypatch, bucket):
+    monkeypatch.setenv('SNAP_CAPTURE_BUCKET', bucket)
+    client = FakeMinio()
+    with pytest.raises(ValueError, match='独立桶'):
+        service.apply_snap_lifecycle(client=client, force=True)
+    assert not client.set_calls
+
+
+def test_lifecycle_does_not_replace_unmanaged_rules():
+    existing = {'Rules': [{'ID': 'old-retention', 'Filter': {'Prefix': 'old/'},
+                           'Expiration': {'Days': 90}}]}
+    client = FakeMinio(existing=existing)
+    with pytest.raises(ValueError, match='其他生命周期规则'):
+        service.apply_snap_lifecycle(client=client, force=True)
+    assert client.config is existing
+    assert not client.set_calls
+
+
+def test_lifecycle_read_error_never_replaces_existing_rules(monkeypatch):
+    def unavailable(bucket):
+        raise RuntimeError('access denied')
+
+    client = FakeMinio()
+    monkeypatch.setattr(client, 'get_bucket_lifecycle', unavailable)
+    with pytest.raises(RuntimeError, match='access denied'):
+        service.apply_snap_lifecycle(client=client)
+    assert not client.set_calls
+
+
+def test_dedicated_capture_bucket_supports_custom_name(monkeypatch):
+    monkeypatch.setenv('SNAP_CAPTURE_BUCKET', 'camera-capture')
+    client = FakeMinio()
+    assert service.apply_snap_lifecycle(client=client)['bucket'] == 'camera-capture'
+    assert len(client.set_calls) == 1

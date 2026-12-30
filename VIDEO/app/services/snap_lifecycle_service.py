@@ -10,6 +10,8 @@ import logging
 import os
 from typing import Any, Dict, List, Optional
 
+from minio.error import S3Error
+
 from app.services import snap_package_service as package_service
 
 logger = logging.getLogger(__name__)
@@ -102,11 +104,13 @@ def _build_config(rules: List[Dict[str, Any]]) -> Any:
 
 
 def get_snap_lifecycle(client=None) -> Optional[List[Dict[str, Any]]]:
-    client = client or package_service.minio_client()
     bucket = package_service.snap_bucket()
+    client = client or package_service.minio_client()
     try:
         config = client.get_bucket_lifecycle(bucket)
-    except Exception as exc:  # 未配置时 MinIO 抛 NoSuchLifecycleConfiguration
+    except S3Error as exc:
+        if exc.code != 'NoSuchLifecycleConfiguration':
+            raise
         logger.info('抓拍桶 %s 暂无生命周期规则: %s', bucket, exc)
         return None
     rules = getattr(config, 'rules', None)
@@ -119,11 +123,15 @@ def apply_snap_lifecycle(client=None, force: bool = False) -> Dict[str, Any]:
     """幂等下发：规则一致时不下发，避免定时任务反复改配置。"""
     if not lifecycle_enabled():
         return {'enabled': False, 'applied': False, 'bucket': package_service.snap_bucket()}
-    client = client or package_service.minio_client()
     bucket = package_service.snap_bucket()
+    client = client or package_service.minio_client()
     package_service.ensure_bucket(client, bucket)
     desired = desired_rules()
     current = get_snap_lifecycle(client)
+    # set_bucket_lifecycle 会替换整桶规则，不能覆盖其他业务的配置。
+    managed = {(rule['ID'], rule['Filter']['Prefix']) for rule in desired}
+    if any((rule['ID'], rule['Filter']['Prefix']) not in managed for rule in current or []):
+        raise ValueError(f'抓拍桶 {bucket} 包含其他生命周期规则，请使用独立桶')
     if not force and current is not None and _signatures(current) == _signatures(desired):
         return {'enabled': True, 'applied': False, 'bucket': bucket, 'rules': desired}
     client.set_bucket_lifecycle(bucket, _build_config(desired))

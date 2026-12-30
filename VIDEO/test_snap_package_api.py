@@ -12,6 +12,7 @@ import json
 import types
 import zipfile
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from flask import Flask
@@ -94,6 +95,7 @@ class FakeMinio:
 def fake_minio(monkeypatch, tmp_path):
     client = FakeMinio()
     monkeypatch.setattr(service, 'minio_client', lambda: client)
+    monkeypatch.setenv('MINIO_ENABLED', 'true')
     monkeypatch.setenv('MEDIA_INTERNAL_TOKEN', TOKEN)
     monkeypatch.setenv('SNAP_CAPTURE_BUCKET', 'snap-capture')
     monkeypatch.setattr(service, 'MEMBER_CACHE_DIR', str(tmp_path / 'member-cache'))
@@ -615,7 +617,7 @@ def test_event_image_indexed_in_gallery_and_member(app, fake_minio):
     assert image.bucket_name == 'snap-capture'
     assert image.captured_at == datetime(2026, 12, 21, 23, 50, 5), '图库沿用东八区墙钟口径'
     assert 'package_id=%d' % row.id in image.url
-    assert SnapSpace.query.filter_by(device_id='cam_76').first() is not None
+    assert SnapSpace.query.filter_by(device_id='cam_76').one().bucket_name == 'snap-space'
 
     ok = client.get('/video/snap/package/member',
                     query_string={'package_id': row.id, 'member': '235005_001.jpg'})
@@ -740,3 +742,52 @@ def test_sample_auto_analyze_submits_and_retries(app, fake_minio, monkeypatch):
                           json={'package_id': record.package_id}).get_json()['data']
     assert retried['task_id'] == '9999'
     assert SnapSampleAnalysis.query.count() == 1, '重试原地更新，不产生重复记录'
+
+
+@pytest.mark.parametrize('bucket', ['snap-space', 'snap-archive', 'legacy-custom'])
+def test_capture_rejects_shared_bucket_before_storage_access(app, fake_minio, monkeypatch, bucket):
+    db.session.add(SnapSpace(space_name='旧图库', space_code='OLD', bucket_name='legacy-custom'))
+    db.session.commit()
+    monkeypatch.setenv('SNAP_CAPTURE_BUCKET', ' ' + bucket + ' ')
+    with pytest.raises(ValueError, match='独立桶'):
+        service.scan_sample_objects()
+    from app.services.snap_lifecycle_service import apply_snap_lifecycle
+    with pytest.raises(ValueError, match='独立桶'):
+        apply_snap_lifecycle(client=fake_minio)
+    response = app.test_client().post('/video/snap/upload-ticket', headers=_headers(), json={
+        'kind': 'event', 'device_id': 'cam_76',
+        'objects': [{'object_key': 'snap-event/box7/cam_76/20261221/235005_001.jpg', 'bytes': 100}],
+    })
+    assert response.status_code == 400
+    assert not fake_minio.buckets
+    assert SnapPackage.query.count() == 0
+
+
+def test_box_first_then_legacy_upload_uses_two_buckets(app, fake_minio, monkeypatch, tmp_path):
+    from app.services import record_space_service, snap_upload_service
+
+    key = 'snap-sample/box7/cam_76/20261221/235000.jpg'
+    fake_minio.objects['snap-capture', key] = TINY_JPEG
+    service.scan_sample_objects(analyze=False)
+    space = SnapSpace.query.filter_by(device_id='cam_76').one()
+    assert space.bucket_name == 'snap-space'
+    assert SnapImage.query.one().bucket_name == 'snap-capture'
+
+    # 老任务沿用空间的默认桶，即使空间最初由盒子的样本创建。
+    path = tmp_path / 'legacy.jpg'
+    path.write_bytes(TINY_JPEG)
+
+    def upload(bucket, name, filename, content_type):
+        fake_minio.objects[bucket, name] = Path(filename).read_bytes()
+
+    monkeypatch.setattr(record_space_service, 'get_minio_client', lambda: fake_minio)
+    monkeypatch.setattr(fake_minio, 'fput_object', upload, raising=False)
+    monkeypatch.setattr(snap_upload_service, 'ensure_bucket_public_read_write_policy', lambda *_: None)
+    monkeypatch.setattr(snap_upload_service, 'resolve_playback_absolute_path', lambda name: name)
+    monkeypatch.setattr(snap_upload_service, '_wait_snap_file_stable', lambda name: len(TINY_JPEG))
+    monkeypatch.setattr(snap_upload_service, 'remove_playback_file', lambda *args, **kwargs: None)
+    assert snap_upload_service.process_snap_event({'device_id': 'cam_76', 'file_path': str(path)})
+    assert ('snap-space', 'cam_76/legacy.jpg') in fake_minio.objects
+    assert ('snap-capture', 'cam_76/legacy.jpg') not in fake_minio.objects
+    assert SnapImage.query.filter_by(space_id=space.id).count() == 2
+    assert service.snap_bucket() == 'snap-capture'
