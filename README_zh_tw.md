@@ -94,6 +94,8 @@ EasyAIoT 以統一數據與事件底座貫通現場設備、邊緣執行、平�
 | **Atlas 300I Duo**（雙 Ascend310P3） | `RUNTIME-ASCEND-300I-DUO`；`.om` | 單卡雙晶片輪詢分配、每晶片獨立行程、複用 310P3 OM | 充分利用單卡雙芯算力；園區、工廠、門店、加油站等高密度部署 |
 | **NVIDIA GPU**（RTX 2080 Ti / 3090 / 4090 D / 5060 Ti） | `RUNTIME-NVIDIA`；TensorRT `.engine` | NVDEC 硬解、CUDA 融合預處理、TensorRT + CUDA Graph | 既有 GPU 伺服器/工作站升級；高算力、高精度多路推論與私有化部署 |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack；盒端建置 TensorRT `.engine` | `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` 本機管線 | 機器人、無人機、移動巡檢與弱網現場；資料不出盒、低延遲、耐斷網 |
+| **AMD GPU**（Radeon / Ryzen AI iGPU） | `RUNTIME-AMD-GPU`；ONNX（MIGraphX EP） | VAAPI 硬解、HIP GPU 預處理、MIGraphX GPU 推論、VAAPI 硬編、RTMP 推流 | 利用 AMD iGPU/GPU 存量算力做本地即時視頻分析；銳龍 AI 工作站與 AMD GPU 邊緣節點 |
+| **AMD Ryzen AI NPU**（XDNA） | `RUNTIME-AMD-NPU`；ONNX（VitisAI NPU EP） | VAAPI 硬解、HIP GPU 預處理、VitisAI NPU 推論、VAAPI 硬編、RTMP 推流，NPU 編譯結果本地快取 | 高能效邊緣即時分析；銳龍 AI 裝置將推論卸載到 NPU，iGPU 負責解碼/預處理/編碼 |
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
 <strong>平臺級業務價值：</strong>一套 WEB/VIDEO/DEVICE 業務底座 + 一套模型匯出與任務編排流程，屏蔽不同晶片的 SDK、解碼與推論差異；新點位可按成本、功耗、算力和合規要求選晶片，後續擴容或替換硬體時無需重做業務系統。模型一次匯出、按目標晶片轉換，任務統一排程，告警統一匯聚，顯著降低多晶片混合部署的整合、運維與遷移成本。
@@ -145,7 +147,7 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 綠燈齊了就收工——比你想的輕鬆，今天可以提前喝杯咖啡了。
 </p>
 
-### 🧩 edge：單體 / 集群 × 通用主機 / RK3568 / RK3576 / RK3588 / BM1684 / BM1688（CV186X）/ 昇騰 310B / 310P1 / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
+### 🧩 edge：單體 / 集群 × 通用主機 / RK3568 / RK3576 / RK3588 / BM1684 / BM1688（CV186X）/ 昇騰 310B / 310P1 / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson / AMD GPU / AMD Ryzen AI NPU
 
 ![雲邊端協同架構與任務管理方式](.image/iframe5.png)
 

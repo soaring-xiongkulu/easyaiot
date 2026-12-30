@@ -33,6 +33,8 @@ HARDWARE_MODELS = {
     'bm1684': HardwareModel(('.bmodel',), _BMODEL_FIELDS),
     'bm1688': HardwareModel(('.bmodel',), _BMODEL_FIELDS),
     'nvidia': HardwareModel(('.engine', '.plan'), ('tensorrt_model_path', 'model_path')),
+    'amd': HardwareModel(('.onnx',), ('onnx_model_path', 'model_path')),
+    'amd-npu': HardwareModel(('.onnx',), ('onnx_model_path', 'model_path')),
     'ascend310b': HardwareModel(('.om',), ('model_path',)),
     'ascend310p': HardwareModel(('.om',), ('model_path',)),
     'ascend300v': HardwareModel(('.om',), ('model_path',)),
@@ -89,8 +91,15 @@ def _local_runtime_status(target):
         args = config.runtime_launch_command(status['binPath'], '--version', target)
         env = {**os.environ, 'LD_LIBRARY_PATH': config.runtime_library_path_env(target)}
         result = subprocess.run(args, env=env, capture_output=True, text=True, timeout=5, check=True)
+        if target == 'amd':
+            prefixes = (status['module'], 'RUNTIME-AMD-GPU', 'RUNTIME-AMD')
+        elif target == 'amd-npu':
+            prefixes = (status['module'], 'RUNTIME-AMD-NPU')
+        else:
+            prefixes = (status['module'],)
         version = next(line.split(maxsplit=1)[1] for line in result.stdout.splitlines()
-                       if line.startswith(status['module'] + ' ') and len(line.split(maxsplit=1)) == 2)
+                       if any(line.startswith(prefix + ' ') for prefix in prefixes)
+                       and len(line.split(maxsplit=1)) == 2)
         status['version'] = status.get('version') or version
     except (OSError, ValueError, StopIteration, subprocess.SubprocessError):
         status.update(ready=False, message='本机运行时无法执行，请检查芯片运行时和驱动库')
@@ -232,7 +241,7 @@ def _local_model_exists(model_id, target, *, allow_cached_export=False):
 
 def model_availability(target, model_ids, *, node_id=None, check=None):
     """只检查已选模型，网页和任务保存共用，避免全量扫描或写入缓存。"""
-    if target not in HARDWARE_MODELS:
+    if target not in HARDWARE_MODELS or target in config.AMD_RUNTIME_TARGETS:
         return {}
     result = {}
     probe_completed = (check or {}).get('modelCacheChecked') is True
@@ -275,7 +284,7 @@ def validate_task_runtime(target, task_type, policy, node_id, model_ids):
     if policy == 'node' and (not node_id or int(node_id) < 1):
         raise ValueError('指定节点调度必须选择目标节点')
     config.validate_runtime_model_contract(target, model_ids)
-    if target not in HARDWARE_MODELS:
+    if target not in HARDWARE_MODELS or target in config.AMD_RUNTIME_TARGETS:
         return
     check = check_node_runtime(node_id, target, model_ids) if policy == 'node' else None
     status = model_availability(target, model_ids, node_id=node_id if policy == 'node' else None, check=check)
@@ -350,6 +359,15 @@ def remote_runtime_command(runtime_bin, ini_paths, target, models=None):
 
     if target in HARDWARE_MODELS:
         env_file = shlex.quote(config.remote_runtime_work_dir(target) + '/env.sh')
+        if target in config.AMD_RUNTIME_TARGETS:
+            installed_env = (
+                '/etc/easyaiot/runtime-amd/runtime.env'
+                if target == config.RUNTIME_TARGET_AMD
+                else '/etc/easyaiot/runtime-amd-npu/runtime.env'
+            )
+            checks.append(
+                f'if [ -r {shlex.quote(installed_env)} ]; then source {shlex.quote(installed_env)}; fi'
+            )
         checks.append(f'if [ -r {env_file} ]; then source {env_file}; fi')
 
     if target in config.ASCEND_RUNTIME_TARGETS:

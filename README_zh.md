@@ -94,6 +94,8 @@ EasyAIoT 以统一数据与事件底座贯通现场设备、边缘执行、平�
 | **Atlas 300I Duo**（双 Ascend310P3） | `RUNTIME-ASCEND-300I-DUO`；`.om` | 单卡双芯片轮询分配、每芯片独立进程、复用 310P3 OM | 充分利用单卡双芯算力；园区、工厂、门店、加油站等高密度部署 |
 | **NVIDIA GPU**（RTX 2080 Ti / 3090 / 4090 D / 5060 Ti） | `RUNTIME-NVIDIA`；TensorRT `.engine` | NVDEC 硬解、CUDA 融合预处理、TensorRT + CUDA Graph | 存量 GPU 服务器/工作站升级；高算力、高精度多路推理与私有化部署 |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack；盒端构建 TensorRT `.engine` | `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` 本机流水线 | 机器人、无人机、移动巡检与弱网现场；数据不出盒、低时延、耐断网 |
+| **AMD GPU**（Ryzen AI Max+ 395 / Max 395 / Max 385，Radeon 8060S / 8050S） | `RUNTIME-AMD-GPU`；ONNX（MIGraphX EP） | VAAPI 硬解、HIP GPU 预处理、MIGraphX GPU 推理、VAAPI 硬编、RTMP 推流 | 利用 AMD iGPU/GPU 存量算力做本地实时视频分析；锐龙 AI 工作站与 AMD GPU 边缘节点 |
+| **AMD Ryzen AI NPU**（XDNA2，aie2p，50 TOPS） | `RUNTIME-AMD-NPU`；ONNX（VitisAI NPU EP） | VAAPI 硬解、HIP GPU 预处理、VitisAI NPU 推理、VAAPI 硬编、RTMP 推流，NPU 编译结果本地缓存 | 高能效边缘实时分析；锐龙 AI 设备将推理卸载到 NPU，iGPU 负责解码/预处理/编码 |
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
 <strong>平台级业务价值：</strong>一套 WEB/VIDEO/DEVICE 业务底座 + 一套模型导出与任务编排流程，屏蔽不同芯片的 SDK、解码与推理差异；新点位可按成本、功耗、算力和合规要求选芯片，后续扩容或替换硬件时无需重做业务系统。模型一次导出、按目标芯片转换，任务统一调度，告警统一汇聚，显著降低多芯片混合部署的集成、运维与迁移成本。
@@ -145,7 +147,7 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 绿灯齐了就收工——比你想的轻松，今天可以提前喝杯咖啡了。
 </p>
 
-### 🧩 edge：单体 / 集群 × 通用主机 / RK3568 / RK3576 / RK3588 / BM1684 / BM1688（CV186X）/ 昇腾 310B / 310P1 / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
+### 🧩 edge：单体 / 集群 × 通用主机 / RK3568 / RK3576 / RK3588 / BM1684 / BM1688（CV186X）/ 昇腾 310B / 310P1 / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson / AMD GPU / AMD Ryzen AI NPU
 
 ![云边端协同架构与任务管理方式](.image/iframe5.png)
 
@@ -529,6 +531,88 @@ bash .scripts/docker/install_linux_arm.sh status
 
 **业务价值**：Jetson 盒子把 NVDEC 硬解、CUDA 预处理和 TensorRT FP16/INT8 推理全部留在本机 GPU，原始视频不必回传，帧数据留在现场，适合工厂、园区、门店、工地等对隐私合规、上行带宽和告警时延敏感的现场。已实机验证的 AGX Orin 盒子在 30 秒内并发处理两路 1080p 30 FPS RTSP（H.264 + H.265，各 907 帧），队列丢帧和错误均为 0；实际容量以目标盒子的 `/metrics` 为准。单体模式一台盒子即可交付——既可只跑纯运行时，也可本机闭环 WEB + VIDEO，不依赖中心平台，部署与复制成本最低。集群模式保留每台盒子的本机 VIDEO 编排与就近推理，由中心平台承载共享业务服务；按点位增加 Jetson 盒子即可横向扩容并隔离单点故障，不放大中心 GPU 负载。TensorRT engine 与盒子 GPU 架构和 TensorRT 版本强绑定，必须在每台 Jetson 上构建并验收；缺少 NVDEC、CUDA、TensorRT 或 GStreamer 插件时会直接失败，不回退 CPU 或软件解码。独立显卡主机使用⑨。
 
+**AMD GPU 与 AMD Ryzen AI NPU · 本机 VIDEO 编排**
+
+AMD 平台提供两条硬件运行时链路，分别维护在 `RUNTIME-AMD-GPU` 与 `RUNTIME-AMD-NPU` 目录，均不回退 CPU 推理、软件解码或软件编码：
+
+- **`RUNTIME-AMD-GPU`（`amd` 目标）**：VAAPI 硬解 → HIP GPU 预处理 → ONNX Runtime MIGraphX GPU 推理 → VAAPI 硬编 → RTMP 推流，面向 Radeon / Ryzen AI iGPU 与 AMD GPU 工作站。
+- **`RUNTIME-AMD-NPU`（`amd-npu` 目标）**：VAAPI 硬解 → HIP GPU 预处理 → ONNX Runtime VitisAI NPU 推理 → VAAPI 硬编 → RTMP 推流，面向 Ryzen AI（XDNA NPU，Ryzen AI 1.9 + XRT 2.26）。
+
+**适用硬件**：AMD Ryzen AI Max+ 395 / Max 395 / Max 385（Strix Halo）—— iGPU：Radeon 8060S / 8050S（`gfx1151`）；NPU：XDNA2（`aie2p` 架构，50 TOPS）。参考实机：联想百应 AI Center（192.168.1.221），Ubuntu 26.04.1 LTS，内核 `7.0.0-48`。
+
+两个目标共用宿主机前置条件：`amdgpu` / `amdkfd` 已加载，存在 `/dev/kfd` 与 `/dev/dri/renderD128`；NPU 还需 `amdxdna` 驱动与 `/dev/accel/accel0`。安装 ROCm 基础命令、VAAPI 工具与构建依赖（Ubuntu 26.04 内核自带驱动，不要编译 `amdgpu-dkms`）：
+
+```bash
+sudo usermod -aG render,video $USER
+sudo apt-get install -y rocminfo hipcc libamdhip64-dev vainfo ffmpeg \
+  cmake g++ pkg-config libavcodec-dev libavformat-dev libavutil-dev \
+  libjsoncpp-dev libcurl4-openssl-dev libva-dev
+rocminfo | grep -E "Marketing Name:|Name:[[:space:]]+gfx"
+vainfo --display drm --device /dev/dri/renderD128
+ffmpeg -hide_banner -hwaccels | grep vaapi
+ffmpeg -hide_banner -encoders | grep h264_vaapi
+```
+
+**① 部署 AMD GPU 目标（`amd` = `RUNTIME-AMD-GPU`）**
+
+```bash
+cd RUNTIME-AMD-GPU
+./install_linux.sh deps       # 抽取 ORT-MIGraphX 1.27.1 / ROCm 7.2.4 / MIGraphX / MIOpen 7.1，生成 deps/env.sh
+./install_linux.sh preflight  # 检查 /dev/kfd、VAAPI、MIGraphX/hipBLASLt/MIOpen 与构建依赖
+./install_linux.sh build      # 编译 build/RUNTIME 并运行 ctest
+# 可选：独立 systemd 部署（不走 VIDEO 编排）
+cp config/config.example.ini ./amd-gpu-gate.ini
+sudo ./install_linux.sh install ./amd-gpu-gate.ini gate-a
+./install_linux.sh status gate-a
+cd ..
+```
+
+GPU 依赖默认位于 `RUNTIME-AMD-GPU/deps`，可通过 `EASYAIOT_AMD_DEPS_DIR` 指向已有目录（参考实机（联想百应 AI Center）使用 `/home/AI600/rtamd-deps`）；hipBLASLt 等库由 `EASYAIOT_AMD_GUFO_RUNTIME`（默认 `$HOME/gufo/runtime`）提供。
+
+**② 部署 AMD NPU 目标（`amd-npu` = `RUNTIME-AMD-NPU`）**
+
+```bash
+# 宿主机需先准备 XRT 2.26 与 Ryzen AI 1.9 C++ runtime：
+#   RAI_1.9_Linux_NPU_XRT/（xrt base / npu / amdxdna plugin deb）与 ryzen-ai-runtime_1.9.0-1_amd64.deb
+#   默认从 ../shuai/ 读取，可用 EASYAIOT_AMD_NPU_XRT_DEBS / EASYAIOT_AMD_NPU_RUNTIME_DEB 指定
+sudo /opt/xilinx/xrt/bin/xrt-smi examine   # 期望看到 RyzenAI-npu5 | aie2p
+cd RUNTIME-AMD-NPU
+./install_linux.sh deps       # 安装 XRT、解包 Ryzen AI runtime 到 deps/ryzenai，生成 deps/env.sh
+./install_linux.sh preflight  # 检查 /dev/accel/accel0、VAAPI、HIP、XRT、VitisAI EP 与构建依赖
+./install_linux.sh build      # 编译 build/RUNTIME 并运行 ctest
+# 可选：独立 systemd 部署
+cp config/config.example.ini ./amd-npu-gate.ini
+sudo ./install_linux.sh install ./amd-npu-gate.ini gate-a
+./install_linux.sh status gate-a
+cd ..
+```
+
+Ubuntu 26.04 若缺 `libpython3.12.so.1.0`，通过 `EASYAIOT_AMD_NPU_LIBPYTHON312=/path/to/libpython3.12.so.1.0 ./install_linux.sh deps` 补齐；容器内若缺 `libncurses.so.6`，复制到 `RUNTIME-AMD-NPU/deps/ryzenai/deployment/lib/` 并保留软链。
+
+**③ 接入 VIDEO（按安装命令选择默认目标，可同时挂载）**
+
+```bash
+# GPU 为默认目标（若 NPU 也已编译，会同时挂载两套运行时）
+EASYAIOT_RUNTIME_TARGET=amd bash VIDEO/scripts/ensure_runtime_cpp.sh wire
+# NPU 为默认目标（若 GPU 也已编译，会同时挂载两套运行时）
+EASYAIOT_RUNTIME_TARGET=amd-npu bash VIDEO/scripts/ensure_runtime_cpp.sh wire
+# 使用预构建 AMD 镜像时加 EASYAIOT_RUNTIME_VIDEO_IMAGE=video-service:amd
+# 已有平台时仅重建 video-service 容器，其他容器无需重启
+```
+
+| 项目 | `amd`（GPU） | `amd-npu`（NPU） |
+| :-- | :-- | :-- |
+| 运行时目录 | `RUNTIME-AMD-GPU` | `RUNTIME-AMD-NPU` |
+| 推理后端 | ONNX Runtime MIGraphX EP | ONNX Runtime VitisAI NPU EP |
+| 任务配置段 | 仅 `[amd]` | `[amd]` + `[npu]`（`config_file`、`cache_dir`、`device`、`require_npu=true`） |
+| 模型要求 | ONNX | 静态输入 `[1,3,H,W]` 的 ONNX |
+| 首次启动 | MIGraphX JIT 编译约 1 分钟，每个新进程都会重新编译 | VitisAI 离线编译（CPU 高占用约 5~10 分钟），缓存到 `[npu] cache_dir` 后复用 |
+| 容器设备/权限 | `/dev/kfd`、`/dev/dri` | 另需 `/dev/accel/accel0`、`IPC_LOCK`、`memlock=unlimited` |
+| WEB 运行时选项 | “AMD GPU · VAAPI + HIP + MIGraphX” | “AMD NPU · Ryzen AI + VAAPI + HIP + VitisAI” |
+| `/health` 验收 | `runtime=RUNTIME-AMD`、`infer_ep=onnxruntime-migraphx-ep` | `runtime=RUNTIME-AMD-NPU`、`infer_ep=onnxruntime-vitisai-npu-ep` |
+
+两者共用 iGPU 的 VAAPI/HIP，但运行时与依赖目录相互独立，可同时安装；多进程共存时保持 `GPU_MAX_HW_QUEUES=1`。容器部署的环境变量、挂载项与排障见 [RUNTIME-AMD-GPU 中文文档](RUNTIME-AMD-GPU/README.md) 与 [RUNTIME-AMD-NPU 中文文档](RUNTIME-AMD-NPU/README.md)。
+
 交互式等价写法：`sudo bash .scripts/docker/install_linux.sh install` → 选 `0) edge` → 再选 `1) standalone` 或 `2) integrated`。算力节点安装时若提示 Gateway URL 或 MQTT broker，直接回车即可（MQTT broker 可留空，正式任务的告警总线地址由中心下发时自动改写）。①② 的命令在 ARM 主机上把脚本换成 `install_linux_arm.sh`，麒麟换成 `install_linux_kylin.sh`，子命令一致。
 
 ## 🌟 关于项目的一些思考
@@ -784,6 +868,20 @@ sudo EASYAIOT_RUNTIME_TARGET=ascend300iduo bash VIDEO/install_linux.sh install
 ![NVIDIA RTX / Jetson AGX Orin 边缘 AI 模块架构图](.image/nvidia/nvidia-architecture.png)
 
 TensorRT engine 必须在实际目标盒子上按 GPU 架构与 TensorRT 版本固化；每路摄像头使用独立受监管任务，同一路多模型继续使用 `model_path_1`、`model_path_2`。RTX 2080 Ti、RTX 3090、RTX 4090 D、RTX 5060 Ti 的单体与集群部署命令及业务价值已集中在上方 edge 部署章节。
+
+### ⚡ AMD GPU 与 Ryzen AI NPU 边缘 AI 运行时
+
+<p style="font-size: 15px; line-height: 1.8; color: #333; margin: 15px 0;">
+EasyAIoT 为 AMD 平台提供两条独立的硬件运行时：<strong>RUNTIME-AMD-GPU</strong> 与 <strong>RUNTIME-AMD-NPU</strong>。两者沿用同一套 VIDEO 任务编排与告警链路，但下层分别把推理压到 iGPU（MIGraphX）和 XDNA NPU（VitisAI EP）；视频热路径固定为 VAAPI 硬解、HIP 预处理与 VAAPI H.264 硬编，仅 NMS/框解码在 CPU 完成。
+</p>
+
+- **全链路硬件化**：`RUNTIME-AMD-GPU` 采用 `VAAPI 解码 → HIP 预处理 → MIGraphX GPU 推理 → VAAPI 编码 → RTMP`；`RUNTIME-AMD-NPU` 将推理替换为 `onnxruntime-vitisai-npu-ep`，适合锐龙 AI 设备把检测卸载到 NPU、由 iGPU 承担解码/预处理/编码。
+- **依赖与预检**：NPU 依赖 XRT 2.26（含 amdxdna 驱动插件）与 Ryzen AI 1.9 C++ runtime，由 `RUNTIME-AMD-NPU/install_linux.sh deps` 准备；`preflight` 会检查 `/dev/accel/accel0`、VAAPI、HIP 与 VitisAI EP。
+- **启动与缓存**：静态 ONNX 模型首次运行需完成 VitisAI 离线编译（约数分钟），编译产物缓存在 `[npu] cache_dir`，后续启动直接复用；模型输入需为静态 `[1,3,H,W]`。
+- **可验证指标**：任务 `/health` 返回 `runtime=RUNTIME-AMD-NPU`、`decode_ep=vaapi-vcn-surface`、`preprocess_ep=hip-nv12-letterbox`、`infer_ep=onnxruntime-vitisai-npu-ep`、`errors=0`；实机验证单路 YOLO11n 全帧（25 fps）推理约 `10.5 ms/次`。
+- **部署与共存**：VIDEO 使用两个独立目标，`amd` 对应 `RUNTIME-AMD-GPU`，`amd-npu` 对应 `RUNTIME-AMD-NPU`；安装时通过 `EASYAIOT_RUNTIME_TARGET=amd` 或 `amd-npu` 指定默认能力，同机两套都已编译时容器同时挂载两套运行时，WEB 新建任务可按需选择“AMD GPU”或“AMD NPU”。多进程共存需保持 `GPU_MAX_HW_QUEUES=1`，NPU 容器需挂载 `/dev/accel/accel0` 并授予 `IPC_LOCK` 与 `memlock=unlimited`。两个目标各自的依赖准备、编译、独立部署与 VIDEO 接入命令见上方 edge 部署章节的 AMD GPU / AMD Ryzen AI NPU 小节。
+
+完整依赖环境、配置字段与排障见 [RUNTIME-AMD-NPU 中文文档](RUNTIME-AMD-NPU/README.md) / [English](RUNTIME-AMD-NPU/README_en.md) 与 [RUNTIME-AMD-GPU 中文文档](RUNTIME-AMD-GPU/README.md) / [English](RUNTIME-AMD-GPU/README_en.md)。
 
 ### 🎛️ PANEL：一体机到场当天可装可验，值守不必等开发远程
 
@@ -1572,6 +1670,7 @@ EasyAIoT 由 WEB、APP、DEVICE、EDGE、SENTINEL、VIDEO、RTC、AI、MODEL-CON
 <td style="padding: 15px; border: 1px solid #e0e0e0; line-height: 1.8; color: #444;">
   <ul style="margin: 5px 0; padding-left: 20px;">
     <li><strong>高性能原生执行</strong>：单二进制贯通拉流、解码、ONNX 推理、告警/心跳回传与带框推流；默认 <code>executor=cpp</code>，相对 Python 路径同机路数更高、时延更低、资源更省</li>
+    <li><strong>AMD 硬件运行时文档</strong>：<a href="RUNTIME-AMD-NPU/README.md">RUNTIME-AMD-NPU 中文文档</a> / <a href="RUNTIME-AMD-NPU/README_en.md">English</a>；<a href="RUNTIME-AMD-GPU/README.md">RUNTIME-AMD-GPU 中文文档</a> / <a href="RUNTIME-AMD-GPU/README_en.md">English</a></li>
     <li><strong>四类现场形态</strong>：实时盯防、定时抓拍、轮巡巡检、纯原画转发——按业务选形态，不必为「只想看图」也付满额算力成本</li>
     <li><strong>原画与研判双画面</strong>：实时任务默认同步输出带框检测流，与 VIDEO 原画预览分离呈现，互不抢路</li>
     <li><strong>多路原画省资源上墙</strong>：推流转发默认走高性能路径，NVR 多通道场景下「多路看原画、少路跑 AI」同时成立</li>

@@ -352,6 +352,9 @@ function formatTaskTypeLabel(item: { task_type?: string; executor?: string; runt
     if (target === 'bm1684' || target === 'bm1688') {
       return `${base}（低时延 · ${target.toUpperCase()}）`;
     }
+    if (target === 'nvidia') return `${base}（低时延 · NVIDIA）`;
+    if (target === 'amd') return `${base}（低时延 · AMD GPU）`;
+    if (target === 'amd-npu') return `${base}（低时延 · AMD NPU）`;
     if (target === 'ascend310b' || target === 'ascend310p' || target === 'ascend300v' || target === 'ascend300iduo') {
       const label = target === 'ascend300iduo' ? '300I DUO' : target.slice(-4).toUpperCase();
       return `${base}（低时延 · 昇腾 ${label}）`;

@@ -1,0 +1,74 @@
+# EasyAIoT VIDEO — AMD GPU / Ryzen AI NPU 运行时镜像（Ubuntu 26.04 / glibc 2.43）
+#
+# 与 video-service:latest（Ubuntu 22.04 / glibc 2.35）相比：
+# - 基于 Ubuntu 26.04：glibc 2.43、FFmpeg 8.0、Mesa 26.2 VAAPI，可直接运行宿主机编译的
+#   RUNTIME-AMD-GPU / RUNTIME-AMD-NPU（要求 GLIBC_2.38 与 libav* 8.x）；
+# - 复用 video-service:latest 已有的 /opt/conda（Python 3.11 + VIDEO 业务依赖）；
+# - 替换为 ROCm 7.1 PyTorch（gfx1151 可用），保留 VAAPI 硬解硬编。
+#
+# 构建（构建上下文需包含 rocm-wheels/、rocm-hsa/libhsa-runtime64.so 与 docker-entrypoint.sh）：
+#   docker build -f Dockerfile.amd -t video-service:amd .
+FROM video-service:latest AS pyenv
+
+FROM ubuntu:26.04
+
+ARG APT_MIRROR_URL=http://mirrors.ustc.edu.cn
+ARG TORCH_WHEEL=torch-2.13.0+rocm7.1-cp311-cp311-manylinux_2_28_x86_64.whl
+ARG TV_WHEEL=torchvision-0.28.0+rocm7.1-cp311-cp311-manylinux_2_28_x86_64.whl
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    TZ=Asia/Shanghai \
+    QT_QPA_PLATFORM=xcb \
+    QT_X11_NO_MITSHM=1 \
+    LANG=C.UTF-8 \
+    CONDA_PREFIX=/opt/conda \
+    PATH=/opt/conda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    LIBVA_DRIVER_NAME=radeonsi \
+    AI_DECODE_HWACCEL=vaapi \
+    FFMPEG_HWACCEL=auto
+
+RUN set -eux; \
+    if [ -n "${APT_MIRROR_URL}" ] && [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then \
+      sed -i -E "s#https?://(archive\.ubuntu\.com|security\.ubuntu\.com)#${APT_MIRROR_URL}#g" /etc/apt/sources.list.d/ubuntu.sources || true; \
+    fi; \
+    apt-get -o Acquire::ForceIPv4=true update; \
+    apt-get -o Acquire::ForceIPv4=true install -y --no-install-recommends \
+      ca-certificates curl wget git vim htop procps gnupg iputils-ping \
+      ffmpeg \
+      libva2 libva-drm2 mesa-va-drivers vainfo libdrm-amdgpu1 \
+      libgl1 libglib2.0-0t64 libgomp1 libsm6 libxext6 libxrender1 \
+      libxcb-xinerama0 libusb-1.0-0 libmagic1t64 libgtk-3-0t64 \
+      libjsoncpp26 libcurl4t64 libnuma1 libpci3 libunwind8 libelf1t64; \
+    ln -sf /usr/share/zoneinfo/$TZ /etc/localtime; \
+    echo $TZ > /etc/timezone; \
+    rm -rf /var/lib/apt/lists/*
+
+# 复用 22.04 镜像里已安装好的 Python 3.11 业务环境（旧 glibc 二进制在 26.04 上向前兼容）
+COPY --from=pyenv /opt/conda /opt/conda
+
+# 替换为 ROCm 7.1 PyTorch（gfx1151 / Strix Halo 可用）
+COPY rocm-wheels/${TORCH_WHEEL} /tmp/amd-wheels/
+COPY rocm-wheels/${TV_WHEEL} /tmp/amd-wheels/
+RUN set -eux; \
+    pip uninstall -y torch torchvision torchaudio || true; \
+    pip install --no-cache-dir --no-deps /tmp/amd-wheels/*.whl; \
+    rm -rf /tmp/amd-wheels; \
+    python -c "import torch, torchvision; assert torch.version.hip, 'ROCm torch required'; print('torch', torch.__version__, 'hip', torch.version.hip, 'torchvision', torchvision.__version__)"; \
+    python -c "import flask, sqlalchemy, cv2, ultralytics, onnxruntime, psycopg2; print('VIDEO python deps ok')"
+
+# ROCm 7.1 wheel 自带的 libhsa-runtime64 在 Strix Halo(gfx1151) / 新内核下执行 kernel 会段错误，
+# 替换为与宿主机驱动匹配的 ROCm 7.2.4 libhsa-runtime64。
+COPY rocm-hsa/libhsa-runtime64.so /opt/conda/lib/python3.11/site-packages/torch/lib/libhsa-runtime64.so
+
+WORKDIR /app
+RUN mkdir -p /app/data/models/builtin
+COPY docker-entrypoint.sh /app/docker-entrypoint.sh
+RUN chmod +x /app/docker-entrypoint.sh
+
+EXPOSE 6000
+HEALTHCHECK --interval=30s --timeout=10s --start-period=90s --retries=3 \
+    CMD curl -fs http://localhost:6000/actuator/health > /dev/null || exit 1
+ENTRYPOINT ["/bin/sh", "/app/docker-entrypoint.sh"]
+CMD ["python", "run.py"]

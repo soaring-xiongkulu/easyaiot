@@ -94,6 +94,8 @@ The platform comprises core modules including <strong>WEB, APP, DEVICE, EDGE, SE
 | **Atlas 300I Duo** (dual Ascend310P3) | `RUNTIME-ASCEND-300I-DUO`; `.om` | Single card, dual chips with round-robin assignment; one process per chip; reuses Ascend310P3 OM | Uses both chips on one card; high-density deployments across campuses, factories, stores, and gas stations |
 | **NVIDIA GPU** (RTX 2080 Ti / 3090 / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA`; TensorRT `.engine` | NVDEC hardware decode, fused CUDA preprocessing, TensorRT + CUDA Graph | Upgrade existing GPU servers/workstations; high-compute, high-accuracy multi-stream inference and on-premises deployment |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack; on-box TensorRT `.engine` | On-device `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` pipeline | Robotics, drones, mobile inspection, and weak-network sites; data stays on-box, low latency, network-resilient |
+| **AMD GPU** (Ryzen AI Max+ 395 / Max 395 / Max 385, Radeon 8060S / 8050S) | `RUNTIME-AMD-GPU`; ONNX (MIGraphX EP) | VAAPI hardware decode, HIP GPU preprocessing, MIGraphX GPU inference, VAAPI hardware encode, RTMP push | Local real-time video analytics on existing AMD iGPU/GPU compute; Ryzen AI workstations and AMD GPU edge nodes |
+| **AMD Ryzen AI NPU** (XDNA2, aie2p, 50 TOPS) | `RUNTIME-AMD-NPU`; ONNX (VitisAI NPU EP) | VAAPI hardware decode, HIP GPU preprocessing, VitisAI NPU inference, VAAPI hardware encode, RTMP push, local NPU compile cache | Energy-efficient real-time edge analytics; Ryzen AI devices offload inference to the NPU while the iGPU handles decode/preprocess/encode |
 
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
 <strong>Platform-level business value:</strong> One WEB/VIDEO/DEVICE business foundation plus one model-export and task-orchestration workflow abstracts away differences in SDKs, decoding, and inference across chips. New sites choose silicon by cost, power, compute, and compliance; later expansion or hardware replacement requires no rebuild of business systems. Export models once, convert for the target chip, schedule tasks uniformly, and aggregate alerts centrally—significantly lowering integration, operations, and migration costs for mixed-chip deployments.
@@ -145,7 +147,7 @@ Then open <code>https://&lt;server-ip&gt;:8888</code> — default <code>admin</c
 All green? You’re done—easier than you feared. Go grab that coffee early.
 </p>
 
-### 🧩 edge: standalone / cluster × generic / RK3568 / RK3576 / RK3588 / BM1684 / BM1688 (CV186X) / Ascend 310B / 310P1 / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson
+### 🧩 edge: standalone / cluster × generic / RK3568 / RK3576 / RK3588 / BM1684 / BM1688 (CV186X) / Ascend 310B / 310P1 / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson / AMD GPU / AMD Ryzen AI NPU
 
 ![Edge topology and task ownership](.image/iframe5.png)
 
@@ -533,6 +535,88 @@ bash .scripts/docker/install_linux_arm.sh status
 
 **Business value**: the Jetson box keeps NVDEC hardware decode, CUDA preprocessing and TensorRT FP16/INT8 inference on its local GPU, so raw video need not be uploaded and frame data stays on site—suited to factories, campuses, shops and construction sites sensitive to privacy/compliance, uplink bandwidth and alert latency. The validated AGX Orin box processed two concurrent 1080p 30 FPS RTSP streams (H.264 + H.265, 907 frames each over 30 seconds) with zero queue drops and zero errors; verify real capacity with `/metrics` on the target box. Standalone mode delivers a single box—either runtime-only or a local WEB + VIDEO appliance—with no center dependency and the lowest rollout cost. Cluster mode keeps VIDEO orchestration and inference local on each box while the central platform provides shared business services; add one Jetson per site for horizontal scaling and fault isolation without growing central GPU load. TensorRT engines are bound to the box GPU architecture and TensorRT version, so build and validate them on every Jetson; missing NVDEC, CUDA, TensorRT or GStreamer plugins fail fast with no CPU or software-decode fallback. Use ⑨ for discrete-GPU hosts.
 
+**AMD GPU & AMD Ryzen AI NPU · local VIDEO orchestration**
+
+AMD platforms have two hardware runtime pipelines, maintained separately in `RUNTIME-AMD-GPU` and `RUNTIME-AMD-NPU`; neither falls back to CPU inference, software decode, or software encode:
+
+- **`RUNTIME-AMD-GPU` (`amd` target)**: VAAPI decode → HIP GPU preprocessing → ONNX Runtime MIGraphX GPU inference → VAAPI encode → RTMP push, for Radeon / Ryzen AI iGPUs and AMD GPU workstations.
+- **`RUNTIME-AMD-NPU` (`amd-npu` target)**: VAAPI decode → HIP GPU preprocessing → ONNX Runtime VitisAI NPU inference → VAAPI encode → RTMP push, for Ryzen AI (XDNA NPU, Ryzen AI 1.9 + XRT 2.26).
+
+**Supported hardware**: AMD Ryzen AI Max+ 395 / Max 395 / Max 385 (Strix Halo) — iGPU: Radeon 8060S / 8050S (`gfx1151`); NPU: XDNA2 (`aie2p` architecture, 50 TOPS). Reference machine: Lenovo Baiying AI Center (192.168.1.221), Ubuntu 26.04.1 LTS, kernel `7.0.0-48`.
+
+Both targets share the host prerequisites: `amdgpu` / `amdkfd` loaded with `/dev/kfd` and `/dev/dri/renderD128` present; NPU additionally requires `amdxdna` and `/dev/accel/accel0`. Install ROCm base tools, VAAPI utilities, and build dependencies (Ubuntu 26.04 ships the drivers in-kernel; do not build `amdgpu-dkms`):
+
+```bash
+sudo usermod -aG render,video $USER
+sudo apt-get install -y rocminfo hipcc libamdhip64-dev vainfo ffmpeg \
+  cmake g++ pkg-config libavcodec-dev libavformat-dev libavutil-dev \
+  libjsoncpp-dev libcurl4-openssl-dev libva-dev
+rocminfo | grep -E "Marketing Name:|Name:[[:space:]]+gfx"
+vainfo --display drm --device /dev/dri/renderD128
+ffmpeg -hide_banner -hwaccels | grep vaapi
+ffmpeg -hide_banner -encoders | grep h264_vaapi
+```
+
+**① Deploy the AMD GPU target (`amd` = `RUNTIME-AMD-GPU`)**
+
+```bash
+cd RUNTIME-AMD-GPU
+./install_linux.sh deps       # extract ORT-MIGraphX 1.27.1 / ROCm 7.2.4 / MIGraphX / MIOpen 7.1 and generate deps/env.sh
+./install_linux.sh preflight  # check /dev/kfd, VAAPI, MIGraphX/hipBLASLt/MIOpen and build dependencies
+./install_linux.sh build      # build build/RUNTIME and run ctest
+# Optional: standalone systemd deployment (outside VIDEO orchestration)
+cp config/config.example.ini ./amd-gpu-gate.ini
+sudo ./install_linux.sh install ./amd-gpu-gate.ini gate-a
+./install_linux.sh status gate-a
+cd ..
+```
+
+GPU dependencies default to `RUNTIME-AMD-GPU/deps`; point `EASYAIOT_AMD_DEPS_DIR` at an existing tree (the reference machine, Lenovo Baiying AI Center, uses `/home/AI600/rtamd-deps`). hipBLASLt and related libraries come from `EASYAIOT_AMD_GUFO_RUNTIME` (default `$HOME/gufo/runtime`).
+
+**② Deploy the AMD NPU target (`amd-npu` = `RUNTIME-AMD-NPU`)**
+
+```bash
+# Prepare XRT 2.26 and Ryzen AI 1.9 C++ runtime on the host:
+#   RAI_1.9_Linux_NPU_XRT/ (xrt base / npu / amdxdna plugin debs) and ryzen-ai-runtime_1.9.0-1_amd64.deb
+#   Defaults to ../shuai/; override with EASYAIOT_AMD_NPU_XRT_DEBS / EASYAIOT_AMD_NPU_RUNTIME_DEB
+sudo /opt/xilinx/xrt/bin/xrt-smi examine   # expect RyzenAI-npu5 | aie2p
+cd RUNTIME-AMD-NPU
+./install_linux.sh deps       # install XRT, unpack Ryzen AI runtime into deps/ryzenai, generate deps/env.sh
+./install_linux.sh preflight  # check /dev/accel/accel0, VAAPI, HIP, XRT, VitisAI EP and build dependencies
+./install_linux.sh build      # build build/RUNTIME and run ctest
+# Optional: standalone systemd deployment
+cp config/config.example.ini ./amd-npu-gate.ini
+sudo ./install_linux.sh install ./amd-npu-gate.ini gate-a
+./install_linux.sh status gate-a
+cd ..
+```
+
+On Ubuntu 26.04, if `libpython3.12.so.1.0` is missing, supply it with `EASYAIOT_AMD_NPU_LIBPYTHON312=/path/to/libpython3.12.so.1.0 ./install_linux.sh deps`; if the container lacks `libncurses.so.6`, copy it into `RUNTIME-AMD-NPU/deps/ryzenai/deployment/lib/` and keep its symlinks.
+
+**③ Wire into VIDEO (choose the default target at install time; both can be mounted together)**
+
+```bash
+# GPU as the default target (both runtimes are mounted when NPU is also built)
+EASYAIOT_RUNTIME_TARGET=amd bash VIDEO/scripts/ensure_runtime_cpp.sh wire
+# NPU as the default target (both runtimes are mounted when GPU is also built)
+EASYAIOT_RUNTIME_TARGET=amd-npu bash VIDEO/scripts/ensure_runtime_cpp.sh wire
+# Add EASYAIOT_RUNTIME_VIDEO_IMAGE=video-service:amd when using the prebuilt AMD image
+# On an existing deployment, recreate only the video-service container; no other containers need restarting
+```
+
+| Item | `amd` (GPU) | `amd-npu` (NPU) |
+| :-- | :-- | :-- |
+| Runtime directory | `RUNTIME-AMD-GPU` | `RUNTIME-AMD-NPU` |
+| Inference backend | ONNX Runtime MIGraphX EP | ONNX Runtime VitisAI NPU EP |
+| Task config sections | `[amd]` only | `[amd]` + `[npu]` (`config_file`, `cache_dir`, `device`, `require_npu=true`) |
+| Model requirement | ONNX | static-input `[1,3,H,W]` ONNX |
+| First launch | MIGraphX JIT compiles in about 1 minute; repeats for every new process | VitisAI offline compile (about 5–10 minutes of high CPU), cached under `[npu] cache_dir` and reused |
+| Container devices/permissions | `/dev/kfd`, `/dev/dri` | additionally `/dev/accel/accel0`, `IPC_LOCK`, `memlock=unlimited` |
+| WEB runtime option | "AMD GPU · VAAPI + HIP + MIGraphX" | "AMD NPU · Ryzen AI + VAAPI + HIP + VitisAI" |
+| `/health` verification | `runtime=RUNTIME-AMD`, `infer_ep=onnxruntime-migraphx-ep` | `runtime=RUNTIME-AMD-NPU`, `infer_ep=onnxruntime-vitisai-npu-ep` |
+
+Both share the iGPU for VAAPI/HIP while keeping separate runtimes and dependency trees, so they can be installed together; keep `GPU_MAX_HW_QUEUES=1` when multiple processes coexist. For container environment variables, mounts, and troubleshooting, see [RUNTIME-AMD-GPU README](RUNTIME-AMD-GPU/README_en.md) and [RUNTIME-AMD-NPU README](RUNTIME-AMD-NPU/README_en.md).
+
 Interactive equivalent: `sudo bash .scripts/docker/install_linux.sh install` → pick `0) edge` → then `1) standalone` or `2) integrated`. If the compute-node install prompts for a Gateway URL or MQTT broker, press Enter (the MQTT broker may be left empty: when the center dispatches a formal task it rewrites the alarm-bus address to one the node can reach). For ① and ②, on ARM hosts swap the script for `install_linux_arm.sh`, on Kylin for `install_linux_kylin.sh`; subcommands are identical.
 
 ## 🌟 Some Thoughts on the Project
@@ -788,6 +872,18 @@ sudo EASYAIOT_RUNTIME_TARGET=ascend300iduo bash VIDEO/install_linux.sh install
 ![NVIDIA RTX / Jetson AGX Orin edge AI module architecture](.image/nvidia/nvidia-architecture.png)
 
 TensorRT engines must be built on the target box for its GPU architecture and TensorRT version. Each camera uses a supervised task, while `model_path_1`, `model_path_2`, and so on attach multiple engines to one stream. Standalone and cluster commands plus business value for RTX 2080 Ti, RTX 3090, RTX 4090 D and RTX 5060 Ti are centralized in the deployment section above.
+
+### ⚡ AMD GPU & Ryzen AI NPU Edge AI Runtimes
+
+EasyAIoT provides two independent AMD hardware runtimes: RUNTIME-AMD-GPU and RUNTIME-AMD-NPU. Both share the same VIDEO task orchestration and alert pipeline, while offloading inference to the iGPU (MIGraphX) or XDNA NPU (VitisAI EP) respectively. The video hot path is fixed to VAAPI hardware decode, HIP preprocessing, and VAAPI H.264 hardware encode, with only NMS/box decoding on the CPU.
+
+- **End-to-end hardware path**: `RUNTIME-AMD-GPU` runs `VAAPI decode → HIP preprocessing → MIGraphX GPU inference → VAAPI encode → RTMP`; `RUNTIME-AMD-NPU` replaces inference with `onnxruntime-vitisai-npu-ep`, letting Ryzen AI devices offload detection to the NPU while the iGPU handles decode/preprocessing/encode.
+- **Dependencies and preflight**: the NPU runtime depends on XRT 2.26 (with amdxdna driver plugin) and Ryzen AI 1.9 C++ runtime, prepared by `RUNTIME-AMD-NPU/install_linux.sh deps`; `preflight` checks `/dev/accel/accel0`, VAAPI, HIP and the VitisAI EP.
+- **Startup and cache**: a static ONNX model is compiled offline by VitisAI on first launch (several minutes), then cached in `[npu] cache_dir` for fast subsequent starts; inputs must be static `[1,3,H,W]`.
+- **Verifiable metrics**: task `/health` reports `runtime=RUNTIME-AMD-NPU`, `decode_ep=vaapi-vcn-surface`, `preprocess_ep=hip-nv12-letterbox`, `infer_ep=onnxruntime-vitisai-npu-ep`, `errors=0`; validated on hardware with single-stream YOLO11n full-frame (25 fps) inference at about `10.5 ms` per frame.
+- **Deployment and coexistence**: VIDEO exposes two independent targets: `amd` for `RUNTIME-AMD-GPU` and `amd-npu` for `RUNTIME-AMD-NPU`. Pick the default capability at install time with `EASYAIOT_RUNTIME_TARGET=amd` or `amd-npu`; when both runtimes are built on the same host, both are mounted and selectable per task in the WEB UI ("AMD GPU" or "AMD NPU"). Keep `GPU_MAX_HW_QUEUES=1` for multi-process coexistence, and mount `/dev/accel/accel0` with `IPC_LOCK` and `memlock=unlimited` for NPU containers. Per-target dependency setup, build, standalone deployment, and VIDEO wiring commands are in the AMD GPU / AMD Ryzen AI NPU subsection of the edge deployment section above.
+
+Full dependency setup, configuration fields, and troubleshooting are in [RUNTIME-AMD-NPU README (Chinese)](RUNTIME-AMD-NPU/README.md) / [English](RUNTIME-AMD-NPU/README_en.md) and [RUNTIME-AMD-GPU README (Chinese)](RUNTIME-AMD-GPU/README.md) / [English](RUNTIME-AMD-GPU/README_en.md).
 
 ### 🎛️ PANEL: Install & Accept on Arrival Day—Watch Duty Without Waiting for Remote Devs
 
@@ -1527,6 +1623,7 @@ EasyAIoT comprises core modules including WEB, APP, DEVICE, EDGE, SENTINEL, VIDE
 <td style="padding: 15px; border: 1px solid #e0e0e0; line-height: 1.8; color: #444;">
   <ul style="margin: 5px 0; padding-left: 20px;">
     <li><strong>High-Performance Native Execution</strong>: One binary owns pull, decode, ONNX inference, alert/heartbeat callbacks, and boxed push; default <code>executor=cpp</code>—more channels per box, lower latency, leaner resources than Python paths</li>
+    <li><strong>AMD Hardware Runtime Docs</strong>: <a href="RUNTIME-AMD-NPU/README.md">RUNTIME-AMD-NPU (Chinese)</a> / <a href="RUNTIME-AMD-NPU/README_en.md">English</a>; <a href="RUNTIME-AMD-GPU/README.md">RUNTIME-AMD-GPU (Chinese)</a> / <a href="RUNTIME-AMD-GPU/README_en.md">English</a></li>
     <li><strong>Four Field Shapes</strong>: Realtime watch, scheduled snapshot, rotating patrol, and raw-only forwarding—pick by business need so “just want video” does not pay full AI cost</li>
     <li><strong>Raw + Judgment Dual Views</strong>: Realtime tasks default-output boxed detection streams, presented separately from VIDEO raw preview—paths do not steal from each other</li>
     <li><strong>Resource-Efficient Multi-Channel Raw Wall</strong>: Stream forward defaults to the high-performance path so “many channels watch raw, few channels run AI” can coexist on NVR sites</li>

@@ -48,6 +48,9 @@ RUNTIME_TARGET_BM1684 = 'bm1684'
 RUNTIME_TARGET_BM1688 = 'bm1688'
 SOPHON_RUNTIME_TARGETS = (RUNTIME_TARGET_BM1684, RUNTIME_TARGET_BM1688)
 RUNTIME_TARGET_NVIDIA = 'nvidia'
+RUNTIME_TARGET_AMD = 'amd'
+RUNTIME_TARGET_AMD_NPU = 'amd-npu'
+AMD_RUNTIME_TARGETS = (RUNTIME_TARGET_AMD, RUNTIME_TARGET_AMD_NPU)
 RUNTIME_TARGET_ASCEND_310B = 'ascend310b'
 RUNTIME_TARGET_ASCEND_310P = 'ascend310p'
 RUNTIME_TARGET_ASCEND_300V = 'ascend300v'
@@ -65,9 +68,12 @@ _ASCEND_RUNTIME_IDENTITIES = {
 }
 _LEGACY_ASCEND_TARGET = 'ascend'
 HARDWARE_RUNTIME_TARGETS = (
-    *ROCKCHIP_RUNTIME_TARGETS, *SOPHON_RUNTIME_TARGETS, RUNTIME_TARGET_NVIDIA, *ASCEND_RUNTIME_TARGETS,
+    *ROCKCHIP_RUNTIME_TARGETS, *SOPHON_RUNTIME_TARGETS, RUNTIME_TARGET_NVIDIA,
+    *AMD_RUNTIME_TARGETS, *ASCEND_RUNTIME_TARGETS,
 )
-REALTIME_ONLY_RUNTIME_TARGETS = (*SOPHON_RUNTIME_TARGETS, RUNTIME_TARGET_NVIDIA, *ASCEND_RUNTIME_TARGETS)
+REALTIME_ONLY_RUNTIME_TARGETS = (
+    *SOPHON_RUNTIME_TARGETS, RUNTIME_TARGET_NVIDIA, *AMD_RUNTIME_TARGETS, *ASCEND_RUNTIME_TARGETS,
+)
 _ASCEND_SOC = re.compile(r'\b(?:ascend[\s_-]*)?(310[bp])[0-9]*\b', re.IGNORECASE)
 _ASCEND_ATLAS_300V = re.compile(r'\bAtlas\s*300V\b', re.IGNORECASE)
 _ASCEND_ATLAS_300I_DUO = re.compile(r'\bAtlas\s*300I\s*Duo\b', re.IGNORECASE)
@@ -107,6 +113,20 @@ _RUNTIME_TARGET_ALIASES = {
     'runtime-nvidia': RUNTIME_TARGET_NVIDIA,
     'tensorrt': RUNTIME_TARGET_NVIDIA,
     'nvdec': RUNTIME_TARGET_NVIDIA,
+    'amd': RUNTIME_TARGET_AMD,
+    'runtime-amd': RUNTIME_TARGET_AMD,
+    'rocm': RUNTIME_TARGET_AMD,
+    'hip': RUNTIME_TARGET_AMD,
+    'amdgpu': RUNTIME_TARGET_AMD,
+    'migraphx': RUNTIME_TARGET_AMD,
+    'amd-gpu': RUNTIME_TARGET_AMD,
+    'runtime-amd-gpu': RUNTIME_TARGET_AMD,
+    'amd-npu': RUNTIME_TARGET_AMD_NPU,
+    'runtime-amd-npu': RUNTIME_TARGET_AMD_NPU,
+    'ryzenai': RUNTIME_TARGET_AMD_NPU,
+    'ryzen-ai': RUNTIME_TARGET_AMD_NPU,
+    'vitisai': RUNTIME_TARGET_AMD_NPU,
+    'xdna': RUNTIME_TARGET_AMD_NPU,
     'ascend': _LEGACY_ASCEND_TARGET,
     'runtime-ascend': _LEGACY_ASCEND_TARGET,
     '300v': RUNTIME_TARGET_ASCEND_300V,
@@ -207,6 +227,34 @@ def _host_is_nvidia() -> bool:
     )
 
 
+_AMD_KFD_DEVICE = Path('/dev/kfd')
+_AMD_DRI_DIR = Path('/dev/dri')
+_AMD_DRM_ROOT = Path('/sys/class/drm')
+_AMD_PCI_ROOT = Path('/sys/bus/pci/devices')
+_AMD_PCI_VENDOR = '0x1002'
+
+
+def _host_is_amd() -> bool:
+    """识别可见的 AMD GPU：/dev/kfd + DRM render 节点，或 sysfs 中 AMD PCI vendor。"""
+    try:
+        if _AMD_KFD_DEVICE.exists() and any(_AMD_DRI_DIR.glob('renderD*')):
+            return True
+    except OSError:
+        pass
+    for root, pattern in ((_AMD_DRM_ROOT, 'card*/device/vendor'), (_AMD_PCI_ROOT, '*/vendor')):
+        try:
+            candidates = list(root.glob(pattern))
+        except OSError:
+            continue
+        for vendor in candidates:
+            try:
+                if vendor.read_text(encoding='ascii', errors='ignore').strip().lower() == _AMD_PCI_VENDOR:
+                    return True
+            except OSError:
+                continue
+    return False
+
+
 def _host_ascend_atlas_targets(smi: str) -> FrozenSet[str]:
     """300V(Ascend310P4) / 300I Duo(Ascend310P3) 同属 310P 系列，需按 NPU 产品类型区分，且 NPU ID 不一定是 0。"""
     try:
@@ -295,7 +343,7 @@ def parse_runtime_target(value) -> str:
     target = _runtime_target_alias(raw)
     if target is None:
         raise ValueError(
-            f'不支持的芯片算法运行时: {value}。可选: auto / rk3568 / rk3576 / rk3588 / bm1684 / bm1688 / nvidia / ascend310b / ascend310p / ascend300v / ascend300iduo / generic'
+            f'不支持的芯片算法运行时: {value}。可选: auto / rk3568 / rk3576 / rk3588 / bm1684 / bm1688 / nvidia / amd / amd-npu / ascend310b / ascend310p / ascend300v / ascend300iduo / generic'
         )
     return target
 
@@ -331,6 +379,8 @@ def resolve_runtime_target(task: Optional[AlgorithmTask] = None, requested: Opti
             return RUNTIME_TARGET_BM1688
         if _host_is_nvidia():
             return RUNTIME_TARGET_NVIDIA
+        if _host_is_amd():
+            return RUNTIME_TARGET_AMD
     if target in (RUNTIME_TARGET_AUTO, _LEGACY_ASCEND_TARGET):
         detected = _host_ascend_targets()
         if len(detected) == 1:
@@ -400,6 +450,10 @@ def runtime_module_name(target: Optional[str] = None) -> str:
         return f'RUNTIME-{resolved.upper()}'
     if resolved == RUNTIME_TARGET_NVIDIA:
         return 'RUNTIME-NVIDIA'
+    if resolved == RUNTIME_TARGET_AMD:
+        return 'RUNTIME-AMD-GPU'
+    if resolved == RUNTIME_TARGET_AMD_NPU:
+        return 'RUNTIME-AMD-NPU'
     if resolved in ASCEND_RUNTIME_TARGETS:
         return _ASCEND_RUNTIME_IDENTITIES[resolved][0]
     return 'RUNTIME'
@@ -467,6 +521,10 @@ def runtime_bin_env_key(target: Optional[str] = None) -> str:
         return f'RUNTIME_{resolved.upper()}_BIN'
     if resolved == RUNTIME_TARGET_NVIDIA:
         return 'RUNTIME_NVIDIA_BIN'
+    if resolved == RUNTIME_TARGET_AMD:
+        return 'RUNTIME_AMD_BIN'
+    if resolved == RUNTIME_TARGET_AMD_NPU:
+        return 'RUNTIME_AMD_NPU_BIN'
     if resolved in ASCEND_RUNTIME_TARGETS:
         return f'{_ascend_env_prefix(resolved)}_BIN'
     return 'RUNTIME_BIN'
@@ -488,6 +546,14 @@ def _remember_runtime_bin(target: str, bin_path: str) -> None:
         shared = (os.environ.get('RUNTIME_BIN') or '').strip()
         if shared and 'RUNTIME-NVIDIA' in shared:
             os.environ.setdefault('RUNTIME_NVIDIA_BIN', shared)
+    elif target == RUNTIME_TARGET_AMD:
+        shared = (os.environ.get('RUNTIME_BIN') or '').strip()
+        if shared and ('RUNTIME-AMD-GPU' in shared or '/RUNTIME-AMD/' in shared):
+            os.environ.setdefault('RUNTIME_AMD_BIN', shared)
+    elif target == RUNTIME_TARGET_AMD_NPU:
+        shared = (os.environ.get('RUNTIME_BIN') or '').strip()
+        if shared and 'RUNTIME-AMD-NPU' in shared:
+            os.environ.setdefault('RUNTIME_AMD_NPU_BIN', shared)
 
 
 def remote_runtime_bin(target: Optional[str] = None) -> str:
@@ -506,6 +572,31 @@ def remote_runtime_config_dir(target: Optional[str] = None) -> str:
     return f'/opt/easyaiot/{_runtime_module_name(resolved)}/config'
 
 
+def _amd_gufo_library_paths(gufo_dir: str) -> List[str]:
+    root = Path(gufo_dir)
+    if not root.is_dir():
+        return []
+    paths: List[str] = []
+    for pattern in (
+        '*hipblaslt-gfx1150-gfx1151*', '*yaml-cpp*', '*openmp-24.0.0-rocm*',
+        '*fmt-*', '*gflags-*', '*-gcc-16.2.0-lib', '*-gcc-16.2.0-libgcc',
+    ):
+        for directory in sorted(root.glob(pattern)):
+            lib_dir = directory / 'lib'
+            if lib_dir.is_dir():
+                paths.append(str(lib_dir))
+    return paths
+
+
+def _amd_npu_ryzenai_root() -> str:
+    for key in ('EASYAIOT_AMD_NPU_RYZENAI_ROOT', 'RYZEN_AI_INSTALLATION_PATH'):
+        value = (os.getenv(key) or '').strip()
+        if value:
+            return value
+    deps_dir = (os.getenv('EASYAIOT_AMD_NPU_DEPS_DIR') or '/opt/easyaiot/RUNTIME-AMD-NPU/deps').strip()
+    return os.path.join(deps_dir, 'ryzenai')
+
+
 def remote_runtime_library_path(target: Optional[str] = None) -> str:
     resolved = resolve_runtime_target(None, target)
     if resolved in SOPHON_RUNTIME_TARGETS:
@@ -519,6 +610,25 @@ def remote_runtime_library_path(target: Optional[str] = None) -> str:
         return f'/opt/easyaiot/{runtime_module_name(resolved)}/lib:/usr/lib/aarch64-linux-gnu'
     if resolved == RUNTIME_TARGET_NVIDIA:
         return '/opt/easyaiot/RUNTIME-NVIDIA/lib:/usr/local/cuda/lib64:/usr/lib/x86_64-linux-gnu:/usr/lib/aarch64-linux-gnu'
+    if resolved == RUNTIME_TARGET_AMD:
+        gufo_dir = (os.getenv('EASYAIOT_AMD_GUFO_RUNTIME') or '/opt/easyaiot/gufo-runtime').strip()
+        parts = [
+            '/opt/easyaiot/RUNTIME-AMD-GPU/lib',
+            '/opt/easyaiot/rtamd-deps/ort/lib',
+            '/opt/easyaiot/rtamd-deps/rocm/lib',
+            '/opt/easyaiot/rtamd-deps/rocm/lib/migraphx/lib',
+            '/opt/easyaiot/rtamd-deps/miopen/lib',
+            *_amd_gufo_library_paths(gufo_dir),
+            '/usr/lib/x86_64-linux-gnu',
+        ]
+        return ':'.join(dict.fromkeys(parts))
+    if resolved == RUNTIME_TARGET_AMD_NPU:
+        return (
+            '/opt/easyaiot/RUNTIME-AMD-NPU/lib:/opt/easyaiot/ryzenai-deps/deployment/lib:'
+            '/opt/easyaiot/ryzenai-deps/lib:/opt/xilinx/xrt/lib:/opt/easyaiot/rtamd-deps/rocm/lib:'
+            '/opt/easyaiot/rtamd-deps/rocm/lib/migraphx/lib:/opt/easyaiot/rtamd-deps/miopen/lib:'
+            '/usr/lib/x86_64-linux-gnu'
+        )
     if resolved in ASCEND_RUNTIME_TARGETS:
         return f'/opt/easyaiot/{runtime_module_name(resolved)}/lib:/usr/lib/aarch64-linux-gnu'
     return REMOTE_RUNTIME_LD_LIBRARY_PATH
@@ -581,6 +691,18 @@ def resolve_runtime_bin(task: Optional[AlgorithmTask] = None, *, runtime_target:
         shared_bin = (os.getenv('RUNTIME_BIN') or '').strip()
         if 'RUNTIME-NVIDIA' in shared_bin:
             env_bin = shared_bin
+    if not env_bin and target == RUNTIME_TARGET_AMD:
+        shared_bin = (os.getenv('RUNTIME_BIN') or '').strip()
+        if 'RUNTIME-AMD-GPU' in shared_bin or '/RUNTIME-AMD/' in shared_bin:
+            env_bin = shared_bin
+    if not env_bin and target == RUNTIME_TARGET_AMD_NPU:
+        legacy_bin = (os.getenv('RUNTIME_AMD_BIN') or '').strip()
+        if 'RUNTIME-AMD-NPU' in legacy_bin:
+            env_bin = legacy_bin
+        if not env_bin:
+            shared_bin = (os.getenv('RUNTIME_BIN') or '').strip()
+            if 'RUNTIME-AMD-NPU' in shared_bin:
+                env_bin = shared_bin
     if env_bin and os.path.isfile(env_bin) and os.access(env_bin, os.X_OK):
         return str(Path(env_bin).resolve()) if target in ASCEND_RUNTIME_TARGETS else env_bin
 
@@ -593,6 +715,12 @@ def resolve_runtime_bin(task: Optional[AlgorithmTask] = None, *, runtime_target:
         root / module / 'build' / 'Release' / 'RUNTIME',
         root / module / 'build' / 'Debug' / 'RUNTIME',
     ]
+    if target == RUNTIME_TARGET_AMD:
+        candidates.extend([
+            Path('/opt/easyaiot/RUNTIME-AMD/bin/RUNTIME'),
+            Path('/opt/easyaiot/RUNTIME-AMD/build/RUNTIME'),
+            root / 'RUNTIME-AMD' / 'build' / 'RUNTIME',
+        ])
     for path in candidates:
         if path.is_file() and os.access(path, os.X_OK):
             return str(path)
@@ -1102,7 +1230,11 @@ def _resolve_builtin_onnx(stem: str) -> Tuple[str, str]:
         if cand.is_file():
             return str(cand), _pick_names(cand, default_names)
     # Export from .pt if present (or let ultralytics download by name)
-    onnx_out = root / 'RUNTIME' / 'models' / f'{stem}.onnx'
+    runtime_models_dir = root / 'RUNTIME' / 'models'
+    if not runtime_models_dir.is_dir() or not os.access(runtime_models_dir, os.W_OK):
+        # 容器内 RUNTIME 以只读方式挂载时，导出到可写的 VIDEO 数据目录
+        runtime_models_dir = video_root / 'data' / 'models' / 'builtin'
+    onnx_out = runtime_models_dir / f'{stem}.onnx'
     onnx_out.parent.mkdir(parents=True, exist_ok=True)
     pt_candidates = []
     for d in search_dirs:
@@ -1765,6 +1897,27 @@ def _resolve_tensorrt_models_with_ids(
     )
 
 
+def _resolve_amd_models_with_ids(
+    task: AlgorithmTask, prefer_cluster: bool = False,
+    runtime_target: str = RUNTIME_TARGET_AMD,
+) -> List[Tuple[Optional[int], str, str]]:
+    """AMD RUNTIME 使用 ONNX：复用通用 ONNX 解析（含内置 yolov8n 导出）。"""
+    target = runtime_target if runtime_target in AMD_RUNTIME_TARGETS else RUNTIME_TARGET_AMD
+    validate_runtime_model_contract(target, getattr(task, 'model_ids', None))
+    models = _resolve_models_with_ids(task, prefer_cluster=prefer_cluster)
+    env_key = 'RUNTIME_AMD_NPU_CLASSES_PATH' if target == RUNTIME_TARGET_AMD_NPU else 'RUNTIME_AMD_CLASSES_PATH'
+    fallback_names = (os.getenv(env_key) or '').strip()
+    if not fallback_names or not os.path.isfile(fallback_names):
+        candidate = _repo_root() / runtime_module_name(target) / 'models' / 'coco.names'
+        fallback_names = str(candidate) if candidate.is_file() else fallback_names
+    resolved: List[Tuple[Optional[int], str, str]] = []
+    for model_id, model_path, names_path in models:
+        if fallback_names and (not names_path or not os.path.isfile(names_path)):
+            names_path = fallback_names
+        resolved.append((model_id, model_path, names_path))
+    return resolved
+
+
 def _resolve_ascend_model(
     model_id: int, model_dir: Path, target: str = RUNTIME_TARGET_ASCEND_310B,
 ) -> Tuple[str, str]:
@@ -1849,6 +2002,22 @@ def runtime_config_dir(target: Optional[str] = None) -> Path:
         if not env_dir:
             shared = (os.getenv('RUNTIME_CONFIG_DIR') or '').strip()
             if shared and 'RUNTIME-NVIDIA' in shared:
+                env_dir = shared
+    elif resolved == RUNTIME_TARGET_AMD:
+        env_dir = (os.getenv('RUNTIME_AMD_CONFIG_DIR') or '').strip()
+        if not env_dir:
+            shared = (os.getenv('RUNTIME_CONFIG_DIR') or '').strip()
+            if shared and ('RUNTIME-AMD-GPU' in shared or '/RUNTIME-AMD/' in shared):
+                env_dir = shared
+    elif resolved == RUNTIME_TARGET_AMD_NPU:
+        env_dir = (os.getenv('RUNTIME_AMD_NPU_CONFIG_DIR') or '').strip()
+        if not env_dir:
+            legacy_dir = (os.getenv('RUNTIME_AMD_CONFIG_DIR') or '').strip()
+            if 'RUNTIME-AMD-NPU' in legacy_dir:
+                env_dir = legacy_dir
+        if not env_dir:
+            shared = (os.getenv('RUNTIME_CONFIG_DIR') or '').strip()
+            if shared and 'RUNTIME-AMD-NPU' in shared:
                 env_dir = shared
     elif resolved in ASCEND_RUNTIME_TARGETS:
         env_dir = (os.getenv(f'{_ascend_env_prefix(resolved)}_CONFIG_DIR') or '').strip()
@@ -2063,6 +2232,12 @@ def _build_runtime_ini_text(
         if business_model_id is not None:
             ai_model_lines.append(f'{id_prefix}={business_model_id}')
     ai_model_block = '\n'.join(ai_model_lines)
+    def _int_env(name: str, default: int, minimum: int = 1, maximum: int = 16) -> int:
+        try:
+            return max(minimum, min(maximum, int((os.getenv(name) or str(default)).strip())))
+        except (TypeError, ValueError):
+            return default
+
     try:
         nvidia_infer_streams = max(
             1, min(16, int((os.getenv('RUNTIME_NVIDIA_INFER_STREAMS') or '2').strip()))
@@ -2124,6 +2299,52 @@ cuda_graph=true
 require_nvdec=true
 require_nvenc=false
 decoder=h264_cuvid,hevc_cuvid,av1_cuvid
+"""
+    elif runtime_target in AMD_RUNTIME_TARGETS:
+        amd_infer_streams = _int_env('RUNTIME_AMD_INFER_STREAMS', 1)
+        amd_output_width = _int_env('RUNTIME_AMD_OUTPUT_WIDTH', 1280, 2, 8192) & ~1
+        amd_output_height = _int_env('RUNTIME_AMD_OUTPUT_HEIGHT', 720, 2, 8192) & ~1
+        amd_bitrate_kbps = _int_env('RUNTIME_AMD_BITRATE_KBPS', 3500, 100, 100000)
+        amd_gop = _int_env('RUNTIME_AMD_GOP', 50, 1, 1000)
+        amd_vaapi_device = (os.getenv('RUNTIME_AMD_VAAPI_DEVICE') or '/dev/dri/renderD128').strip()
+        npu_block = ''
+        if runtime_target == RUNTIME_TARGET_AMD_NPU:
+            npu_config_dir = (os.getenv('RUNTIME_AMD_NPU_CONFIG_DIR') or
+                              '/opt/easyaiot/RUNTIME-AMD-NPU/config').strip()
+            amd_npu_config = (os.getenv('RUNTIME_AMD_NPU_CONFIG_FILE') or
+                              f'{npu_config_dir}/vaiml_config.json').strip()
+            amd_npu_cache = (os.getenv('RUNTIME_AMD_NPU_CACHE_DIR') or
+                             f'{npu_config_dir}/.vitisai-cache').strip()
+            amd_npu_device = (os.getenv('RUNTIME_AMD_NPU_DEVICE') or '/dev/accel/accel0').strip()
+            npu_block = f"""[npu]
+config_file={amd_npu_config}
+cache_dir={amd_npu_cache}
+device={amd_npu_device}
+require_npu=true
+
+"""
+        ai_runtime_block = f"""threads={amd_infer_streams}
+frame_skip={frame_skip}"""
+        hardware_block = f"""
+{npu_block}[amd]
+hip_device={gpu_device_id}
+vaapi_device={amd_vaapi_device}
+infer_streams={amd_infer_streams}
+decoder_surfaces=16
+decode_queue_depth=8
+infer_queue_depth=4
+result_queue_depth=64
+encode_queue_depth=4
+preallocate=true
+require_vaapi=true
+require_rocm=true
+require_vaapi_encode=true
+encoder=h264_vaapi
+output_width={amd_output_width}
+output_height={amd_output_height}
+bitrate_kbps={amd_bitrate_kbps}
+gop={amd_gop}
+draw_overlay=true
 """
     else:
         ai_runtime_block = f"""threads=2
@@ -2333,6 +2554,10 @@ def generate_runtime_inis(
             models = _resolve_bmodel_models_with_ids(task, target=runtime_target)
         elif runtime_target == RUNTIME_TARGET_NVIDIA:
             models = _resolve_tensorrt_models_with_ids(task)
+        elif runtime_target in AMD_RUNTIME_TARGETS:
+            models = _resolve_amd_models_with_ids(
+                task, prefer_cluster=prefer_cluster_model, runtime_target=runtime_target,
+            )
         else:
             models = _resolve_ascend_models_with_ids(task, runtime_target)
     else:
@@ -2927,6 +3152,37 @@ def runtime_library_path_env(target: Optional[str] = None) -> str:
             if not segment or 'onnxruntime' in segment.lower() or '/ort-lib' in segment:
                 continue
             parts.append(segment)
+    elif resolved in AMD_RUNTIME_TARGETS:
+        parts.extend(_deploy_env_library_paths(resolved))
+        if resolved == RUNTIME_TARGET_AMD_NPU:
+            npu_root = _amd_npu_ryzenai_root()
+            for lib_dir in (
+                os.path.join(npu_root, 'deployment', 'lib'),
+                os.path.join(npu_root, 'lib'),
+                '/opt/xilinx/xrt/lib',
+            ):
+                if os.path.isdir(lib_dir):
+                    parts.append(lib_dir)
+        deps_dir = (os.getenv('EASYAIOT_AMD_DEPS_DIR') or '/opt/easyaiot/rtamd-deps').strip()
+        for lib_dir in (
+            os.path.join(deps_dir, 'ort', 'lib'),
+            os.path.join(deps_dir, 'rocm', 'lib'),
+            os.path.join(deps_dir, 'rocm', 'lib', 'migraphx', 'lib'),
+            os.path.join(deps_dir, 'miopen', 'lib'),
+        ):
+            if os.path.isdir(lib_dir):
+                parts.append(lib_dir)
+        gufo_dir = (os.getenv('EASYAIOT_AMD_GUFO_RUNTIME') or '/opt/easyaiot/gufo-runtime').strip()
+        parts.extend(_amd_gufo_library_paths(gufo_dir))
+        existing = (os.getenv('LD_LIBRARY_PATH') or '').strip()
+        for segment in existing.split(':'):
+            segment = segment.strip()
+            if not segment or 'onnxruntime' in segment.lower() or '/ort-lib' in segment:
+                continue
+            parts.append(segment)
+        for sys_path in ('/usr/lib/x86_64-linux-gnu', '/usr/local/lib'):
+            if os.path.isdir(sys_path):
+                parts.append(sys_path)
     else:
         # deploy.env 中的 OpenCV/ORT 路径优先（须在 nvidia pip 库之前）
         parts.extend(_deploy_env_library_paths(resolved))
