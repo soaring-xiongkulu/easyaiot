@@ -19,6 +19,7 @@ from models import (
     SnapSpace,
     algorithm_task_device,
 )
+from app.utils.algorithm_merge_groups import decorate_task_items
 from app.utils.algorithm_task_runtime import mark_stream_runtime_stopped
 from app.utils.cron_utils import validate_snap_cron_min_interval
 from app.utils.region_hit_mode import validate_post_pipeline, validate_post_pipeline_runtime
@@ -1773,9 +1774,13 @@ def list_algorithm_tasks(page_no: int = 1, page_size: int = 10,
             AlgorithmTask.is_enabled.desc(),
             AlgorithmTask.updated_at.desc()
         ).offset(offset).limit(page_size).all()
-        
+
+        # 合并流水线只读字段：同组任务共享一次解码/推理/编码，界面据此展示主任务与共用进程
+        items = [task.to_dict() for task in tasks]
+        decorate_task_items(items)
+
         return {
-            'items': [task.to_dict() for task in tasks],
+            'items': items,
             'total': total
         }
     except Exception as e:
@@ -1791,7 +1796,7 @@ def start_algorithm_task(task_id: int):
     """
     try:
         task = AlgorithmTask.query.get_or_404(task_id)
-        
+
         # 注意：推流转发任务和算法任务可以共存，因为它们使用不同的流地址
         # 推流转发任务使用 rtmp_stream/http_stream，算法任务使用 ai_rtmp_stream/ai_http_stream
         
@@ -1801,6 +1806,27 @@ def start_algorithm_task(task_id: int):
         task.updated_at = datetime.utcnow()
         task.template_revision = int(getattr(task, 'template_revision', 1) or 1) + 1
         db.session.commit()
+
+        # 合并流水线：同组任务由同一进程承载，启动任一成员即启用整组，保持界面状态一致
+        try:
+            from app.services.algorithm_task_launcher_service import merged_group_for
+            group = merged_group_for(task_id)
+            if group:
+                members = [item for item in group if int(item) != int(task_id)]
+                if members:
+                    AlgorithmTask.query.filter(AlgorithmTask.id.in_(members)).update(
+                        {
+                            AlgorithmTask.is_enabled: True,
+                            AlgorithmTask.status: 0,
+                            AlgorithmTask.run_status: 'running',
+                            AlgorithmTask.exception_reason: None,
+                            AlgorithmTask.updated_at: datetime.utcnow(),
+                        },
+                        synchronize_session=False,
+                    )
+                    db.session.commit()
+        except Exception as e:
+            logger.warning('启用合并组内其他任务失败: %s', e)
 
         try:
             from app.services.gb28181_sync_service import backfill_gb28181_ai_stream_urls
@@ -1894,6 +1920,25 @@ def stop_algorithm_task(task_id: int):
         for runtime in AlgorithmTaskStreamRuntime.query.filter_by(task_id=task_id).all():
             mark_stream_runtime_stopped(runtime, stopped_at)
         db.session.commit()
+
+        # 合并流水线：同组任务共用一个进程，停任一成员即整组停止，避免状态互相矛盾
+        try:
+            from app.services.algorithm_task_launcher_service import merged_group_for
+            group = merged_group_for(task_id)
+            if group:
+                members = [item for item in group if int(item) != int(task_id)]
+                if members:
+                    AlgorithmTask.query.filter(AlgorithmTask.id.in_(members)).update(
+                        {
+                            AlgorithmTask.is_enabled: False,
+                            AlgorithmTask.run_status: 'stopped',
+                            AlgorithmTask.updated_at: stopped_at,
+                        },
+                        synchronize_session=False,
+                    )
+                    db.session.commit()
+        except Exception as e:
+            logger.warning('停止合并组内其他任务失败: %s', e)
 
         # 远程 Agent 停止通常小于 1 秒，必须在返回前完成；否则页面虽显示已停止，
         # 边缘进程仍可能继续推理/推流。较慢的本地守护进程与后处理清理仍在后台执行。

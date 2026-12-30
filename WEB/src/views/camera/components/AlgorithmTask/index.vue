@@ -48,6 +48,12 @@
                     </template>
                     新建算法任务
                   </Button>
+                  <Button @click="handleOpenMergedPipeline">
+                    <template #icon>
+                      <ApartmentOutlined />
+                    </template>
+                    合并流水线
+                  </Button>
                   <Button @click="handleToggleViewMode" type="default">
                     <template #icon>
                       <SwapOutlined />
@@ -61,7 +67,25 @@
               <ListItem :class="item.is_enabled ? 'task-item normal' : 'task-item error'">
                 <div class="task-info">
                   <div class="status">{{ item.is_enabled ? '运行中' : '已停止' }}</div>
-                  <div class="title o2">{{ item.task_name || item.id }}</div>
+                  <div class="title-row">
+                    <div class="title o2">{{ item.task_name || item.id }}</div>
+                    <span
+                      class="task-id"
+                      title="点击复制任务 ID"
+                      @click.stop="handleCopyTaskId(item)"
+                    >#{{ item.id }}</span>
+                  </div>
+                  <div
+                    v-if="item.merged_group_id"
+                    class="merged-badge"
+                    :title="mergedGroupTooltip(item)"
+                  >
+                    <Icon icon="ant-design:apartment-outlined" :size="12" />
+                    <span>{{ item.merged_is_primary ? '合并流水线 · 主任务' : '合并流水线' }} ×{{ item.merged_member_count }}</span>
+                    <span v-if="item.merged_shared_pid" class="merged-pid">PID {{ item.merged_shared_pid }}</span>
+                    <span v-else class="merged-pid">进程未启动</span>
+                    <span v-if="item.merged_shared_stream_key" class="merged-stream">· {{ item.merged_shared_stream_key }}</span>
+                  </div>
                   <div class="props">
                     <div class="flex" style="justify-content: space-between;">
                       <div class="prop">
@@ -215,6 +239,9 @@
     <!-- 服务管理抽屉 -->
     <ServiceManageDrawer @register="registerServiceDrawer" @success="handleSuccess" />
 
+    <!-- 合并流水线配置抽屉：按摄像头合并同流多算法，保存后后台重启 -->
+    <MergedPipelineDrawer @register="registerMergedDrawer" @success="handleSuccess" />
+
     <!-- 大模型后处理运行结果：与任务配置分离的独立入口 -->
     <LlmJudgeQueueDrawer @register="registerLlmQueueDrawer" />
     <PostBusinessResultsDrawer @register="registerBusinessResultsDrawer" />
@@ -239,6 +266,7 @@
 import { ref, onMounted, nextTick } from 'vue';
 import {
   PlusOutlined,
+  ApartmentOutlined,
   EyeOutlined,
   EditOutlined,
   DeleteOutlined,
@@ -270,6 +298,7 @@ import {
 import AlgorithmTaskModal from './AlgorithmTaskModal.vue';
 import DeviceRegionDetectionDrawer from './DeviceRegionDetectionDrawer.vue';
 import ServiceManageDrawer from './ServiceManageDrawer.vue';
+import MergedPipelineDrawer from './MergedPipelineDrawer.vue';
 import LlmJudgeQueueDrawer from './LlmJudgeQueueDrawer.vue';
 import PostBusinessResultsDrawer from './PostBusinessResultsDrawer.vue';
 import { summarizeMonitoringRules } from './postPipelineTypes';
@@ -314,6 +343,14 @@ const setTaskPending = (id: number, pending: boolean) => {
 const [registerModal, { openDrawer }] = useDrawer();
 const [registerRegionDrawer, { openDrawer: openRegionDrawer }] = useDrawer();
 const [registerServiceDrawer, { openDrawer: openServiceDrawer }] = useDrawer();
+const [registerMergedDrawer, { openDrawer: openMergedDrawer }] = useDrawer();
+
+// 合并流水线管理入口：按摄像头把同流多算法合并到同一进程
+// 注意：useDrawer 的 openDrawer 必须传第二个参数才会触发子组件 useDrawerInner 回调，
+// 否则子抽屉不会加载数据（传空对象即可）
+function handleOpenMergedPipeline() {
+  openMergedDrawer(true, {});
+}
 const [registerLlmQueueDrawer, { openDrawer: openLlmQueueDrawer }] = useDrawer();
 const [registerBusinessResultsDrawer, { openDrawer: openBusinessResultsDrawer }] = useDrawer();
 const [registerSnapSpaceDrawer, { openDrawer: openSnapSpaceDrawer }] = useDrawer();
@@ -359,10 +396,23 @@ function formatTaskTypeLabel(item: { task_type?: string; executor?: string; runt
       const label = target === 'ascend300iduo' ? '300I DUO' : target.slice(-4).toUpperCase();
       return `${base}（低时延 · 昇腾 ${label}）`;
     }
-    if (target === 'ascend') return `${base}（低时延 · 昇腾）`;
     return `${base}（低时延）`;
   }
   return `${base}（全功能）`;
+}
+
+// 合并流水线提示：同组任务共享一次解码、一次推理与一路编码，进程由主任务承载
+function mergedGroupTooltip(item: AlgorithmTask): string {
+  const memberIds = (item.merged_group_task_ids || []).join(', ');
+  const primaryName = item.merged_primary_task_name || `任务 ${item.merged_primary_task_id}`;
+  const pidText = item.merged_shared_pid ? `PID ${item.merged_shared_pid}（节点内进程号）` : '进程未启动';
+  return [
+    `合并流水线：组内 ${item.merged_member_count || 0} 个任务共用一个推理进程`,
+    `主任务：${primaryName}（${pidText}）`,
+    `输出流：${item.merged_shared_stream_key || '--'}`,
+    `成员任务 ID：${memberIds}`,
+    '注意：停止任一成员会同时停止整组',
+  ].join('\n');
 }
 
 // 表格模式配置
@@ -422,6 +472,15 @@ const handleCopyDeviceNames = (item: AlgorithmTask) => {
   }
   const deviceNamesText = item.device_names.join(', ');
   copyText(deviceNamesText, '摄像头名称已复制到剪贴板');
+};
+
+// 任务 ID 便于与后端日志/数据库记录对齐，点击直接复制
+const handleCopyTaskId = (item: AlgorithmTask) => {
+  if (item.id === undefined || item.id === null) {
+    createMessage.warning('该任务暂无 ID');
+    return;
+  }
+  copyText(String(item.id), `任务 ID 已复制：#${item.id}`);
 };
 
 // 获取表格操作按钮
@@ -968,6 +1027,14 @@ onMounted(() => {
     align-items: center;
     gap: 10px;
   }
+
+  /* 操作列是固定列，图标数量最多 10 个：列宽不够时必须换行，
+     否则横向溢出部分会被表格右边界裁掉（表现为“最后一个操作图标显示不全”） */
+  :deep(.vben-basic-table-action) {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    row-gap: 2px;
+  }
 }
 
 .algorithm-task-card-list-wrapper {
@@ -1023,6 +1090,33 @@ onMounted(() => {
       min-width: 0;
       padding: 0 16px 48px;
 
+      .merged-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        max-width: 100%;
+        margin: 2px 0 4px;
+        padding: 2px 8px;
+        border-radius: 10px;
+        border: 1px solid #99f6e4;
+        background: #ecfdf5;
+        color: #0f766e;
+        font-size: 12px;
+        line-height: 18px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        cursor: default;
+
+        .merged-pid {
+          color: #b45309;
+        }
+
+        .merged-stream {
+          opacity: 0.75;
+        }
+      }
+
       .status {
         min-width: 90px;
         height: 25px;
@@ -1038,13 +1132,43 @@ onMounted(() => {
         white-space: nowrap;
       }
 
+      .title-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+        padding-right: 90px;
+      }
+
+      .task-id {
+        flex: 0 0 auto;
+        margin-top: 1px;
+        padding: 0 6px;
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 18px;
+        color: #6b7280;
+        background: #f2f4f7;
+        border: 1px solid #e5e7eb;
+        border-radius: 4px;
+        cursor: pointer;
+        user-select: none;
+        white-space: nowrap;
+
+        &:hover {
+          color: #1677ff;
+          border-color: #91caff;
+          background: #e6f4ff;
+        }
+      }
+
       .title {
         font-size: 16px;
         font-weight: 600;
         color: #050708;
         line-height: 20px;
         height: 40px;
-        padding-right: 90px;
+        flex: 1;
+        min-width: 0;
         overflow: hidden;
         display: -webkit-box;
         -webkit-box-orient: vertical;

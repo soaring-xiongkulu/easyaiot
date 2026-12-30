@@ -145,6 +145,27 @@ export interface AlgorithmTask {
   }> | null;
   created_at?: string;
   updated_at?: string;
+  // ===== 合并流水线（只读）：同一摄像头的多个任务共享一次解码、一次推理与一路编码 =====
+  /** 合并组标识（当前为组内首个任务 ID，即主任务 ID） */
+  merged_group_id?: number | null;
+  /** 组内全部任务 ID（按声明顺序，首项为主任务） */
+  merged_group_task_ids?: number[];
+  /** 组内任务数量 */
+  merged_member_count?: number;
+  /** 当前任务是否为该组主任务（进程由其承载） */
+  merged_is_primary?: boolean;
+  merged_primary_task_id?: number | null;
+  merged_primary_task_name?: string | null;
+  /** 主任务是否处于运行中 */
+  merged_primary_running?: boolean;
+  /** 共用推理进程 PID（取主任务进程） */
+  merged_shared_pid?: number | null;
+  /** 共用推理进程所在节点 ID */
+  merged_shared_node_id?: number | null;
+  /** 共用输出流 key，例如 t9_hk76_sub_center */
+  merged_shared_stream_key?: string | null;
+  /** 共用输出流地址 */
+  merged_shared_output_url?: string | null;
 }
 
 export interface AlgorithmTaskListResponse {
@@ -172,15 +193,64 @@ export const getAlgorithmTask = (task_id: number) => {
   );
 };
 
-/** 任务执行位置的 RUNTIME 版本与就绪状态 */
+/** 合并流水线分组概要（只读展示用） */
+export interface MergedPipelineGroup {
+  group_id: number;
+  db_id?: number | null;
+  device_id?: string | null;
+  task_ids: number[];
+  primary_task_id: number;
+  primary_task_name?: string | null;
+  member_count: number;
+  running: boolean;
+  shared_pid?: number | null;
+  shared_stream_key?: string | null;
+  shared_output_url?: string | null;
+}
+
+export const listMergedPipelines = (task_ids?: number[]) => {
+  // 注意：defHttp 在「无 total 且 data.data 非空」时会把 data.data 直接解包返回，
+  // 因此调用方需同时兼容「数组」与「{code,msg,data}」两种形态
+  return commonApi<any>(
+    'get',
+    `${ALGORITHM_PREFIX}/task/merged-groups`,
+    { params: task_ids && task_ids.length ? { task_ids: task_ids.join(',') } : undefined }
+  );
+};
+
+/** 创建或更新合并流水线（按摄像头维度唯一，task_ids 首项为主任务） */
+export const createMergedPipeline = (data: {
+  device_id?: string;
+  task_ids: number[];
+  group_name?: string;
+}) => {
+  return commonApi<{ code: number; msg: string; data: MergedPipelineGroup }>(
+    'post',
+    `${ALGORITHM_PREFIX}/task/merged-groups`,
+    { data, timeout: 30000 }
+  );
+};
+
+/** 解散合并流水线，成员任务恢复为独立进程 */
+export const deleteMergedPipeline = (group_id: number) => {
+  return commonApi<{ code: number; msg: string; data: { task_ids: number[] } }>(
+    'delete',
+    `${ALGORITHM_PREFIX}/task/merged-groups/${group_id}`,
+    { timeout: 30000 }
+  );
+};
+
+/** 任务执行位置（本机 / 指定节点 / 自动调度）的 RUNTIME 版本与就绪状态 */
 export interface RuntimeInfo {
   ready?: boolean;
   target?: 'generic' | 'rk3568' | 'rk3576' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'amd' | 'amd-npu' | string;
   module?: 'RUNTIME' | 'RUNTIME-RK3568' | 'RUNTIME-RK3576' | 'RUNTIME-RK3588' | 'RUNTIME-BM1684' | 'RUNTIME-BM1688' | 'RUNTIME-NVIDIA' | 'RUNTIME-AMD-GPU' | 'RUNTIME-AMD-NPU' | 'RUNTIME-ASCEND-310B' | 'RUNTIME-ASCEND-310P' | 'RUNTIME-ASCEND-300I-DUO' | string;
   hardwareOnly?: boolean;
+  /** 探测范围：local=本机、node=指定节点、auto=调度后解析 */
   scope?: 'local' | 'node' | 'auto';
   nodeId?: number | null;
   message?: string;
+  /** 模型在各执行位置的缓存/制品状态 */
   models?: Record<number, 'cached' | 'registered' | 'builtin' | 'missing' | 'unverified'>;
   binPath?: string | null;
   version?: string | null;
@@ -200,7 +270,12 @@ export const getRuntimeInfo = (
   model_ids?: number[],
 ) => {
   return commonApi<RuntimeInfo>('get', `${ALGORITHM_PREFIX}/runtime/info`, {
-    params: { runtime_target, schedule_policy, target_node_id, model_ids: model_ids?.join(',') },
+    params: {
+      runtime_target: runtime_target || undefined,
+      schedule_policy: schedule_policy || undefined,
+      target_node_id: target_node_id || undefined,
+      model_ids: model_ids && model_ids.length ? model_ids.join(',') : undefined,
+    },
     errorMessageMode: 'none',
   });
 };
