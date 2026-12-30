@@ -13,4 +13,4 @@ elif [[ -f "${ROOT}/deploy.env" ]]; then
     source "${ROOT}/deploy.env"
     export EASYAIOT_AMD_NPU_DEPS_DIR LD_LIBRARY_PATH
 fi
-exec "${ROOT}/build/RUNTIME" "$CONFIG"
+exec "${EASYAIOT_AMD_NPU_BUILD_DIR:-${ROOT}/build}/RUNTIME" "$CONFIG"

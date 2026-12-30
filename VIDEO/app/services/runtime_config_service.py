@@ -162,12 +162,12 @@ _RUNTIME_TARGET_ALIASES = {
 def _repo_root() -> Path:
     """Best-effort monorepo root (host) or VIDEO parent."""
     video_root = Path(__file__).resolve().parents[2]
-    sibling_runtime = video_root.parent / 'RUNTIME'
-    if sibling_runtime.is_dir():
+    modules = ('RUNTIME', 'RUNTIME-AMD-GPU', 'RUNTIME-AMD-NPU')
+    if any((video_root.parent / module).is_dir() for module in modules):
         return video_root.parent
-    # Docker mount layout: /opt/easyaiot/RUNTIME
+    # Docker/独立安装目录可以只包含选中的芯片模块。
     opt = Path('/opt/easyaiot')
-    if (opt / 'RUNTIME').is_dir():
+    if any((opt / module).is_dir() for module in modules):
         return opt
     return video_root.parent
 
@@ -380,6 +380,9 @@ def resolve_runtime_target(task: Optional[AlgorithmTask] = None, requested: Opti
         if _host_is_nvidia():
             return RUNTIME_TARGET_NVIDIA
         if _host_is_amd():
+            root = _repo_root()
+            if not (root / 'RUNTIME-AMD-GPU').is_dir() and (root / 'RUNTIME-AMD-NPU').is_dir():
+                return RUNTIME_TARGET_AMD_NPU
             return RUNTIME_TARGET_AMD
     if target in (RUNTIME_TARGET_AUTO, _LEGACY_ASCEND_TARGET):
         detected = _host_ascend_targets()
@@ -625,8 +628,8 @@ def remote_runtime_library_path(target: Optional[str] = None) -> str:
     if resolved == RUNTIME_TARGET_AMD_NPU:
         return (
             '/opt/easyaiot/RUNTIME-AMD-NPU/lib:/opt/easyaiot/ryzenai-deps/deployment/lib:'
-            '/opt/easyaiot/ryzenai-deps/lib:/opt/xilinx/xrt/lib:/opt/easyaiot/rtamd-deps/rocm/lib:'
-            '/opt/easyaiot/rtamd-deps/rocm/lib/migraphx/lib:/opt/easyaiot/rtamd-deps/miopen/lib:'
+            '/opt/easyaiot/ryzenai-deps/deployment/lib64:/opt/easyaiot/ryzenai-deps/lib:'
+            '/opt/xilinx/xrt/lib:/opt/easyaiot/RUNTIME-AMD-NPU/deps/rocm/lib:'
             '/usr/lib/x86_64-linux-gnu'
         )
     if resolved in ASCEND_RUNTIME_TARGETS:
@@ -641,6 +644,11 @@ def _running_in_docker() -> bool:
     return Path('/.dockerenv').is_file()
 
 
+def _amd_container_paths_active(target: str) -> bool:
+    # 挂载的 deploy.env 包含宿主机绝对路径，容器由 Compose 注入模块路径。
+    return bool(_running_in_docker() and os.getenv(runtime_bin_env_key(target)))
+
+
 def _runtime_auto_install_enabled() -> bool:
     if (os.getenv('EASYAIOT_RUNTIME_SKIP') or '').strip() == '1':
         return False
@@ -651,6 +659,8 @@ def _runtime_auto_install_enabled() -> bool:
 def apply_runtime_deploy_env(target: Optional[str] = None) -> None:
     """把目标运行时 deploy.env 合并进当前进程（不覆盖显式变量）。"""
     resolved = resolve_runtime_target(None, target)
+    if resolved in AMD_RUNTIME_TARGETS and _amd_container_paths_active(resolved):
+        return
     deploy_env = _repo_root() / _runtime_module_name(resolved) / 'deploy.env'
     if not deploy_env.is_file():
         return
@@ -664,11 +674,19 @@ def apply_runtime_deploy_env(target: Optional[str] = None) -> None:
             value = value.strip().strip('"').strip("'")
             if not key:
                 continue
+            if resolved in AMD_RUNTIME_TARGETS and key in ('LD_LIBRARY_PATH', 'EASYAIOT_RUNTIME_TARGET'):
+                # 每个任务单独选择推理库和目标。
+                continue
             if key in os.environ and str(os.environ.get(key) or '').strip():
                 continue
             os.environ[key] = value
     except Exception as e:
         logger.warning('读取 %s/deploy.env 失败: %s', _runtime_module_name(resolved), e)
+
+
+def _matches_amd_module(path: str, target: str) -> bool:
+    other = RUNTIME_TARGET_AMD if target == RUNTIME_TARGET_AMD_NPU else RUNTIME_TARGET_AMD_NPU
+    return runtime_module_name(other) not in Path(path).parts
 
 
 def resolve_runtime_bin(task: Optional[AlgorithmTask] = None, *, runtime_target: Optional[str] = None) -> str:
@@ -677,7 +695,8 @@ def resolve_runtime_bin(task: Optional[AlgorithmTask] = None, *, runtime_target:
     if task is not None and target not in (*ASCEND_RUNTIME_TARGETS, RUNTIME_TARGET_BM1684):
         custom = (getattr(task, 'runtime_bin_path', None) or '').strip()
         if custom and os.path.isfile(custom) and os.access(custom, os.X_OK):
-            return custom
+            if target not in AMD_RUNTIME_TARGETS or _matches_amd_module(custom, target):
+                return custom
     env_bin = (os.getenv(runtime_bin_env_key(target)) or '').strip()
     if not env_bin and target in ROCKCHIP_RUNTIME_TARGETS:
         shared_bin = (os.getenv('RUNTIME_BIN') or '').strip()
@@ -703,6 +722,8 @@ def resolve_runtime_bin(task: Optional[AlgorithmTask] = None, *, runtime_target:
             shared_bin = (os.getenv('RUNTIME_BIN') or '').strip()
             if 'RUNTIME-AMD-NPU' in shared_bin:
                 env_bin = shared_bin
+    if env_bin and target in AMD_RUNTIME_TARGETS and not _matches_amd_module(env_bin, target):
+        env_bin = ''
     if env_bin and os.path.isfile(env_bin) and os.access(env_bin, os.X_OK):
         return str(Path(env_bin).resolve()) if target in ASCEND_RUNTIME_TARGETS else env_bin
 
@@ -715,6 +736,12 @@ def resolve_runtime_bin(task: Optional[AlgorithmTask] = None, *, runtime_target:
         root / module / 'build' / 'Release' / 'RUNTIME',
         root / module / 'build' / 'Debug' / 'RUNTIME',
     ]
+    if target in AMD_RUNTIME_TARGETS:
+        prefix_key = 'EASYAIOT_AMD_NPU_INSTALL_DIR' if target == RUNTIME_TARGET_AMD_NPU else 'EASYAIOT_AMD_INSTALL_DIR'
+        prefix = os.getenv(prefix_key)
+        if prefix:
+            candidates[0] = Path(prefix) / 'bin' / 'RUNTIME'
+        candidates.append(root / module / 'bin' / 'RUNTIME')
     if target == RUNTIME_TARGET_AMD:
         candidates.extend([
             Path('/opt/easyaiot/RUNTIME-AMD/bin/RUNTIME'),
@@ -728,6 +755,17 @@ def resolve_runtime_bin(task: Optional[AlgorithmTask] = None, *, runtime_target:
 
 
 def runtime_launch_command(runtime_bin: str, ini_path: str, target: str) -> List[str]:
+    if target in AMD_RUNTIME_TARGETS and not _amd_container_paths_active(target):
+        # 宿主机从安装目录或模块自己的 deps 加载依赖。
+        module_dir = Path(runtime_bin).parent.parent
+        env_file = module_dir / 'env.sh'
+        if not env_file.is_file():
+            env_file = module_dir / 'deps' / 'env.sh'
+        if env_file.is_file() and module_dir.name == runtime_module_name(target):
+            return [
+                'bash', '-c', 'set -e; source "$1"; shift; exec "$@"',
+                target, str(env_file), runtime_bin, ini_path,
+            ]
     if target not in ASCEND_RUNTIME_TARGETS:
         return [runtime_bin, ini_path]
     module = runtime_module_name(target)
@@ -837,7 +875,7 @@ def try_auto_build_runtime(*, reason: str = '', runtime_target: Optional[str] = 
 
         _remember_runtime_bin(target, ready)
         lib = runtime_library_path_env(target)
-        if lib:
+        if lib and target not in AMD_RUNTIME_TARGETS:
             os.environ['LD_LIBRARY_PATH'] = lib
         logger.info('%s 自动编译完成: %s', module, ready)
         print(f'[VIDEO] {module} 就绪: {ready}', flush=True)
@@ -853,7 +891,7 @@ def ensure_runtime_on_video_startup() -> None:
     if existing:
         _remember_runtime_bin(target, existing)
         lib = runtime_library_path_env(target)
-        if lib:
+        if lib and target not in AMD_RUNTIME_TARGETS:
             os.environ['LD_LIBRARY_PATH'] = lib
         logger.info('%s 已就绪: %s', module, existing)
         return
@@ -1130,7 +1168,10 @@ def _default_builtin_model_name(model_id: int) -> Optional[str]:
 
 
 def _ensure_onnx_script() -> Path:
-    return _repo_root() / 'RUNTIME' / 'scripts' / 'ensure_onnx_model.py'
+    script = _repo_root() / 'RUNTIME' / 'scripts' / 'ensure_onnx_model.py'
+    if script.is_file():
+        return script
+    return Path(__file__).resolve().parents[2] / 'scripts' / 'ensure_onnx_model.py'
 
 
 def _python_for_export() -> str:
@@ -1157,7 +1198,7 @@ def _python_for_export() -> str:
 
 
 def _export_pt_to_onnx(pt_path: Path, onnx_path: Path, *, force: bool = False) -> Optional[Path]:
-    """Export Ultralytics .pt → .onnx via RUNTIME/scripts/ensure_onnx_model.py."""
+    """使用独立 Python 进程导出 ONNX，避免向 VIDEO 进程加载推理库。"""
     script = _ensure_onnx_script()
     if not script.is_file():
         logger.warning('ensure_onnx_model.py missing: %s', script)
@@ -1213,25 +1254,22 @@ def _pick_names(onnx_path: Path, fallback: Path) -> str:
     return str(fallback)
 
 
-def _resolve_builtin_onnx(stem: str) -> Tuple[str, str]:
+def _resolve_builtin_onnx(stem: str, model_dir: Optional[Path] = None) -> Tuple[str, str]:
     """Resolve built-in yolo11n / yolov8n / yolo26n to onnx (+ names)."""
     root = _repo_root()
     video_root = Path(__file__).resolve().parents[2]
-    default_names = root / 'RUNTIME' / 'models' / 'coco.names'
-    search_dirs = [
-        root / 'RUNTIME' / 'models',
-        Path('/opt/easyaiot/RUNTIME/models'),
-        video_root,
-        video_root / 'data' / 'models' / 'builtin',
-    ]
+    default_names = (model_dir or root / 'RUNTIME' / 'models') / 'coco.names'
+    search_dirs = [default_names.parent, video_root, video_root / 'data' / 'models' / 'builtin']
+    if model_dir is None:
+        search_dirs.insert(1, Path('/opt/easyaiot/RUNTIME/models'))
     # Prefer existing onnx
     for d in search_dirs:
         cand = d / f'{stem}.onnx'
         if cand.is_file():
             return str(cand), _pick_names(cand, default_names)
     # Export from .pt if present (or let ultralytics download by name)
-    runtime_models_dir = root / 'RUNTIME' / 'models'
-    if not runtime_models_dir.is_dir() or not os.access(runtime_models_dir, os.W_OK):
+    runtime_models_dir = default_names.parent
+    if model_dir is not None or not runtime_models_dir.is_dir() or not os.access(runtime_models_dir, os.W_OK):
         # 容器内 RUNTIME 以只读方式挂载时，导出到可写的 VIDEO 数据目录
         runtime_models_dir = video_root / 'data' / 'models' / 'builtin'
     onnx_out = runtime_models_dir / f'{stem}.onnx'
@@ -1245,7 +1283,7 @@ def _resolve_builtin_onnx(stem: str) -> Tuple[str, str]:
     if exported and exported.is_file():
         return str(exported), _pick_names(exported, default_names)
     # Last resort: historical default
-    legacy = root / 'RUNTIME' / 'models' / 'yolov11n.onnx'
+    legacy = default_names.parent / 'yolov11n.onnx'
     if legacy.is_file():
         logger.warning('builtin %s onnx missing, fallback %s', stem, legacy)
         return str(legacy), _pick_names(legacy, default_names)
@@ -1482,17 +1520,17 @@ def _materialize_model_files(
 
 
 def _resolve_single_model_path(
-    mid_int: int, *, prefer_cluster: bool, default_names: Path
+    mid_int: int, *, prefer_cluster: bool, default_names: Path, model_dir: Optional[Path] = None
 ) -> Optional[Tuple[str, str]]:
     """Resolve one model id → (onnx_path, names_path); None if unresolvable."""
     root = _repo_root()
     builtin = _default_builtin_model_name(mid_int)
     if builtin:
         if prefer_cluster:
-            remote_models = Path('/opt/easyaiot/RUNTIME/models')
+            remote_models = model_dir or Path('/opt/easyaiot/RUNTIME/models')
             return str(remote_models / f'{builtin}.onnx'), str(remote_models / 'coco.names')
         try:
-            return _resolve_builtin_onnx(builtin)
+            return _resolve_builtin_onnx(builtin, model_dir)
         except Exception as e:
             logger.warning('builtin model %s resolve failed: %s', builtin, e)
             return None
@@ -1539,7 +1577,7 @@ def _resolve_single_model_path(
 
 
 def _resolve_models_with_ids(
-    task: AlgorithmTask, prefer_cluster: bool = False
+    task: AlgorithmTask, prefer_cluster: bool = False, *, model_dir: Optional[Path] = None
 ) -> List[Tuple[Optional[int], str, str]]:
     """Resolve task.model_ids → [(business_model_id, onnx_path, names_path), ...].
 
@@ -1550,8 +1588,8 @@ def _resolve_models_with_ids(
     其余按 model_path_<i> / classes_path_<i> 写入，RUNTIME 内多模型聚合推理）。
     """
     root = _repo_root()
-    default_names = root / 'RUNTIME' / 'models' / 'coco.names'
-    remote_default_names = Path('/opt/easyaiot/RUNTIME/models/coco.names')
+    default_names = (model_dir or root / 'RUNTIME' / 'models') / 'coco.names'
+    remote_default_names = default_names if model_dir else Path('/opt/easyaiot/RUNTIME/models/coco.names')
     env_model = (os.getenv('RUNTIME_MODEL_PATH') or '').strip()
     env_names = (os.getenv('RUNTIME_CLASSES_PATH') or '').strip()
 
@@ -1571,7 +1609,9 @@ def _resolve_models_with_ids(
         except Exception:
             continue
         parsed_model_ids.append(mid_int)
-        pair = _resolve_single_model_path(mid_int, prefer_cluster=prefer_cluster, default_names=default_names)
+        pair = _resolve_single_model_path(
+            mid_int, prefer_cluster=prefer_cluster, default_names=default_names, model_dir=model_dir,
+        )
         if pair:
             resolved.append((mid_int, pair[0], pair[1]))
 
@@ -1582,9 +1622,9 @@ def _resolve_models_with_ids(
         raise ValueError(f'任务模型均无法解析: {parsed_model_ids}')
 
     if prefer_cluster:
-        remote_default_onnx = Path('/opt/easyaiot/RUNTIME/models/yolo11n.onnx')
+        remote_default_onnx = remote_default_names.parent / 'yolo11n.onnx'
         if not remote_default_onnx.is_file():
-            remote_default_onnx = Path('/opt/easyaiot/RUNTIME/models/yolov11n.onnx')
+            remote_default_onnx = remote_default_names.parent / 'yolov11n.onnx'
         if remote_default_onnx.is_file():
             names = str(remote_default_names if remote_default_names.is_file() else (env_names or remote_default_names))
             fallback_id = parsed_model_ids[0] if parsed_model_ids else None
@@ -1602,14 +1642,14 @@ def _resolve_models_with_ids(
 
     # Final fallback: ensure yolo11n onnx exists
     try:
-        path, names = _resolve_builtin_onnx('yolo11n')
+        path, names = _resolve_builtin_onnx('yolo11n', model_dir)
         fallback_id = parsed_model_ids[0] if parsed_model_ids else None
         return [(fallback_id, path, names)]
     except Exception:
         pass
-    default_onnx = root / 'RUNTIME' / 'models' / 'yolo11n.onnx'
+    default_onnx = default_names.parent / 'yolo11n.onnx'
     if not default_onnx.is_file():
-        legacy = root / 'RUNTIME' / 'models' / 'yolov11n.onnx'
+        legacy = default_names.parent / 'yolov11n.onnx'
         if legacy.is_file():
             default_onnx = legacy
     fallback_id = parsed_model_ids[0] if parsed_model_ids else None
@@ -1904,15 +1944,20 @@ def _resolve_amd_models_with_ids(
     """AMD RUNTIME 使用 ONNX：复用通用 ONNX 解析（含内置 yolov8n 导出）。"""
     target = runtime_target if runtime_target in AMD_RUNTIME_TARGETS else RUNTIME_TARGET_AMD
     validate_runtime_model_contract(target, getattr(task, 'model_ids', None))
-    models = _resolve_models_with_ids(task, prefer_cluster=prefer_cluster)
+    module_dir = _repo_root() / runtime_module_name(target)
+    if prefer_cluster or not module_dir.is_dir():
+        module_dir = Path(remote_runtime_work_dir(target))
+    model_dir = module_dir / 'models'
+    models = _resolve_models_with_ids(task, prefer_cluster=prefer_cluster, model_dir=model_dir)
     env_key = 'RUNTIME_AMD_NPU_CLASSES_PATH' if target == RUNTIME_TARGET_AMD_NPU else 'RUNTIME_AMD_CLASSES_PATH'
     fallback_names = (os.getenv(env_key) or '').strip()
+    if prefer_cluster:
+        return models
     if not fallback_names or not os.path.isfile(fallback_names):
-        candidate = _repo_root() / runtime_module_name(target) / 'models' / 'coco.names'
-        fallback_names = str(candidate) if candidate.is_file() else fallback_names
+        fallback_names = str(model_dir / 'coco.names')
     resolved: List[Tuple[Optional[int], str, str]] = []
     for model_id, model_path, names_path in models:
-        if fallback_names and (not names_path or not os.path.isfile(names_path)):
+        if not names_path or not os.path.isfile(names_path) or names_path == str(model_dir / 'coco.names'):
             names_path = fallback_names
         resolved.append((model_id, model_path, names_path))
     return resolved
@@ -2200,6 +2245,7 @@ def _build_runtime_ini_text(
     resolved_urls: Dict[str, str],
     heartbeat_url: str,
     runtime_target: str,
+    write_local: bool = True,
 ) -> str:
     devices_json_one_line = _devices_json(devices_for_json, resolved_urls).replace('\n', '')
     regions_block = _regions_ini_block(devices_for_json, task.id)
@@ -2309,13 +2355,14 @@ decoder=h264_cuvid,hevc_cuvid,av1_cuvid
         amd_vaapi_device = (os.getenv('RUNTIME_AMD_VAAPI_DEVICE') or '/dev/dri/renderD128').strip()
         npu_block = ''
         if runtime_target == RUNTIME_TARGET_AMD_NPU:
-            npu_config_dir = (os.getenv('RUNTIME_AMD_NPU_CONFIG_DIR') or
-                              '/opt/easyaiot/RUNTIME-AMD-NPU/config').strip()
-            amd_npu_config = (os.getenv('RUNTIME_AMD_NPU_CONFIG_FILE') or
+            npu_config_dir = (
+                str(runtime_config_dir(runtime_target)) if write_local else remote_runtime_config_dir(runtime_target)
+            )
+            amd_npu_config = ((os.getenv('RUNTIME_AMD_NPU_CONFIG_FILE') if write_local else None) or
                               f'{npu_config_dir}/vaiml_config.json').strip()
-            amd_npu_cache = (os.getenv('RUNTIME_AMD_NPU_CACHE_DIR') or
+            amd_npu_cache = ((os.getenv('RUNTIME_AMD_NPU_CACHE_DIR') if write_local else None) or
                              f'{npu_config_dir}/.vitisai-cache').strip()
-            amd_npu_device = (os.getenv('RUNTIME_AMD_NPU_DEVICE') or '/dev/accel/accel0').strip()
+            amd_npu_device = ((os.getenv('RUNTIME_AMD_NPU_DEVICE') if write_local else None) or '/dev/accel/accel0').strip()
             npu_block = f"""[npu]
 config_file={amd_npu_config}
 cache_dir={amd_npu_cache}
@@ -2794,6 +2841,7 @@ def generate_runtime_inis(
                 resolved_urls=resolved_urls,
                 heartbeat_url=resolved_heartbeat_url,
                 runtime_target=runtime_target,
+                write_local=write_local,
             )
         contents.append(content)
         if write_local:
@@ -3061,6 +3109,10 @@ def _deploy_env_library_paths(target: Optional[str] = None) -> List[str]:
     resolved = resolve_runtime_target(None, target)
     module = _runtime_module_name(resolved)
     deploy_env = _repo_root() / module / 'deploy.env'
+    if not deploy_env.is_file() and resolved in AMD_RUNTIME_TARGETS:
+        deploy_env = _repo_root() / module / 'env.sh'
+        if not deploy_env.is_file():
+            deploy_env = Path(remote_runtime_work_dir(resolved)) / 'env.sh'
     if not deploy_env.is_file():
         return []
     kv: Dict[str, str] = {}
@@ -3070,7 +3122,7 @@ def _deploy_env_library_paths(target: Optional[str] = None) -> List[str]:
             if not line or line.startswith('#') or '=' not in line:
                 continue
             key, _, value = line.partition('=')
-            key = key.strip()
+            key = key.strip().removeprefix("export ")
             value = value.strip().strip('"').strip("'")
             if key:
                 kv[key] = value
@@ -3153,31 +3205,40 @@ def runtime_library_path_env(target: Optional[str] = None) -> str:
                 continue
             parts.append(segment)
     elif resolved in AMD_RUNTIME_TARGETS:
-        parts.extend(_deploy_env_library_paths(resolved))
+        if not _amd_container_paths_active(resolved):
+            parts.extend(_deploy_env_library_paths(resolved))
         if resolved == RUNTIME_TARGET_AMD_NPU:
-            npu_root = _amd_npu_ryzenai_root()
+            npu_root = Path(_amd_npu_ryzenai_root())
+            deps = Path(os.getenv('EASYAIOT_AMD_NPU_DEPS_DIR') or npu_root.parent)
+            xrt = Path(os.getenv('XILINX_XRT') or '/opt/xilinx/xrt')
+            for directory in (
+                npu_root / 'deployment/lib', npu_root / 'deployment/lib64', npu_root / 'lib',
+                xrt / 'lib', deps / 'rocm/lib',
+            ):
+                if directory.is_dir():
+                    parts.append(str(directory))
+        else:
+            deps_dir = (os.getenv('EASYAIOT_AMD_DEPS_DIR') or '/opt/easyaiot/rtamd-deps').strip()
             for lib_dir in (
-                os.path.join(npu_root, 'deployment', 'lib'),
-                os.path.join(npu_root, 'lib'),
-                '/opt/xilinx/xrt/lib',
+                os.path.join(deps_dir, 'ort', 'lib'),
+                os.path.join(deps_dir, 'rocm', 'lib'),
+                os.path.join(deps_dir, 'rocm', 'lib', 'migraphx', 'lib'),
+                os.path.join(deps_dir, 'miopen', 'lib'),
             ):
                 if os.path.isdir(lib_dir):
                     parts.append(lib_dir)
-        deps_dir = (os.getenv('EASYAIOT_AMD_DEPS_DIR') or '/opt/easyaiot/rtamd-deps').strip()
-        for lib_dir in (
-            os.path.join(deps_dir, 'ort', 'lib'),
-            os.path.join(deps_dir, 'rocm', 'lib'),
-            os.path.join(deps_dir, 'rocm', 'lib', 'migraphx', 'lib'),
-            os.path.join(deps_dir, 'miopen', 'lib'),
-        ):
-            if os.path.isdir(lib_dir):
-                parts.append(lib_dir)
-        gufo_dir = (os.getenv('EASYAIOT_AMD_GUFO_RUNTIME') or '/opt/easyaiot/gufo-runtime').strip()
-        parts.extend(_amd_gufo_library_paths(gufo_dir))
+            gufo_dir = (os.getenv('EASYAIOT_AMD_GUFO_RUNTIME') or '/opt/easyaiot/gufo-runtime').strip()
+            parts.extend(_amd_gufo_library_paths(gufo_dir))
         existing = (os.getenv('LD_LIBRARY_PATH') or '').strip()
         for segment in existing.split(':'):
             segment = segment.strip()
             if not segment or 'onnxruntime' in segment.lower() or '/ort-lib' in segment:
+                continue
+            if resolved == RUNTIME_TARGET_AMD_NPU:
+                gpu_deps = os.getenv('EASYAIOT_AMD_DEPS_DIR') or '/opt/easyaiot/rtamd-deps'
+                if segment.startswith(gpu_deps.rstrip('/') + '/') or '/migraphx/' in segment:
+                    continue
+            elif 'ryzenai-deps/' in segment or '/ryzenai/' in segment:
                 continue
             parts.append(segment)
         for sys_path in ('/usr/lib/x86_64-linux-gnu', '/usr/local/lib'):

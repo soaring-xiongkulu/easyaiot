@@ -13,24 +13,19 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 option(AMD_HOST_TESTS_ONLY "Only build host-independent queue/config tests" OFF)
-set(AMD_COMMON_SRC_DIR "${CMAKE_SOURCE_DIR}/../RUNTIME-AMD-COMMON/src"
-    CACHE PATH "Shared AMD runtime source directory")
-if(NOT EXISTS "${AMD_COMMON_SRC_DIR}/Pipeline.h")
-    message(FATAL_ERROR "RUNTIME-AMD-COMMON not found at ${AMD_COMMON_SRC_DIR}")
-endif()
-set(ORT_MIGRAPHX_ROOT "${CMAKE_SOURCE_DIR}/3rdparty/onnxruntime-migraphx" CACHE PATH
+set(ORT_MIGRAPHX_ROOT "${CMAKE_SOURCE_DIR}/deps/ort" CACHE PATH
     "onnxruntime-migraphx runtime library directory (lib/libonnxruntime.so)")
 set(RUNTIME_VERSION_STR "unknown" CACHE STRING "Runtime version")
 set(CMAKE_HIP_ARCHITECTURES "gfx1151" CACHE STRING "AMD GPU architecture for HIP kernels")
 
 if(AMD_HOST_TESTS_ONLY)
     add_executable(RUNTIME-AMD-RING-TEST tests/ring_test.cpp)
-    target_include_directories(RUNTIME-AMD-RING-TEST PRIVATE ${CMAKE_SOURCE_DIR}/src ${AMD_COMMON_SRC_DIR})
+    target_include_directories(RUNTIME-AMD-RING-TEST PRIVATE src)
     target_compile_options(RUNTIME-AMD-RING-TEST PRIVATE -O2 -UNDEBUG -Wall -Wextra -Werror)
     target_link_libraries(RUNTIME-AMD-RING-TEST PRIVATE pthread)
     add_test(NAME runtime_amd_bounded_ring COMMAND RUNTIME-AMD-RING-TEST)
     add_executable(RUNTIME-AMD-CONFIG-TEST tests/config_test.cpp src/Config.cpp)
-    target_include_directories(RUNTIME-AMD-CONFIG-TEST PRIVATE ${CMAKE_SOURCE_DIR}/src ${AMD_COMMON_SRC_DIR})
+    target_include_directories(RUNTIME-AMD-CONFIG-TEST PRIVATE src)
     target_compile_options(RUNTIME-AMD-CONFIG-TEST PRIVATE -O2 -UNDEBUG -Wall -Wextra -Werror)
     add_test(NAME runtime_amd_strict_config COMMAND RUNTIME-AMD-CONFIG-TEST)
     return()
@@ -56,21 +51,20 @@ find_path(JSONCPP_INCLUDE_DIR json/json.h PATH_SUFFIXES jsoncpp REQUIRED)
 find_path(ORT_INCLUDE_DIR onnxruntime_cxx_api.h
     HINTS ${CMAKE_SOURCE_DIR}/3rdparty/onnxruntime/include REQUIRED)
 find_library(ORT_LIBRARY NAMES onnxruntime
-    HINTS ${ORT_MIGRAPHX_ROOT} ${ORT_MIGRAPHX_ROOT}/lib REQUIRED)
+    HINTS ${ORT_MIGRAPHX_ROOT}/lib ${ORT_MIGRAPHX_ROOT}/lib64 ${ORT_MIGRAPHX_ROOT} NO_DEFAULT_PATH REQUIRED)
 
 set(RUNTIME_SOURCES
     src/Config.cpp
-    ${AMD_COMMON_SRC_DIR}/EventBus.cpp
-    ${AMD_COMMON_SRC_DIR}/VaapiDecoder.cpp
+    src/EventBus.cpp
+    src/VaapiDecoder.cpp
     src/OnnxEngine.cpp
-    ${AMD_COMMON_SRC_DIR}/RtmpEncoder.cpp
-    ${AMD_COMMON_SRC_DIR}/HipPreprocess.hip
+    src/RtmpEncoder.cpp
+    src/HipPreprocess.hip
     src/Pipeline.cpp
     src/main.cpp)
 add_executable(RUNTIME ${RUNTIME_SOURCES})
 target_include_directories(RUNTIME PRIVATE
     ${CMAKE_SOURCE_DIR}/src
-    ${AMD_COMMON_SRC_DIR}
     ${JSONCPP_INCLUDE_DIR}
     ${ORT_INCLUDE_DIR})
 target_compile_options(RUNTIME PRIVATE
@@ -81,7 +75,7 @@ target_compile_definitions(RUNTIME PRIVATE
     EASYAIOT_AMD_STRICT=1
     "RUNTIME_VERSION_STR=\"${RUNTIME_VERSION_STR}\"")
 set_target_properties(RUNTIME PROPERTIES
-    BUILD_RPATH "${ORT_MIGRAPHX_ROOT}/lib;${ORT_MIGRAPHX_ROOT}"
+    BUILD_RPATH "${ORT_MIGRAPHX_ROOT}/lib;${ORT_MIGRAPHX_ROOT}/lib64;${ORT_MIGRAPHX_ROOT}"
     INSTALL_RPATH "$ORIGIN/../lib")
 if(TARGET hip::host)
     set(RUNTIME_HIP_LIBS hip::host)
@@ -99,12 +93,12 @@ install(TARGETS RUNTIME DESTINATION bin)
 
 if(BUILD_TESTING)
     add_executable(RUNTIME-AMD-RING-TEST tests/ring_test.cpp)
-    target_include_directories(RUNTIME-AMD-RING-TEST PRIVATE ${CMAKE_SOURCE_DIR}/src ${AMD_COMMON_SRC_DIR})
+    target_include_directories(RUNTIME-AMD-RING-TEST PRIVATE src)
     target_compile_options(RUNTIME-AMD-RING-TEST PRIVATE -O2 -UNDEBUG -Wall -Wextra -Werror)
     target_link_libraries(RUNTIME-AMD-RING-TEST PRIVATE pthread)
     add_test(NAME runtime_amd_bounded_ring COMMAND RUNTIME-AMD-RING-TEST)
     add_executable(RUNTIME-AMD-CONFIG-TEST tests/config_test.cpp src/Config.cpp)
-    target_include_directories(RUNTIME-AMD-CONFIG-TEST PRIVATE ${CMAKE_SOURCE_DIR}/src ${AMD_COMMON_SRC_DIR})
+    target_include_directories(RUNTIME-AMD-CONFIG-TEST PRIVATE src)
     target_compile_options(RUNTIME-AMD-CONFIG-TEST PRIVATE -O2 -UNDEBUG -Wall -Wextra -Werror)
     add_test(NAME runtime_amd_strict_config COMMAND RUNTIME-AMD-CONFIG-TEST)
 endif()

@@ -3,8 +3,13 @@ set -euo pipefail
 
 MODE="${1:-runtime}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BUILD_DIR="${EASYAIOT_AMD_BUILD_DIR:-$ROOT/build}"
 VAAPI_DEVICE="${EASYAIOT_AMD_VAAPI_DEVICE:-/dev/dri/renderD128}"
 DEPS_DIR="${EASYAIOT_AMD_DEPS_DIR:-$ROOT/deps}"
+if [[ -f "$DEPS_DIR/env.sh" ]]; then
+    # shellcheck disable=SC1091
+    source "$DEPS_DIR/env.sh"
+fi
 ORT_ROOT="${EASYAIOT_AMD_ORT_ROOT:-$DEPS_DIR/ort}"
 if [[ ! -f "$ORT_ROOT/lib/libonnxruntime.so" && -d "$ROOT/3rdparty/onnxruntime-migraphx/lib" ]]; then
     ORT_ROOT="$ROOT/3rdparty/onnxruntime-migraphx"
@@ -46,7 +51,7 @@ fi
 
 GPU_INFO="$(rocminfo 2>&1 | grep -m1 -E 'Marketing Name:|Name:[[:space:]]+gfx' || true)"
 [[ -n "$GPU_INFO" ]] || fail "rocminfo 未识别到 AMD GPU"
-GFX_ARCH="${EASYAIOT_AMD_GFX_ARCH:-$(rocminfo 2>&1 | grep -oE 'gfx[0-9a-z]+' | head -n1)}"
+GFX_ARCH="${EASYAIOT_AMD_GFX_ARCH:-$(rocminfo 2>&1 | grep -oE 'gfx[0-9a-z]+' | head -n1 || true)}"
 [[ -n "$GFX_ARCH" ]] || fail "无法确定 AMD GPU 架构"
 ok "AMD GPU: $GPU_INFO (arch=$GFX_ARCH)"
 if [[ -c /dev/accel/accel0 ]]; then
@@ -89,7 +94,7 @@ if [[ ! -f "$MIGRAPHX_LIB_DIR/libmigraphx_c.so.3" ]]; then
 fi
 ok "MIGraphX 运行时库通过"
 
-LDPATH_PARTS=("$DEPS_DIR/ort/lib" "$DEPS_DIR/rocm/lib" "$MIGRAPHX_LIB_DIR"
+LDPATH_PARTS=("$ORT_ROOT/lib" "/opt/rocm/lib" "$DEPS_DIR/rocm/lib" "$MIGRAPHX_LIB_DIR"
               "$DEPS_DIR/miopen/lib" "${LD_LIBRARY_PATH:-}")
 if [[ -d "$GUFO_RUNTIME" ]]; then
     while IFS= read -r extra; do
@@ -101,13 +106,14 @@ fi
 IFS=: read -ra EXTRA_PATH <<< "${LD_LIBRARY_PATH:-}"
 LDPATH_PARTS+=("${EXTRA_PATH[@]}")
 find_in_paths 'libhipblaslt.so.1' "${LDPATH_PARTS[@]}" \
+    || ldconfig -p 2>/dev/null | grep -F 'libhipblaslt.so.1 ' >/dev/null \
     || fail "缺少 libhipblaslt.so.1（MIGraphX GPU 库依赖；可安装 ROCm 7.2.4 hipBLASLt 或指定 EASYAIOT_AMD_GUFO_RUNTIME）"
 find_in_paths 'libMIOpen.so.1' "${LDPATH_PARTS[@]}" \
     || fail "缺少 libMIOpen.so.1，请执行 scripts/setup_ort_migraphx.sh"
 ok "MIGraphX 依赖动态库 (hipBLASLt/MIOpen) 通过"
 
 if [[ "$MODE" == "--build" ]]; then
-    for tool in g++ cmake pkg-config gcc; do
+    for tool in g++ cmake ctest pkg-config gcc; do
         command -v "$tool" >/dev/null 2>&1 || fail "缺少构建工具 $tool"
     done
     pkg-config --exists libavcodec libavformat libavutil \
@@ -121,7 +127,7 @@ if [[ "$MODE" == "--build" ]]; then
         || fail "缺少 vendored onnxruntime C++ 头文件"
     ok "构建依赖完整"
 else
-    [[ -x "$ROOT/build/RUNTIME" ]] || fail "未找到 $ROOT/build/RUNTIME，请先构建"
+    [[ -x "$BUILD_DIR/RUNTIME" ]] || fail "未找到 $BUILD_DIR/RUNTIME，请先构建"
     ok "RUNTIME 二进制就绪"
 fi
 
