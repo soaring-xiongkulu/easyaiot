@@ -305,9 +305,10 @@ class AmdComposeMountTest(unittest.TestCase):
             self.assertIn('RUNTIME_AMD_NPU_CONFIG_DIR=/opt/easyaiot/RUNTIME-AMD-NPU/config', override)
             self.assertIn('RUNTIME_AMD_NPU_CLASSES_PATH=/opt/easyaiot/RUNTIME-AMD-NPU/models/coco.names', override)
             self.assertIn('EASYAIOT_AMD_DEPS_DIR=/opt/easyaiot/rtamd-deps', override)
-            self.assertIn('EASYAIOT_AMD_NPU_DEPS_DIR=/opt/easyaiot/ryzenai-deps', override)
+            self.assertIn('EASYAIOT_AMD_NPU_DEPS_DIR=/opt/easyaiot/RUNTIME-AMD-NPU/deps', override)
             self.assertIn('RUNTIME_AMD_NPU_CONFIG_FILE=/opt/easyaiot/RUNTIME-AMD-NPU/config/vaiml_config.json', override)
             self.assertIn('RYZEN_AI_INSTALLATION_PATH=/opt/easyaiot/ryzenai-deps', override)
+            self.assertIn('EASYAIOT_AMD_NPU_RYZENAI_ROOT=/opt/easyaiot/ryzenai-deps', override)
             self.assertIn('XILINX_XRT=/opt/xilinx/xrt', override)
             self.assertIn('IPC_LOCK', override)
             self.assertIn('EASYAIOT_AMD_GUFO_RUNTIME=/opt/easyaiot/gufo-runtime', override)
@@ -336,6 +337,68 @@ class AmdComposeMountTest(unittest.TestCase):
             self.assertIn(f'{gpu_module}:/opt/easyaiot/RUNTIME-AMD-GPU:ro', override)
             self.assertIn('RUNTIME_AMD_BIN=/opt/easyaiot/RUNTIME-AMD-GPU/build/RUNTIME', override)
             self.assertIn('RUNTIME_AMD_NPU_BIN=/opt/easyaiot/RUNTIME-AMD-NPU/build/RUNTIME', override)
+
+    def test_amd_wire_defaults_to_module_deps_and_home_gufo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script, gpu_module, _npu_module, _runtime_repo, deps, _npu_deps, gufo = self._prepare_tree(root)
+            home = root / 'home'
+            for relative in ('ort/lib', 'rocm/lib', 'miopen/lib'):
+                (gpu_module / 'deps' / relative).mkdir(parents=True, exist_ok=True)
+            default_gufo = home / 'gufo' / 'runtime'
+            (default_gufo / 'rln8-hipblaslt-gfx1150-gfx1151' / 'lib').mkdir(parents=True)
+            env = {
+                key: value for key, value in os.environ.items()
+                if key not in ('EASYAIOT_AMD_DEPS_DIR', 'EASYAIOT_AMD_GUFO_RUNTIME')
+            }
+            env.update({
+                'HOME': str(home),
+                'EASYAIOT_ROOT': str(root),
+                'EASYAIOT_RUNTIME_TARGET': 'amd',
+            })
+            subprocess.run(['bash', str(script), 'wire'], check=True, env=env, capture_output=True, text=True)
+            override = (root / 'VIDEO' / '.docker-compose.runtime.override.yaml').read_text(encoding='utf-8')
+            self.assertIn(f'{gpu_module}/deps:/opt/easyaiot/rtamd-deps:ro', override)
+            self.assertIn(f'{default_gufo}:/opt/easyaiot/gufo-runtime:ro', override)
+            self.assertNotIn('/home/AI600', override)
+
+    def test_switching_away_from_amd_clears_npu_and_dependency_env(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script, _gpu_module, _npu_module, _runtime_repo, deps, npu_deps, gufo = self._prepare_tree(root)
+            env = {
+                **os.environ,
+                'EASYAIOT_ROOT': str(root),
+                'EASYAIOT_RUNTIME_TARGET': 'amd-npu',
+                'EASYAIOT_AMD_DEPS_DIR': str(deps),
+                'EASYAIOT_AMD_NPU_DEPS_DIR_HOST': str(npu_deps),
+                'EASYAIOT_AMD_GUFO_RUNTIME': str(gufo),
+            }
+            subprocess.run(['bash', str(script), 'wire'], check=True, env=env, capture_output=True, text=True)
+            _write_executable(root / 'RUNTIME-NVIDIA' / 'build' / 'RUNTIME')
+            env['EASYAIOT_RUNTIME_TARGET'] = 'nvidia'
+            subprocess.run(['bash', str(script), 'wire'], check=True, env=env, capture_output=True, text=True)
+            values = dict(
+                line.split('=', 1)
+                for line in (root / 'VIDEO' / '.env.docker').read_text(encoding='utf-8').splitlines()
+                if '=' in line
+            )
+            for key in (
+                'RUNTIME_AMD_NPU_BIN',
+                'RUNTIME_AMD_NPU_CONFIG_DIR',
+                'RUNTIME_AMD_NPU_CLASSES_PATH',
+                'RUNTIME_AMD_NPU_CONFIG_FILE',
+                'RUNTIME_AMD_NPU_CACHE_DIR',
+                'RUNTIME_AMD_NPU_DEVICE',
+                'RYZEN_AI_INSTALLATION_PATH',
+                'EASYAIOT_AMD_NPU_RYZENAI_ROOT',
+                'XILINX_XRT',
+                'EASYAIOT_AMD_DEPS_DIR',
+                'EASYAIOT_AMD_NPU_DEPS_DIR',
+                'EASYAIOT_AMD_GUFO_RUNTIME',
+                'GPU_MAX_HW_QUEUES',
+            ):
+                self.assertEqual(values.get(key), '', key)
 
 
 class AscendTargetDetectTest(unittest.TestCase):

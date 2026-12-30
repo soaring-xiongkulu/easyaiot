@@ -567,7 +567,7 @@ sudo ./install_linux.sh install ./amd-gpu-gate.ini gate-a
 cd ..
 ```
 
-GPU 依赖默认位于 `RUNTIME-AMD-GPU/deps`，可通过 `EASYAIOT_AMD_DEPS_DIR` 指向已有目录（参考实机（联想百应 AI Center）使用 `/home/AI600/rtamd-deps`）；hipBLASLt 等库由 `EASYAIOT_AMD_GUFO_RUNTIME`（默认 `/home/AI600/gufo/runtime`）提供。
+GPU 依赖默认位于 `RUNTIME-AMD-GPU/deps`，可通过 `EASYAIOT_AMD_DEPS_DIR` 指向已有目录（参考实机（联想百应 AI Center）使用 `/home/AI600/rtamd-deps`）；hipBLASLt 等库由 `EASYAIOT_AMD_GUFO_RUNTIME`（默认 `$HOME/gufo/runtime`）提供。
 
 **② 部署 AMD NPU 目标（`amd-npu` = `RUNTIME-AMD-NPU`）**
 

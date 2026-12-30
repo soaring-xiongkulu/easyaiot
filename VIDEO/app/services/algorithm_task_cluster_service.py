@@ -490,6 +490,7 @@ def _build_shard_env(
     env['ALGORITHM_SHARD_DEVICE_IDS'] = env['DEVICE_IDS']
     if _normalize_executor(task) == 'cpp':
         from app.services.runtime_config_service import (
+            AMD_RUNTIME_TARGETS,
             ASCEND_RUNTIME_TARGETS,
             remote_runtime_bin,
             remote_runtime_library_path,
@@ -520,6 +521,7 @@ def _deploy_shard_locally(
 ) -> Dict[str, Any]:
     from app.services.camera_service import _get_host_ip_for_stream_urls
     from app.services.runtime_config_service import (
+        AMD_RUNTIME_TARGETS,
         ASCEND_RUNTIME_TARGETS,
         ensure_runtime_bin_ready,
         generate_runtime_inis,
@@ -565,7 +567,7 @@ def _deploy_shard_locally(
     if runtime_target in ASCEND_RUNTIME_TARGETS:
         env['LD_LIBRARY_PATH'] = lib_path
     elif lib_path:
-        if runtime_target in ('rk3568', 'rk3576', 'rk3588', 'bm1684', 'bm1688', 'nvidia', 'amd', 'amd-npu'):
+        if runtime_target in ('rk3568', 'rk3576', 'rk3588', 'bm1684', 'bm1688', 'nvidia', *AMD_RUNTIME_TARGETS):
             env['LD_LIBRARY_PATH'] = lib_path
         else:
             existing = (env.get('LD_LIBRARY_PATH') or '').strip()

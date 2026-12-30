@@ -135,7 +135,7 @@ RUNTIME-AMD 独立部署（VAAPI 硬解 -> HIP 预处理 -> MIGraphX GPU 推理 
   $0 remove <task-name>
 环境变量:
   EASYAIOT_AMD_DEPS_DIR=...            # 依赖目录，默认 $ROOT/deps
-  EASYAIOT_AMD_GUFO_RUNTIME=...        # 复用已有 hipBLASLt 等库，默认 /home/AI600/gufo/runtime
+  EASYAIOT_AMD_GUFO_RUNTIME=...        # 复用已有 hipBLASLt 等库，默认 $HOME/gufo/runtime
 EOF
     ;;
   *) fail "未知操作: $ACTION" ;;

@@ -12,6 +12,15 @@ from unittest.mock import patch
 from app.services import runtime_config_service as rcs
 
 
+VIDEO_DIR = Path(__file__).resolve().parent
+REPO_ROOT = VIDEO_DIR.parent
+
+
+def _runtime_repo_file(module: str, relative: str) -> Path | None:
+    candidate = REPO_ROOT / module / relative
+    return candidate if candidate.is_file() else None
+
+
 def _write_executable(path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text('#!/bin/sh\nexit 0\n', encoding='utf-8')
@@ -294,6 +303,48 @@ class RuntimeModelContractTest(unittest.TestCase):
 
 
 class RuntimeTargetPathsTest(unittest.TestCase):
+    def test_npu_runtime_disables_cpu_ep_fallback(self):
+        source_path = _runtime_repo_file('RUNTIME-AMD-NPU', 'src/OnnxEngine.cpp')
+        if source_path is None:
+            self.skipTest('NPU runtime source is not mounted in this environment')
+        source = source_path.read_text(encoding='utf-8')
+        self.assertIn('kOrtSessionOptionsDisableCPUEPFallback', source)
+        self.assertIn('options.AppendExecutionProvider_VitisAI', source)
+        self.assertNotIn('AppendExecutionProvider_CPU', source)
+
+    def test_runtime_sources_are_shared_between_amd_modules(self):
+        common = REPO_ROOT / 'RUNTIME-AMD-COMMON' / 'src'
+        if not common.is_dir():
+            self.skipTest('RUNTIME-AMD-COMMON is not mounted in this environment')
+        for name in (
+            'BoundedRing.h', 'EventBus.cpp', 'EventBus.h', 'HipPreprocess.h',
+            'HipPreprocess.hip', 'Pipeline.h', 'RtmpEncoder.cpp', 'RtmpEncoder.h',
+            'VaapiDecoder.cpp', 'VaapiDecoder.h',
+        ):
+            with self.subTest(file=name):
+                self.assertTrue((common / name).is_file())
+                self.assertFalse((REPO_ROOT / 'RUNTIME-AMD-GPU' / 'src' / name).exists())
+                self.assertFalse((REPO_ROOT / 'RUNTIME-AMD-NPU' / 'src' / name).exists())
+
+    def test_stream_forward_uses_shared_amd_target_set(self):
+        source = (
+            VIDEO_DIR / 'app' / 'services' / 'stream_forward_launcher_service.py'
+        ).read_text(encoding='utf-8')
+        self.assertIn('AMD_RUNTIME_TARGETS', source)
+        self.assertNotIn("'amd', 'amd-npu'", source)
+
+    def test_remote_amd_commands_source_installed_runtime_env(self):
+        from app.services import runtime_placement_service as rps
+
+        gpu_cmd = rps.remote_runtime_command(
+            '/opt/easyaiot/RUNTIME-AMD-GPU/build/RUNTIME', ['/tmp/gpu.ini'], 'amd'
+        )
+        npu_cmd = rps.remote_runtime_command(
+            '/opt/easyaiot/RUNTIME-AMD-NPU/build/RUNTIME', ['/tmp/npu.ini'], 'amd-npu'
+        )
+        self.assertIn('/etc/easyaiot/runtime-amd/runtime.env', gpu_cmd[2])
+        self.assertIn('/etc/easyaiot/runtime-amd-npu/runtime.env', npu_cmd[2])
+
     def test_rk3588_env_does_not_poison_generic_runtime_bin(self):
         rk_bin = '/opt/easyaiot/RUNTIME-RK3588/build/RUNTIME'
         with patch.dict(os.environ, {'RUNTIME_BIN': '/opt/easyaiot/RUNTIME/build/RUNTIME'}, clear=True):
@@ -367,8 +418,9 @@ class RuntimeTargetPathsTest(unittest.TestCase):
     def test_amd_npu_config_dir_and_library_path_use_npu_deps(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            npu_deps = root / 'ryzenai-deps'
-            (npu_deps / 'deployment' / 'lib').mkdir(parents=True)
+            npu_deps = root / 'deps'
+            ryzenai_root = npu_deps / 'ryzenai'
+            (ryzenai_root / 'deployment' / 'lib').mkdir(parents=True)
             deps = root / 'rtamd-deps'
             for relative in ('ort/lib', 'rocm/lib', 'rocm/lib/migraphx/lib', 'miopen/lib'):
                 (deps / relative).mkdir(parents=True)
@@ -386,12 +438,38 @@ class RuntimeTargetPathsTest(unittest.TestCase):
             ):
                 self.assertEqual(rcs.runtime_config_dir('amd-npu'), root)
                 lib_path = rcs.runtime_library_path_env('amd-npu')
-        self.assertIn(str(npu_deps / 'deployment/lib'), lib_path)
+            with patch.dict(
+                os.environ,
+                {
+                    'EASYAIOT_AMD_NPU_DEPS_DIR': str(root / 'unused-deps'),
+                    'EASYAIOT_AMD_NPU_RYZENAI_ROOT': str(ryzenai_root),
+                    'EASYAIOT_AMD_DEPS_DIR': str(deps),
+                    'EASYAIOT_AMD_GUFO_RUNTIME': str(gufo),
+                },
+                clear=True,
+            ):
+                explicit_lib_path = rcs.runtime_library_path_env('amd-npu')
+        self.assertIn(str(ryzenai_root / 'deployment/lib'), lib_path)
         self.assertLess(
-            lib_path.index(str(npu_deps / 'deployment/lib')),
+            lib_path.index(str(ryzenai_root / 'deployment/lib')),
             lib_path.index(str(deps / 'ort/lib')),
         )
         self.assertIn(str(deps / 'rocm/lib/migraphx/lib'), lib_path)
+        self.assertIn(str(gufo / 'rln8-hipblaslt-gfx1150-gfx1151' / 'lib'), lib_path)
+        self.assertIn(str(ryzenai_root / 'deployment/lib'), explicit_lib_path)
+        self.assertNotIn(str(root / 'unused-deps'), explicit_lib_path)
+
+    def test_remote_amd_library_path_includes_gufo_libs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            gufo = Path(tmp) / 'gufo'
+            (gufo / 'rln8-hipblaslt-gfx1150-gfx1151' / 'lib').mkdir(parents=True)
+            with patch.dict(
+                os.environ,
+                {'EASYAIOT_AMD_GUFO_RUNTIME': str(gufo)},
+                clear=True,
+            ):
+                lib_path = rcs.remote_runtime_library_path('amd')
+        self.assertIn('/opt/easyaiot/RUNTIME-AMD-GPU/lib', lib_path)
         self.assertIn(str(gufo / 'rln8-hipblaslt-gfx1150-gfx1151' / 'lib'), lib_path)
 
     def test_rk3588_library_path_excludes_generic_ort_cuda_paths(self):

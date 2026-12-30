@@ -116,7 +116,7 @@ export LD_LIBRARY_PATH="/home/AI600/rtamd-deps/ort/lib:/home/AI600/rtamd-deps/ro
 | :-- | :-- | :-- |
 | `EASYAIOT_AMD_DEPS_DIR` | 依赖根目录 | `RUNTIME-AMD-GPU/deps` |
 | `EASYAIOT_AMD_ORT_ROOT` | ORT-MIGraphX 根目录 | `deps/ort` |
-| `EASYAIOT_AMD_GUFO_RUNTIME` | gufo 运行时根目录（提供 hipBLASLt 等） | `/home/AI600/gufo/runtime` |
+| `EASYAIOT_AMD_GUFO_RUNTIME` | gufo 运行时根目录（提供 hipBLASLt 等） | `$HOME/gufo/runtime` |
 | `EASYAIOT_AMD_GFX_ARCH` | 目标 GPU 架构 | 由 `rocminfo` 识别，回退 `gfx1151` |
 | `EASYAIOT_AMD_VAAPI_DEVICE` | VAAPI 渲染节点 | `/dev/dri/renderD128` |
 | `EASYAIOT_AMD_DEPS_CACHE` | 下载缓存目录 | `deps/cache` |

@@ -234,13 +234,21 @@ _set_env_docker_kv_local() {
 
 # 切换硬件目标时清掉其他硬件运行时遗留的 .env.docker 配置，避免容器继承过期路径。
 _clear_other_hardware_env() {
-  local env_file="$1" keep="$2" prefix suffix
+  local env_file="$1" keep="$2" prefix suffix key
   for prefix in RK3568 RK3576 RK3588 BM1684 BM1688 NVIDIA AMD ASCEND_310B ASCEND_310P ASCEND_300V ASCEND_300I_DUO; do
     [[ "$prefix" == "$keep" ]] && continue
-    for suffix in BIN CONFIG_DIR CLASSES_PATH MODEL_PATH DEVICE_ID DEVICE_COUNT; do
+    for suffix in BIN CONFIG_DIR CLASSES_PATH MODEL_PATH DEVICE_ID DEVICE_COUNT \
+        NPU_BIN NPU_CONFIG_DIR NPU_CLASSES_PATH NPU_CONFIG_FILE NPU_CACHE_DIR NPU_DEVICE; do
       _set_env_docker_kv_local "$env_file" "RUNTIME_${prefix}_${suffix}" ""
     done
   done
+  if [[ "$keep" != "AMD" ]]; then
+    for key in RYZEN_AI_INSTALLATION_PATH XILINX_XRT EASYAIOT_AMD_DEPS_DIR \
+        EASYAIOT_AMD_NPU_DEPS_DIR EASYAIOT_AMD_NPU_RYZENAI_ROOT \
+        EASYAIOT_AMD_GUFO_RUNTIME GPU_MAX_HW_QUEUES; do
+      _set_env_docker_kv_local "$env_file" "$key" ""
+    done
+  fi
 }
 
 wire_runtime_override() {
@@ -550,9 +558,21 @@ wire_amd_runtimes() {
   fi
   [[ "$gpu_ready" == "1" ]] && mkdir -p "${gpu_dir}/config"
   [[ "$npu_ready" == "1" ]] && mkdir -p "${npu_dir}/config"
-  local deps_dir="${EASYAIOT_AMD_DEPS_DIR:-/home/AI600/rtamd-deps}"
+  local deps_dir="${EASYAIOT_AMD_DEPS_DIR:-}"
+  if [[ -z "$deps_dir" && -f "${gpu_dir}/deploy.env" ]]; then
+    deps_dir="$(sed -n 's/^EASYAIOT_AMD_DEPS_DIR=//p' "${gpu_dir}/deploy.env" | tail -n1)"
+  fi
+  if [[ -z "$deps_dir" ]]; then
+    if [[ -d "${gpu_dir}/deps" ]]; then
+      deps_dir="${gpu_dir}/deps"
+    elif [[ -d "${HOME}/rtamd-deps" ]]; then
+      deps_dir="${HOME}/rtamd-deps"
+    else
+      deps_dir="${gpu_dir}/deps"
+    fi
+  fi
   local npu_deps_dir="${EASYAIOT_AMD_NPU_DEPS_DIR_HOST:-${npu_dir}/deps/ryzenai}"
-  local gufo_dir="${EASYAIOT_AMD_GUFO_RUNTIME:-/home/AI600/gufo/runtime}"
+  local gufo_dir="${EASYAIOT_AMD_GUFO_RUNTIME:-${HOME}/gufo/runtime}"
   if [[ "$gpu_ready" == "1" && ! -d "$deps_dir" ]]; then
     print_warning "未找到 AMD GPU 依赖目录: $deps_dir；请先执行 RUNTIME-AMD-GPU/install_linux.sh deps"
   fi
@@ -563,6 +583,7 @@ wire_amd_runtimes() {
   local npu_container_dir="/opt/easyaiot/RUNTIME-AMD-NPU"
   local container_deps="/opt/easyaiot/rtamd-deps"
   local container_npu_deps="/opt/easyaiot/ryzenai-deps"
+  local container_npu_deps_root="${npu_container_dir}/deps"
   local container_gufo="/opt/easyaiot/gufo-runtime"
   local gpu_classes_path="${gpu_container_dir}/models/coco.names"
   local npu_classes_path="${npu_container_dir}/models/coco.names"
@@ -589,11 +610,12 @@ wire_amd_runtimes() {
     _set_env_docker_kv_local "$env_file" RUNTIME_AMD_NPU_CLASSES_PATH ""
   fi
   _set_env_docker_kv_local "$env_file" EASYAIOT_AMD_DEPS_DIR "$container_deps"
-  _set_env_docker_kv_local "$env_file" EASYAIOT_AMD_NPU_DEPS_DIR "$container_npu_deps"
+  _set_env_docker_kv_local "$env_file" EASYAIOT_AMD_NPU_DEPS_DIR "$container_npu_deps_root"
   _set_env_docker_kv_local "$env_file" RUNTIME_AMD_NPU_CONFIG_FILE "$npu_config"
   _set_env_docker_kv_local "$env_file" RUNTIME_AMD_NPU_CACHE_DIR "${npu_container_dir}/config/.vitisai-cache"
   _set_env_docker_kv_local "$env_file" RUNTIME_AMD_NPU_DEVICE "/dev/accel/accel0"
   _set_env_docker_kv_local "$env_file" RYZEN_AI_INSTALLATION_PATH "$container_npu_deps"
+  _set_env_docker_kv_local "$env_file" EASYAIOT_AMD_NPU_RYZENAI_ROOT "$container_npu_deps"
   _set_env_docker_kv_local "$env_file" XILINX_XRT "/opt/xilinx/xrt"
   _set_env_docker_kv_local "$env_file" EASYAIOT_AMD_GUFO_RUNTIME "$container_gufo"
   _set_env_docker_kv_local "$env_file" RUNTIME_BIN ""
@@ -661,11 +683,12 @@ wire_amd_runtimes() {
       echo "      - RUNTIME_AMD_NPU_BIN="
     fi
     echo "      - EASYAIOT_AMD_DEPS_DIR=${container_deps}"
-    echo "      - EASYAIOT_AMD_NPU_DEPS_DIR=${container_npu_deps}"
+    echo "      - EASYAIOT_AMD_NPU_DEPS_DIR=${container_npu_deps_root}"
     echo "      - RUNTIME_AMD_NPU_CONFIG_FILE=${npu_config}"
     echo "      - RUNTIME_AMD_NPU_CACHE_DIR=${npu_container_dir}/config/.vitisai-cache"
     echo "      - RUNTIME_AMD_NPU_DEVICE=/dev/accel/accel0"
     echo "      - RYZEN_AI_INSTALLATION_PATH=${container_npu_deps}"
+    echo "      - EASYAIOT_AMD_NPU_RYZENAI_ROOT=${container_npu_deps}"
     echo "      - XILINX_XRT=/opt/xilinx/xrt"
     echo "      - EASYAIOT_AMD_GUFO_RUNTIME=${container_gufo}"
     echo "      - RUNTIME_BIN="

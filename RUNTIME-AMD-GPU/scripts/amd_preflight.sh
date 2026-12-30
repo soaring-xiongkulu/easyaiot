@@ -9,7 +9,7 @@ ORT_ROOT="${EASYAIOT_AMD_ORT_ROOT:-$DEPS_DIR/ort}"
 if [[ ! -f "$ORT_ROOT/lib/libonnxruntime.so" && -d "$ROOT/3rdparty/onnxruntime-migraphx/lib" ]]; then
     ORT_ROOT="$ROOT/3rdparty/onnxruntime-migraphx"
 fi
-GUFO_RUNTIME="${EASYAIOT_AMD_GUFO_RUNTIME:-/home/AI600/gufo/runtime}"
+GUFO_RUNTIME="${EASYAIOT_AMD_GUFO_RUNTIME:-${HOME}/gufo/runtime}"
 
 fail() {
     echo "[AMD-PREFLIGHT] FAIL: $*" >&2

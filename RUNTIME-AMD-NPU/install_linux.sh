@@ -36,10 +36,10 @@ write_env_file() {
   fi
   {
     echo "export EASYAIOT_AMD_NPU_DEPS_DIR=\"${EASYAIOT_AMD_NPU_DEPS_DIR:-$DEPS_DIR}\""
-    echo "export EASYAIOT_AMD_NPU_RYZENAI_ROOT=\"${EASYAIOT_AMD_NPU_RYZENAI_ROOT:-}\""
+    echo "export EASYAIOT_AMD_NPU_RYZENAI_ROOT=\"${EASYAIOT_AMD_NPU_RYZENAI_ROOT:-$DEPS_DIR/ryzenai}\""
     echo "export EASYAIOT_AMD_NPU_ORT_ROOT=\"${EASYAIOT_AMD_NPU_ORT_ROOT:-}\""
     echo "export EASYAIOT_AMD_NPU_VAIP_CONFIG=\"${EASYAIOT_AMD_NPU_VAIP_CONFIG:-}\""
-    echo "export RYZEN_AI_INSTALLATION_PATH=\"${RYZEN_AI_INSTALLATION_PATH:-}\""
+    echo "export RYZEN_AI_INSTALLATION_PATH=\"${RYZEN_AI_INSTALLATION_PATH:-$DEPS_DIR/ryzenai}\""
     echo "export XILINX_XRT=\"${XILINX_XRT:-/opt/xilinx/xrt}\""
     echo "export LD_LIBRARY_PATH=\"${LD_LIBRARY_PATH:-}\""
   } > "$tmp"

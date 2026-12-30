@@ -572,6 +572,31 @@ def remote_runtime_config_dir(target: Optional[str] = None) -> str:
     return f'/opt/easyaiot/{_runtime_module_name(resolved)}/config'
 
 
+def _amd_gufo_library_paths(gufo_dir: str) -> List[str]:
+    root = Path(gufo_dir)
+    if not root.is_dir():
+        return []
+    paths: List[str] = []
+    for pattern in (
+        '*hipblaslt-gfx1150-gfx1151*', '*yaml-cpp*', '*openmp-24.0.0-rocm*',
+        '*fmt-*', '*gflags-*', '*-gcc-16.2.0-lib', '*-gcc-16.2.0-libgcc',
+    ):
+        for directory in sorted(root.glob(pattern)):
+            lib_dir = directory / 'lib'
+            if lib_dir.is_dir():
+                paths.append(str(lib_dir))
+    return paths
+
+
+def _amd_npu_ryzenai_root() -> str:
+    for key in ('EASYAIOT_AMD_NPU_RYZENAI_ROOT', 'RYZEN_AI_INSTALLATION_PATH'):
+        value = (os.getenv(key) or '').strip()
+        if value:
+            return value
+    deps_dir = (os.getenv('EASYAIOT_AMD_NPU_DEPS_DIR') or '/opt/easyaiot/RUNTIME-AMD-NPU/deps').strip()
+    return os.path.join(deps_dir, 'ryzenai')
+
+
 def remote_runtime_library_path(target: Optional[str] = None) -> str:
     resolved = resolve_runtime_target(None, target)
     if resolved in SOPHON_RUNTIME_TARGETS:
@@ -586,11 +611,17 @@ def remote_runtime_library_path(target: Optional[str] = None) -> str:
     if resolved == RUNTIME_TARGET_NVIDIA:
         return '/opt/easyaiot/RUNTIME-NVIDIA/lib:/usr/local/cuda/lib64:/usr/lib/x86_64-linux-gnu:/usr/lib/aarch64-linux-gnu'
     if resolved == RUNTIME_TARGET_AMD:
-        return (
-            '/opt/easyaiot/RUNTIME-AMD-GPU/lib:/opt/easyaiot/rtamd-deps/ort/lib:'
-            '/opt/easyaiot/rtamd-deps/rocm/lib:/opt/easyaiot/rtamd-deps/rocm/lib/migraphx/lib:'
-            '/opt/easyaiot/rtamd-deps/miopen/lib:/usr/lib/x86_64-linux-gnu'
-        )
+        gufo_dir = (os.getenv('EASYAIOT_AMD_GUFO_RUNTIME') or '/opt/easyaiot/gufo-runtime').strip()
+        parts = [
+            '/opt/easyaiot/RUNTIME-AMD-GPU/lib',
+            '/opt/easyaiot/rtamd-deps/ort/lib',
+            '/opt/easyaiot/rtamd-deps/rocm/lib',
+            '/opt/easyaiot/rtamd-deps/rocm/lib/migraphx/lib',
+            '/opt/easyaiot/rtamd-deps/miopen/lib',
+            *_amd_gufo_library_paths(gufo_dir),
+            '/usr/lib/x86_64-linux-gnu',
+        ]
+        return ':'.join(dict.fromkeys(parts))
     if resolved == RUNTIME_TARGET_AMD_NPU:
         return (
             '/opt/easyaiot/RUNTIME-AMD-NPU/lib:/opt/easyaiot/ryzenai-deps/deployment/lib:'
@@ -3124,10 +3155,10 @@ def runtime_library_path_env(target: Optional[str] = None) -> str:
     elif resolved in AMD_RUNTIME_TARGETS:
         parts.extend(_deploy_env_library_paths(resolved))
         if resolved == RUNTIME_TARGET_AMD_NPU:
-            npu_deps_dir = (os.getenv('EASYAIOT_AMD_NPU_DEPS_DIR') or '/opt/easyaiot/ryzenai-deps').strip()
+            npu_root = _amd_npu_ryzenai_root()
             for lib_dir in (
-                os.path.join(npu_deps_dir, 'deployment', 'lib'),
-                os.path.join(npu_deps_dir, 'lib'),
+                os.path.join(npu_root, 'deployment', 'lib'),
+                os.path.join(npu_root, 'lib'),
                 '/opt/xilinx/xrt/lib',
             ):
                 if os.path.isdir(lib_dir):
@@ -3142,15 +3173,7 @@ def runtime_library_path_env(target: Optional[str] = None) -> str:
             if os.path.isdir(lib_dir):
                 parts.append(lib_dir)
         gufo_dir = (os.getenv('EASYAIOT_AMD_GUFO_RUNTIME') or '/opt/easyaiot/gufo-runtime').strip()
-        if os.path.isdir(gufo_dir):
-            for pattern in (
-                '*hipblaslt-gfx1150-gfx1151*', '*yaml-cpp*', '*openmp-24.0.0-rocm*',
-                '*fmt-*', '*gflags-*', '*-gcc-16.2.0-lib', '*-gcc-16.2.0-libgcc',
-            ):
-                for directory in sorted(Path(gufo_dir).glob(pattern)):
-                    lib_dir = directory / 'lib'
-                    if lib_dir.is_dir():
-                        parts.append(str(lib_dir))
+        parts.extend(_amd_gufo_library_paths(gufo_dir))
         existing = (os.getenv('LD_LIBRARY_PATH') or '').strip()
         for segment in existing.split(':'):
             segment = segment.strip()

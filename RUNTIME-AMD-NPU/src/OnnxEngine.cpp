@@ -2,8 +2,8 @@
 
 #include "HipPreprocess.h"
 
-#include <cpu_provider_factory.h>
 #include <onnxruntime_cxx_api.h>
+#include <onnxruntime_session_options_config_keys.h>
 
 #include <algorithm>
 #include <cmath>
@@ -157,7 +157,7 @@ void OnnxSession::initialize(const std::string& modelPath, int deviceId) {
     vaiOptions["cache_dir"] = model_.config_.cacheDir;
     vaiOptions["cache_key"] = model_.config_.cacheKey;
     options.AppendExecutionProvider_VitisAI(vaiOptions);
-    options.AppendExecutionProvider_CPU(1);
+    options.AddConfigEntry(kOrtSessionOptionsDisableCPUEPFallback, "1");
     (void)deviceId;
     const std::string lockPath = model_.config_.cacheDir + "/." + model_.config_.cacheKey + ".compile.lock";
     const int lockFd = ::open(lockPath.c_str(), O_CREAT | O_RDWR, 0644);

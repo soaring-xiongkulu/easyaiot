@@ -571,7 +571,7 @@ sudo ./install_linux.sh install ./amd-gpu-gate.ini gate-a
 cd ..
 ```
 
-GPU dependencies default to `RUNTIME-AMD-GPU/deps`; point `EASYAIOT_AMD_DEPS_DIR` at an existing tree (the reference machine, Lenovo Baiying AI Center, uses `/home/AI600/rtamd-deps`). hipBLASLt and related libraries come from `EASYAIOT_AMD_GUFO_RUNTIME` (default `/home/AI600/gufo/runtime`).
+GPU dependencies default to `RUNTIME-AMD-GPU/deps`; point `EASYAIOT_AMD_DEPS_DIR` at an existing tree (the reference machine, Lenovo Baiying AI Center, uses `/home/AI600/rtamd-deps`). hipBLASLt and related libraries come from `EASYAIOT_AMD_GUFO_RUNTIME` (default `$HOME/gufo/runtime`).
 
 **② Deploy the AMD NPU target (`amd-npu` = `RUNTIME-AMD-NPU`)**
 

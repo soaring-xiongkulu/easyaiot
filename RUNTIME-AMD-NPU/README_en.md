@@ -218,7 +218,7 @@ EASYAIOT_RUNTIME_TARGET=amd-npu bash VIDEO/scripts/ensure_runtime_cpp.sh wire
 - Mounts: `RUNTIME-AMD-NPU` (read-only, config writable), `deps/ryzenai`, `/opt/xilinx/xrt`, `/home/AI600/rtamd-deps`, `/home/AI600/gufo/runtime`; plus `RUNTIME-AMD-GPU` when built
 - Devices: `/dev/kfd`, `/dev/dri`, `/dev/accel/accel0`
 - Permissions: `security_opt: seccomp:unconfined`, `cap_add: IPC_LOCK`, `ulimits.memlock: -1`
-- Environment: `EASYAIOT_RUNTIME_TARGET=amd-npu`, `RUNTIME_AMD_NPU_BIN=/opt/easyaiot/RUNTIME-AMD-NPU/build/RUNTIME`, `RUNTIME_AMD_NPU_CONFIG_DIR`, `RUNTIME_AMD_NPU_CLASSES_PATH`, `RUNTIME_AMD_NPU_CONFIG_FILE`, `RUNTIME_AMD_NPU_CACHE_DIR`, `RUNTIME_AMD_NPU_DEVICE`, `RYZEN_AI_INSTALLATION_PATH`, `XILINX_XRT`, `GPU_MAX_HW_QUEUES=1`
+- Environment: `EASYAIOT_RUNTIME_TARGET=amd-npu`, `RUNTIME_AMD_NPU_BIN=/opt/easyaiot/RUNTIME-AMD-NPU/build/RUNTIME`, `RUNTIME_AMD_NPU_CONFIG_DIR`, `RUNTIME_AMD_NPU_CLASSES_PATH`, `RUNTIME_AMD_NPU_CONFIG_FILE`, `RUNTIME_AMD_NPU_CACHE_DIR`, `RUNTIME_AMD_NPU_DEVICE`, `EASYAIOT_AMD_NPU_DEPS_DIR` (dependency root), `EASYAIOT_AMD_NPU_RYZENAI_ROOT` / `RYZEN_AI_INSTALLATION_PATH` (Ryzen AI root), `XILINX_XRT`, `GPU_MAX_HW_QUEUES=1`
 
 > Keep `GPU_MAX_HW_QUEUES=1` when multiple processes coexist to avoid the earlier AMD iGPU 100% utilization issue. In the WEB UI, pick "AMD NPU · Ryzen AI + VAAPI + HIP + VitisAI" for NPU inference or "AMD GPU" for `RUNTIME-AMD-GPU`.
 

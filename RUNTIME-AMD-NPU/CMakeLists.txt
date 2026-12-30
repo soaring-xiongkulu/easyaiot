@@ -13,6 +13,11 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 option(AMD_HOST_TESTS_ONLY "Only build host-independent queue/config tests" OFF)
+set(AMD_COMMON_SRC_DIR "${CMAKE_SOURCE_DIR}/../RUNTIME-AMD-COMMON/src"
+    CACHE PATH "Shared AMD runtime source directory")
+if(NOT EXISTS "${AMD_COMMON_SRC_DIR}/Pipeline.h")
+    message(FATAL_ERROR "RUNTIME-AMD-COMMON not found at ${AMD_COMMON_SRC_DIR}")
+endif()
 set(ORT_VITISAI_ROOT "${CMAKE_SOURCE_DIR}/deps/ryzenai/deployment" CACHE PATH
     "Ryzen AI VitisAI ONNX Runtime library directory (lib/libonnxruntime.so)")
 set(RUNTIME_VERSION_STR "unknown" CACHE STRING "Runtime version")
@@ -20,12 +25,12 @@ set(CMAKE_HIP_ARCHITECTURES "gfx1151" CACHE STRING "AMD GPU architecture for HIP
 
 if(AMD_HOST_TESTS_ONLY)
     add_executable(RUNTIME-AMD-NPU-RING-TEST tests/ring_test.cpp)
-    target_include_directories(RUNTIME-AMD-NPU-RING-TEST PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_include_directories(RUNTIME-AMD-NPU-RING-TEST PRIVATE ${CMAKE_SOURCE_DIR}/src ${AMD_COMMON_SRC_DIR})
     target_compile_options(RUNTIME-AMD-NPU-RING-TEST PRIVATE -O2 -UNDEBUG -Wall -Wextra -Werror)
     target_link_libraries(RUNTIME-AMD-NPU-RING-TEST PRIVATE pthread)
     add_test(NAME runtime_amd_npu_bounded_ring COMMAND RUNTIME-AMD-NPU-RING-TEST)
     add_executable(RUNTIME-AMD-NPU-CONFIG-TEST tests/config_test.cpp src/Config.cpp)
-    target_include_directories(RUNTIME-AMD-NPU-CONFIG-TEST PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_include_directories(RUNTIME-AMD-NPU-CONFIG-TEST PRIVATE ${CMAKE_SOURCE_DIR}/src ${AMD_COMMON_SRC_DIR})
     target_compile_options(RUNTIME-AMD-NPU-CONFIG-TEST PRIVATE -O2 -UNDEBUG -Wall -Wextra -Werror)
     add_test(NAME runtime_amd_npu_strict_config COMMAND RUNTIME-AMD-NPU-CONFIG-TEST)
     return()
@@ -55,16 +60,17 @@ find_library(ORT_LIBRARY NAMES onnxruntime
 
 set(RUNTIME_SOURCES
     src/Config.cpp
-    src/EventBus.cpp
-    src/VaapiDecoder.cpp
+    ${AMD_COMMON_SRC_DIR}/EventBus.cpp
+    ${AMD_COMMON_SRC_DIR}/VaapiDecoder.cpp
     src/OnnxEngine.cpp
-    src/RtmpEncoder.cpp
-    src/HipPreprocess.hip
+    ${AMD_COMMON_SRC_DIR}/RtmpEncoder.cpp
+    ${AMD_COMMON_SRC_DIR}/HipPreprocess.hip
     src/Pipeline.cpp
     src/main.cpp)
 add_executable(RUNTIME ${RUNTIME_SOURCES})
 target_include_directories(RUNTIME PRIVATE
     ${CMAKE_SOURCE_DIR}/src
+    ${AMD_COMMON_SRC_DIR}
     ${JSONCPP_INCLUDE_DIR}
     ${ORT_INCLUDE_DIR})
 target_compile_options(RUNTIME PRIVATE
@@ -93,12 +99,12 @@ install(TARGETS RUNTIME DESTINATION bin)
 
 if(BUILD_TESTING)
     add_executable(RUNTIME-AMD-NPU-RING-TEST tests/ring_test.cpp)
-    target_include_directories(RUNTIME-AMD-NPU-RING-TEST PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_include_directories(RUNTIME-AMD-NPU-RING-TEST PRIVATE ${CMAKE_SOURCE_DIR}/src ${AMD_COMMON_SRC_DIR})
     target_compile_options(RUNTIME-AMD-NPU-RING-TEST PRIVATE -O2 -UNDEBUG -Wall -Wextra -Werror)
     target_link_libraries(RUNTIME-AMD-NPU-RING-TEST PRIVATE pthread)
     add_test(NAME runtime_amd_npu_bounded_ring COMMAND RUNTIME-AMD-NPU-RING-TEST)
     add_executable(RUNTIME-AMD-NPU-CONFIG-TEST tests/config_test.cpp src/Config.cpp)
-    target_include_directories(RUNTIME-AMD-NPU-CONFIG-TEST PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_include_directories(RUNTIME-AMD-NPU-CONFIG-TEST PRIVATE ${CMAKE_SOURCE_DIR}/src ${AMD_COMMON_SRC_DIR})
     target_compile_options(RUNTIME-AMD-NPU-CONFIG-TEST PRIVATE -O2 -UNDEBUG -Wall -Wextra -Werror)
     add_test(NAME runtime_amd_npu_strict_config COMMAND RUNTIME-AMD-NPU-CONFIG-TEST)
 endif()

@@ -7,16 +7,18 @@ BUILD_TYPE="${CMAKE_BUILD_TYPE:-Release}"
 JOBS="${EASYAIOT_BUILD_JOBS:-$(nproc)}"
 VERSION="${RUNTIME_AMD_NPU_VERSION:-$(git -C "$ROOT" describe --always --dirty 2>/dev/null || echo dev)}"
 DEPS_DIR="${EASYAIOT_AMD_NPU_DEPS_DIR:-${ROOT}/deps}"
-ORT_ROOT="${EASYAIOT_AMD_NPU_ORT_ROOT:-${DEPS_DIR}/ryzenai/deployment}"
+RYZENAI_ROOT="${EASYAIOT_AMD_NPU_RYZENAI_ROOT:-${DEPS_DIR}/ryzenai}"
+ORT_ROOT="${EASYAIOT_AMD_NPU_ORT_ROOT:-${RYZENAI_ROOT}/deployment}"
 if [[ ! -f "${ORT_ROOT}/lib/libonnxruntime.so" && -f "${ORT_ROOT}/libonnxruntime.so" ]]; then
     ORT_ROOT="${ORT_ROOT}"
 elif [[ ! -f "${ORT_ROOT}/lib/libonnxruntime.so" ]]; then
     while IFS= read -r found; do
         [[ -n "$found" ]] && { ORT_ROOT="$found"; break; }
-    done < <(find "${DEPS_DIR}/ryzenai" /opt/amd -maxdepth 5 -type d -name deployment 2>/dev/null || true)
+    done < <(find "${RYZENAI_ROOT}" "${DEPS_DIR}/ryzenai" /opt/amd -maxdepth 5 -type d -name deployment 2>/dev/null || true)
 fi
 
 export EASYAIOT_AMD_NPU_DEPS_DIR="$DEPS_DIR"
+export EASYAIOT_AMD_NPU_RYZENAI_ROOT="$RYZENAI_ROOT"
 bash "$ROOT/scripts/amd_npu_preflight.sh" --build
 
 gfx_arch="${EASYAIOT_AMD_NPU_GFX_ARCH:-}"
@@ -57,6 +59,8 @@ LD_VALUE="${LD_LIBRARY_PATH:-}"
     echo "RUNTIME_AMD_NPU_CONFIG_DIR=$ROOT/config"
     echo "RUNTIME_AMD_NPU_CLASSES_PATH=$ROOT/models/coco.names"
     echo "EASYAIOT_AMD_NPU_DEPS_DIR=$DEPS_DIR"
+    echo "EASYAIOT_AMD_NPU_RYZENAI_ROOT=$RYZENAI_ROOT"
+    echo "RYZEN_AI_INSTALLATION_PATH=$RYZENAI_ROOT"
     echo "LD_LIBRARY_PATH=$LD_VALUE"
 } > "$ROOT/deploy.env"
 echo "[AMD-NPU] 构建完成: $BUILD_DIR/RUNTIME (gfx=$gfx_arch, ort=$ORT_ROOT)"

@@ -97,6 +97,9 @@ if ! compgen -G '/opt/xilinx/xrt/lib/libxrt_coreutil.so*' >/dev/null; then
     fail "缺少 XRT 核心库 /opt/xilinx/xrt/lib/libxrt_coreutil.so"
 fi
 ok "XRT 核心库通过"
+ORT_LIB_DIR="$(find_ort_lib_dir || true)"
+[[ -n "$ORT_LIB_DIR" ]] || fail "缺少 Ryzen AI ONNX Runtime 库 (libonnxruntime.so)；请执行 scripts/setup_ryzenai_runtime.sh 并放置 ryzen-ai-runtime_1.9.0-1_amd64.deb"
+ok "Ryzen AI ONNX Runtime: $ORT_LIB_DIR"
 if [[ -f "$ORT_LIB_DIR/libflexmlrt.so" ]] && \
    LD_LIBRARY_PATH="$ORT_LIB_DIR:/opt/xilinx/xrt/lib:${LD_LIBRARY_PATH:-}" \
    ldd "$ORT_LIB_DIR/libflexmlrt.so" 2>/dev/null | grep -q 'libpython3.12.so.1.0 => not found'; then
@@ -123,9 +126,6 @@ ffmpeg -hide_banner -encoders 2>/dev/null | grep -E 'h264_vaapi' >/dev/null \
     || fail "FFmpeg 未暴露 h264_vaapi 硬件编码器；不会回退软件编码"
 ok "FFmpeg VAAPI 硬解/硬编码能力通过"
 
-ORT_LIB_DIR="$(find_ort_lib_dir || true)"
-[[ -n "$ORT_LIB_DIR" ]] || fail "缺少 Ryzen AI ONNX Runtime 库 (libonnxruntime.so)；请执行 scripts/setup_ryzenai_runtime.sh 并放置 ryzen-ai-runtime_1.9.0-1_amd64.deb"
-ok "Ryzen AI ONNX Runtime: $ORT_LIB_DIR"
 find_vitisai_provider >/dev/null \
     || fail "缺少 libonnxruntime_providers_vitisai.so（VitisAI NPU EP）；请检查 ryzen-ai-runtime deb 内容"
 ok "VitisAI NPU Execution Provider 库通过"

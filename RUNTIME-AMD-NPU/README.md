@@ -218,7 +218,7 @@ EASYAIOT_RUNTIME_TARGET=amd-npu bash VIDEO/scripts/ensure_runtime_cpp.sh wire
 - 挂载：`RUNTIME-AMD-NPU`（可选配置目录可写）、`deps/ryzenai`、`/opt/xilinx/xrt`、`/home/AI600/rtamd-deps`、`/home/AI600/gufo/runtime`；GPU 已编译时同时挂载 `RUNTIME-AMD-GPU`
 - 设备：`/dev/kfd`、`/dev/dri`、`/dev/accel/accel0`
 - 权限：`security_opt: seccomp:unconfined`、`cap_add: IPC_LOCK`、`ulimits.memlock: -1`
-- 环境：`EASYAIOT_RUNTIME_TARGET=amd-npu`、`RUNTIME_AMD_NPU_BIN=/opt/easyaiot/RUNTIME-AMD-NPU/build/RUNTIME`、`RUNTIME_AMD_NPU_CONFIG_DIR`、`RUNTIME_AMD_NPU_CLASSES_PATH`、`RUNTIME_AMD_NPU_CONFIG_FILE`、`RUNTIME_AMD_NPU_CACHE_DIR`、`RUNTIME_AMD_NPU_DEVICE`、`RYZEN_AI_INSTALLATION_PATH`、`XILINX_XRT`、`GPU_MAX_HW_QUEUES=1`
+- 环境：`EASYAIOT_RUNTIME_TARGET=amd-npu`、`RUNTIME_AMD_NPU_BIN=/opt/easyaiot/RUNTIME-AMD-NPU/build/RUNTIME`、`RUNTIME_AMD_NPU_CONFIG_DIR`、`RUNTIME_AMD_NPU_CLASSES_PATH`、`RUNTIME_AMD_NPU_CONFIG_FILE`、`RUNTIME_AMD_NPU_CACHE_DIR`、`RUNTIME_AMD_NPU_DEVICE`、`EASYAIOT_AMD_NPU_DEPS_DIR`（依赖根）、`EASYAIOT_AMD_NPU_RYZENAI_ROOT` / `RYZEN_AI_INSTALLATION_PATH`（Ryzen AI 根）、`XILINX_XRT`、`GPU_MAX_HW_QUEUES=1`
 
 > 多进程共存时必须保持 `GPU_MAX_HW_QUEUES=1`，避免之前 AMD iGPU 持续 100% 占用的问题。WEB 新建任务时选择“AMD NPU · Ryzen AI + VAAPI + HIP + VitisAI”即可使用 NPU 推理；选择“AMD GPU”则走 `RUNTIME-AMD-GPU`。
 

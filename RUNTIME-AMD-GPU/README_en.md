@@ -116,7 +116,7 @@ Common environment variables:
 | :-- | :-- | :-- |
 | `EASYAIOT_AMD_DEPS_DIR` | Dependency root | `RUNTIME-AMD-GPU/deps` |
 | `EASYAIOT_AMD_ORT_ROOT` | ORT-MIGraphX root | `deps/ort` |
-| `EASYAIOT_AMD_GUFO_RUNTIME` | gufo runtime root (provides hipBLASLt, etc.) | `/home/AI600/gufo/runtime` |
+| `EASYAIOT_AMD_GUFO_RUNTIME` | gufo runtime root (provides hipBLASLt, etc.) | `$HOME/gufo/runtime` |
 | `EASYAIOT_AMD_GFX_ARCH` | Target GPU architecture | detected by `rocminfo`, fallback `gfx1151` |
 | `EASYAIOT_AMD_VAAPI_DEVICE` | VAAPI render node | `/dev/dri/renderD128` |
 | `EASYAIOT_AMD_DEPS_CACHE` | Download cache directory | `deps/cache` |

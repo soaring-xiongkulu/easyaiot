@@ -7,7 +7,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEPS_DIR="${EASYAIOT_AMD_DEPS_DIR:-${ROOT}/deps}"
 CACHE_DIR="${EASYAIOT_AMD_DEPS_CACHE:-${DEPS_DIR}/cache}"
-GUFO_RUNTIME="${EASYAIOT_AMD_GUFO_RUNTIME:-/home/AI600/gufo/runtime}"
+GUFO_RUNTIME="${EASYAIOT_AMD_GUFO_RUNTIME:-${HOME}/gufo/runtime}"
 ROCm_REPO="https://repo.radeon.com/rocm/apt/7.2.4/pool/main"
 MIOPEN_URL="https://repo.radeon.com/rocm/apt/7.1/pool/main/m/miopen-hip/miopen-hip_3.5.1.70100-20~24.04_amd64.deb"
 ORT_VERSION="${EASYAIOT_AMD_ORT_VERSION:-1.27.1}"

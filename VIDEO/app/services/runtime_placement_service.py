@@ -359,6 +359,15 @@ def remote_runtime_command(runtime_bin, ini_paths, target, models=None):
 
     if target in HARDWARE_MODELS:
         env_file = shlex.quote(config.remote_runtime_work_dir(target) + '/env.sh')
+        if target in config.AMD_RUNTIME_TARGETS:
+            installed_env = (
+                '/etc/easyaiot/runtime-amd/runtime.env'
+                if target == config.RUNTIME_TARGET_AMD
+                else '/etc/easyaiot/runtime-amd-npu/runtime.env'
+            )
+            checks.append(
+                f'if [ -r {shlex.quote(installed_env)} ]; then source {shlex.quote(installed_env)}; fi'
+            )
         checks.append(f'if [ -r {env_file} ]; then source {env_file}; fi')
 
     if target in config.ASCEND_RUNTIME_TARGETS:
