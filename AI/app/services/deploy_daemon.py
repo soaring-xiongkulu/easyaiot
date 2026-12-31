@@ -332,9 +332,12 @@ class DeployServiceDaemon:
         
         self._log(f'模型路径: {self._model_path}', 'INFO')
         
-        # 获取部署脚本路径
+        # 获取部署脚本路径（TensorRT 自研引擎走契约壳 run_trt_deploy.py）
         deploy_service_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'services', 'ai_service')
-        deploy_script = os.path.join(deploy_service_dir, 'run_deploy.py')
+        script_name = 'run_trt_deploy.py' if (self._model_format or '').strip().lower() in (
+            'tensorrt', 'trt', 'engine', 'plan'
+        ) else 'run_deploy.py'
+        deploy_script = os.path.join(deploy_service_dir, script_name)
         
         self._log(f'部署脚本路径: {deploy_script}', 'DEBUG')
         

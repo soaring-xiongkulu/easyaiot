@@ -1,0 +1,87 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "EasyAIoT 端侧算法管线描述",
+  "type": "object",
+  "required": ["version", "inputs", "models"],
+  "properties": {
+    "version": {"type": "integer", "const": 1},
+    "node": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "backend": {"type": "string", "enum": ["deepstream", "acl-ascend", "bmrt", "rknn"]}
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "properties": {
+        "mode": {"type": "string", "enum": ["live", "offline"], "default": "live",
+                 "description": "live=常驻并按退避重启；offline=跑完即退出（单图/图片批量）"},
+        "bin": {"type": "string", "description": "推理可执行文件路径"},
+        "run_dir": {"type": "string", "description": "FIFO 运行目录"},
+        "conf_out": {"type": "string", "description": "由本描述生成的 multi.conf 路径（供既有二进制消费）"},
+        "restart_backoff_sec": {"type": "integer", "minimum": 1}
+      }
+    },
+    "inputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "fifo"],
+        "properties": {
+          "name": {"type": "string"},
+          "type": {"type": "string", "enum": ["rtsp", "usb", "image"], "default": "rtsp",
+                   "description": "输入类型；image 用于单图/图片批量的离线推理"},
+          "path": {"type": "string", "description": "type=image 时的图片路径"},
+          "url": {"type": "string", "description": "rtsp/usb 源；为空表示由外部写入 FIFO"},
+          "width": {"type": "integer"},
+          "height": {"type": "integer"},
+          "fps": {"type": "integer"},
+          "infer_every": {"type": "integer"},
+          "fifo": {"type": "string"},
+          "gst": {"type": "string", "description": "取流管道模板（GStreamer 文本，首 token 非可执行文件时自动补 gst-launch-1.0）；帧格式须为 NV12 并以 filesink 写入 {fifo}，支持 {url} {path} {width} {height} {fifo} 占位符（type=image 时用 {path}）"},
+          "publish": {
+            "type": "object",
+            "properties": {
+              "mode": {"type": "string", "enum": ["rtmp", "none"]},
+              "url": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["input", "engine"],
+        "properties": {
+          "input": {"type": "string", "description": "必须引用 inputs[].name"},
+          "engine": {"type": "string"},
+          "labels": {"type": "string", "description": "类别名文件；接口非法时可为空"},
+          "conf": {"type": "number", "minimum": 0, "maximum": 1},
+          "nms": {"type": "number", "minimum": 0, "maximum": 1},
+          "tags": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "sinks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["type"],
+        "properties": {
+          "type": {"type": "string", "enum": ["stdout", "http", "platform-event"]},
+          "url": {"type": "string"},
+          "token": {"type": "string"},
+          "events": {"type": "string", "enum": ["jsonl"]}
+        }
+      }
+    },
+    "legacy": {
+      "type": "object",
+      "properties": {"multi_conf": {"type": "string"}}
+    }
+  }
+}

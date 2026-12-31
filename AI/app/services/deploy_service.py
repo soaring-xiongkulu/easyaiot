@@ -23,6 +23,24 @@ WORKLOAD_TYPE_AI = 'ai_service'
 _deploy_daemons: dict[int, DeployServiceDaemon] = {}
 
 
+def _deploy_script_name(model_format: str) -> str:
+    """TensorRT 自研引擎走契约壳 run_trt_deploy.py，其余走通用推理服务 run_deploy.py。"""
+    normalized = (model_format or '').strip().lower()
+    if normalized in ('tensorrt', 'trt', 'engine', 'plan'):
+        return 'run_trt_deploy.py'
+    return 'run_deploy.py'
+
+
+def _resolve_deploy_python(ai_root_remote: str, model_format: str) -> str:
+    """TensorRT 契约壳只依赖标准库，直接用节点系统 Python，
+    不必等 AI bundle 的第三方环境安装完成。"""
+    normalized = (model_format or '').strip().lower()
+    if normalized in ('tensorrt', 'trt', 'engine', 'plan'):
+        explicit = (os.getenv('NODE_REMOTE_PYTHON_TRT') or '').strip()
+        return explicit or '/usr/bin/python3'
+    return resolve_ai_bundle_python(ai_root_remote)
+
+
 def _get_log_file_path(service_id: int) -> str:
     """获取日志文件路径（按日期）"""
     service = AIService.query.get(service_id)
@@ -294,8 +312,8 @@ def _deploy_on_remote_node(
     ai_root_remote = os.getenv('NODE_REMOTE_AI_ROOT', '/opt/easyaiot/AI')
     work_dir = os.path.join(ai_root_remote, 'services', 'ai_service')
     log_dir = os.path.join(ai_root_remote, 'logs', str(ai_service.id))
-    python_exec = resolve_ai_bundle_python(ai_root_remote)
-    deploy_script = os.path.join(ai_root_remote, 'services', 'ai_service', 'run_deploy.py')
+    python_exec = _resolve_deploy_python(ai_root_remote, model_format)
+    deploy_script = os.path.join(work_dir, _deploy_script_name(model_format))
     command = [python_exec, deploy_script]
 
     ai_service.log_path = log_dir
@@ -351,7 +369,7 @@ def _infer_model_format(model: Model, model_path: str) -> str:
         return 'pytorch'
     elif 'openvino' in model_path_lower:
         return 'openvino'
-    elif 'tensorrt' in model_path_lower or model_path_lower.endswith('.trt'):
+    elif 'tensorrt' in model_path_lower or model_path_lower.endswith(('.trt', '.engine', '.plan')):
         return 'tensorrt'
     elif model_path_lower.endswith('.tflite'):
         return 'tflite'
