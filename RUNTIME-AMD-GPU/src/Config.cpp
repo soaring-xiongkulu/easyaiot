@@ -82,9 +82,6 @@ RuntimeConfig ConfigParser::load(const std::string& path) {
     config.source = get(ini, "video", "rtsp_url");
     config.rtmpUrl = get(ini, "video", "rtmp_url",
                           get(ini, "video_task", "ai_rtmp_stream"));
-    config.width = std::max(1, integer(ini, "video", "width", 1920));
-    config.height = std::max(1, integer(ini, "video", "height", 1080));
-    config.fps = std::max(1, integer(ini, "video", "fps", 25));
     config.frameSkip = std::max(1, integer(ini, "ai", "frame_skip", 1));
     config.confidence = decimal(ini, "alarm", "confidence_threshold", 0.5F);
     config.nmsThreshold = decimal(ini, "ai", "nms_threshold", 0.45F);
@@ -113,9 +110,6 @@ RuntimeConfig ConfigParser::load(const std::string& path) {
     config.requireVaapi = boolean(ini, "amd", "require_vaapi", true);
     config.requireRocm = boolean(ini, "amd", "require_rocm", true);
     config.encoder = get(ini, "amd", "encoder", config.encoder);
-    config.outputWidth = std::max(0, integer(ini, "amd", "output_width", 0));
-    config.outputHeight = std::max(0, integer(ini, "amd", "output_height", 0));
-    config.bitrateKbps = std::max(100, integer(ini, "amd", "bitrate_kbps", 3500));
     config.gop = std::max(1, integer(ini, "amd", "gop", 50));
     config.drawOverlay = boolean(ini, "amd", "draw_overlay", true);
 
@@ -170,11 +164,6 @@ RuntimeConfig ConfigParser::load(const std::string& path) {
         }
         if (config.encoder != "h264_vaapi") {
             throw std::runtime_error("RUNTIME-AMD RTMP output supports VAAPI encode only: h264_vaapi");
-        }
-        const int outputWidth = config.outputWidth > 0 ? config.outputWidth : config.width;
-        const int outputHeight = config.outputHeight > 0 ? config.outputHeight : config.height;
-        if (outputWidth <= 0 || outputHeight <= 0 || (outputWidth & 1) || (outputHeight & 1)) {
-            throw std::runtime_error("RTMP output width/height must be positive even values");
         }
     }
     return config;

@@ -195,6 +195,7 @@ encoder = h264_vaapi
 要点：
 
 - 模型必须是静态输入 `[1,3,H,W]` 的 ONNX；`require_npu=true` 表示不允许回退 CPU。
+- 输出算法流的分辨率、帧率、码率均跟随输入流，不再使用配置中的自定义值。
 - 首次启动会用 VitisAI 对模型做离线编译（CPU 高占用约 5~10 分钟），结果缓存在 `[npu] cache_dir`（参考实机默认 `config/.vitisai-cache/<model_id>_<model_name>.rai`），之后启动直接复用。
 - 当前 `vaiml_config.json` 使用 VAIML target（`optimize_level=2`）；在参考实机（联想百应 AI Center）的 YOLO11n 上验证通过，旧 VAIP 流程对该模型不适用。
 - NPU 编译期间不要重启任务；进程存活即视为健康，等待编译完成即可。

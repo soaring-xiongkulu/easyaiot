@@ -23,6 +23,10 @@ struct DecodedFrame {
     int uvPitch{0};
     int width{0};
     int height{0};
+    int fpsNum{0};
+    int fpsDen{1};
+    int bitrateKbps{0};
+    bool bitrateReady{false};
 
     bool valid() const noexcept { return owner && y && uv; }
 };
@@ -49,6 +53,18 @@ private:
     int extraSurfaces_{16};
     int videoStream_{-1};
     bool inputEnded_{false};
+    int fpsNum_{25};
+    int fpsDen_{1};
+    int lastOutputWidth_{0};
+    int lastOutputHeight_{0};
+    std::int64_t declaredBitRate_{0};
+    double streamTimeBase_{0.0};
+    bool estimateActive_{false};
+    std::int64_t estimateStartTimestamp_{0};
+    std::int64_t estimateLastTimestamp_{0};
+    std::uint64_t inputPacketBytes_{0};
+    int inputBitrateKbps_{0};
+    bool inputBitrateReady_{false};
     AVFormatContext* format_{nullptr};
     AVCodecContext* codec_{nullptr};
     AVBufferRef* hardwareDevice_{nullptr};

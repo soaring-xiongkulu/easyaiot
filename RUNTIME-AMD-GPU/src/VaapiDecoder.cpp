@@ -7,6 +7,8 @@ extern "C" {
 #include <libavutil/pixdesc.h>
 }
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <stdexcept>
 #include <utility>
@@ -68,7 +70,19 @@ void VaapiDecoder::open() {
     }
     videoStream_ = av_find_best_stream(format_, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
     if (videoStream_ < 0) throw std::runtime_error("RTSP has no video stream");
-    const AVCodecParameters* parameters = format_->streams[videoStream_]->codecpar;
+    AVStream* stream = format_->streams[videoStream_];
+    const AVCodecParameters* parameters = stream->codecpar;
+    AVRational frameRate = stream->avg_frame_rate;
+    if (frameRate.num <= 0 || frameRate.den <= 0) frameRate = stream->r_frame_rate;
+    if (frameRate.num <= 0 || frameRate.den <= 0) {
+        frameRate = av_guess_frame_rate(format_, stream, nullptr);
+    }
+    if (frameRate.num > 0 && frameRate.den > 0) {
+        fpsNum_ = frameRate.num;
+        fpsDen_ = frameRate.den;
+    }
+    declaredBitRate_ = parameters->bit_rate > 0 ? parameters->bit_rate : format_->bit_rate;
+    streamTimeBase_ = av_q2d(stream->time_base);
     const AVCodec* decoder = findVaapiCodec(parameters->codec_id);
     if (!decoder) {
         throw std::runtime_error("VAAPI decoder is unavailable for source codec; software decode is forbidden");
@@ -142,8 +156,27 @@ DecodedFrame VaapiDecoder::receive() {
     output.uv = software->data[1];
     output.yPitch = software->linesize[0];
     output.uvPitch = software->linesize[1];
+    if (lastOutputWidth_ > 0 &&
+        (software->width != lastOutputWidth_ || software->height != lastOutputHeight_)) {
+        inputBitrateReady_ = false;
+        estimateActive_ = false;
+        inputPacketBytes_ = 0;
+        inputBitrateKbps_ = 0;
+    }
+    lastOutputWidth_ = software->width;
+    lastOutputHeight_ = software->height;
     output.width = software->width;
     output.height = software->height;
+    output.fpsNum = fpsNum_;
+    output.fpsDen = fpsDen_;
+    if (declaredBitRate_ > 0) {
+        output.bitrateKbps = static_cast<int>(std::max<std::int64_t>(
+            1, (declaredBitRate_ + 500) / 1000));
+        output.bitrateReady = true;
+    } else {
+        output.bitrateKbps = inputBitrateKbps_;
+        output.bitrateReady = inputBitrateReady_;
+    }
     av_frame_unref(receiveFrame_);
     return output;
 }
@@ -167,6 +200,51 @@ DecodedFrame VaapiDecoder::next() {
         if (packet_->stream_index != videoStream_) {
             av_packet_unref(packet_);
             continue;
+        }
+        const bool isKeyframe = (packet_->flags & AV_PKT_FLAG_KEY) != 0;
+        const std::int64_t timestamp =
+            packet_->dts != AV_NOPTS_VALUE ? packet_->dts : packet_->pts;
+        if (!inputBitrateReady_) {
+            if (!estimateActive_) {
+                if (isKeyframe) {
+                    estimateActive_ = true;
+                    estimateStartTimestamp_ =
+                        timestamp != AV_NOPTS_VALUE ? timestamp : 0;
+                    estimateLastTimestamp_ = estimateStartTimestamp_;
+                    inputPacketBytes_ =
+                        packet_->size > 0 ? static_cast<std::uint64_t>(packet_->size) : 0;
+                }
+            } else if (timestamp != AV_NOPTS_VALUE && streamTimeBase_ > 0.0) {
+                const double elapsed =
+                    static_cast<double>(estimateLastTimestamp_ - estimateStartTimestamp_) *
+                    streamTimeBase_;
+                const double pendingElapsed =
+                    static_cast<double>(timestamp - estimateStartTimestamp_) * streamTimeBase_;
+                if (isKeyframe && elapsed >= 0.5) {
+                    if (elapsed > 0.0 && inputPacketBytes_ > 0) {
+                        inputBitrateKbps_ = static_cast<int>(std::lround(
+                            static_cast<double>(inputPacketBytes_) * 8.0 / elapsed / 1000.0));
+                        inputBitrateReady_ = inputBitrateKbps_ > 0;
+                    }
+                } else {
+                    if (timestamp >= estimateStartTimestamp_) {
+                        if (packet_->size > 0) {
+                            inputPacketBytes_ += static_cast<std::uint64_t>(packet_->size);
+                        }
+                        estimateLastTimestamp_ = timestamp;
+                    }
+                    if (pendingElapsed >= 3.0) {
+                        const double finalElapsed =
+                            static_cast<double>(estimateLastTimestamp_ - estimateStartTimestamp_) *
+                            streamTimeBase_;
+                        if (finalElapsed > 0.0 && inputPacketBytes_ > 0) {
+                            inputBitrateKbps_ = static_cast<int>(std::lround(
+                                static_cast<double>(inputPacketBytes_) * 8.0 / finalElapsed / 1000.0));
+                            inputBitrateReady_ = inputBitrateKbps_ > 0;
+                        }
+                    }
+                }
+            }
         }
         result = avcodec_send_packet(codec_, packet_);
         av_packet_unref(packet_);

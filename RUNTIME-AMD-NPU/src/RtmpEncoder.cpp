@@ -53,17 +53,17 @@ struct RtmpEncoder::Impl {
     explicit Impl(const RuntimeConfig& config)
         : rtmpUrl(config.rtmpUrl),
           vaapiDevice(config.vaapiDevice),
-          outputWidth(config.outputWidth > 0 ? config.outputWidth : config.width),
-          outputHeight(config.outputHeight > 0 ? config.outputHeight : config.height),
-          fps(config.fps),
-          bitrateKbps(config.bitrateKbps),
           gop(config.gop),
-          drawOverlay(config.drawOverlay) {
-        open();
-    }
+          drawOverlay(config.drawOverlay) {}
 
     ~Impl() {
-        if (codec_) {
+        close();
+        if (destinationDevice_) hipFreeDevice(destinationDevice_);
+        if (sourceDevice_) hipFreeDevice(sourceDevice_);
+    }
+
+    void close() {
+        if (codec_ && format_ && format_->nb_streams > 0) {
             avcodec_send_frame(codec_, nullptr);
             try {
                 drainPackets();
@@ -75,18 +75,31 @@ struct RtmpEncoder::Impl {
             if (format_->pb) av_write_trailer(format_);
             if (format_->pb) avio_closep(&format_->pb);
             avformat_free_context(format_);
+            format_ = nullptr;
         }
         avcodec_free_context(&codec_);
         av_frame_free(&hostFrame_);
         av_frame_free(&vaapiFrame_);
         av_packet_free(&packet_);
         av_buffer_unref(&hwDevice_);
-        if (destinationDevice_) hipFreeDevice(destinationDevice_);
-        if (sourceDevice_) hipFreeDevice(sourceDevice_);
-        if (boxesDevice_) hipFreeDevice(boxesDevice_);
+        if (boxesDevice_) {
+            hipFreeDevice(boxesDevice_);
+            boxesDevice_ = nullptr;
+        }
+        boxes_.clear();
+        opened_ = false;
     }
 
-    void open() {
+    void open(int width, int height, int inputFpsNum, int inputFpsDen, int inputBitrateKbps) {
+        frameCounter_ = 0;
+        outputWidth = width;
+        outputHeight = height;
+        fpsNum = inputFpsNum > 0 ? inputFpsNum : 25;
+        fpsDen = inputFpsDen > 0 ? inputFpsDen : 1;
+        bitrateKbps = inputBitrateKbps;
+        std::cerr << "[AMD VAAPI encode] output " << outputWidth << "x" << outputHeight
+                  << " fps=" << fpsNum << "/" << fpsDen
+                  << " bitrate=" << bitrateKbps << "kbps\n";
         avformat_network_init();
         int result = avformat_alloc_output_context2(&format_, nullptr, "flv", rtmpUrl.c_str());
         if (result < 0 || !format_) {
@@ -103,12 +116,14 @@ struct RtmpEncoder::Impl {
         if (result < 0) throw std::runtime_error("create VAAPI encode device failed: " + ffmpegError(result));
         codec_->width = outputWidth;
         codec_->height = outputHeight;
-        codec_->time_base = AVRational{1, fps};
-        codec_->framerate = AVRational{fps, 1};
+        codec_->time_base = AVRational{fpsDen, fpsNum};
+        codec_->framerate = AVRational{fpsNum, fpsDen};
         codec_->pix_fmt = AV_PIX_FMT_VAAPI;
-        codec_->bit_rate = static_cast<int64_t>(bitrateKbps) * 1000;
-        codec_->rc_max_rate = codec_->bit_rate;
-        codec_->rc_buffer_size = static_cast<int>(codec_->bit_rate);
+        if (bitrateKbps > 0) {
+            codec_->bit_rate = static_cast<int64_t>(bitrateKbps) * 1000;
+            codec_->rc_max_rate = codec_->bit_rate;
+            codec_->rc_buffer_size = static_cast<int>(codec_->bit_rate);
+        }
         codec_->gop_size = gop;
         codec_->max_b_frames = 0;
         codec_->flags |= AV_CODEC_FLAG_LOW_DELAY | AV_CODEC_FLAG_GLOBAL_HEADER;
@@ -154,6 +169,7 @@ struct RtmpEncoder::Impl {
         boxes_.resize(kMaxOverlayBoxes);
         boxesDevice_ = hipAllocDevice(boxes_.size() * sizeof(GpuBox));
         allocatedBytes_ += boxes_.size() * sizeof(GpuBox);
+        opened_ = true;
     }
 
     void ensureBuffers(int sourceWidth, int sourceHeight) {
@@ -188,6 +204,24 @@ struct RtmpEncoder::Impl {
     }
 
     void push(const DecodedFrame& frame, const std::vector<Detection>& detections) {
+        if (opened_ &&
+            (frame.width != outputWidth || frame.height != outputHeight ||
+             (frame.fpsNum > 0 && frame.fpsDen > 0 &&
+              (frame.fpsNum != fpsNum || frame.fpsDen != fpsDen)))) {
+            close();
+            skippedFrames_ = 0;
+        }
+        if (!opened_) {
+            if (!frame.bitrateReady && ++skippedFrames_ < 150) return;
+            open(frame.width, frame.height,
+                 frame.fpsNum > 0 ? frame.fpsNum : 25,
+                 frame.fpsDen > 0 ? frame.fpsDen : 1,
+                 frame.bitrateReady ? frame.bitrateKbps : 0);
+        }
+        encode(frame, detections);
+    }
+
+    void encode(const DecodedFrame& frame, const std::vector<Detection>& detections) {
         ensureBuffers(frame.width, frame.height);
         hipUploadNv12(sourceDevice_, frame.y, frame.yPitch, frame.uv, frame.uvPitch,
                       frame.width, frame.height);
@@ -233,10 +267,13 @@ struct RtmpEncoder::Impl {
     std::string vaapiDevice;
     int outputWidth{0};
     int outputHeight{0};
-    int fps{25};
-    int bitrateKbps{3500};
+    int fpsNum{25};
+    int fpsDen{1};
+    int bitrateKbps{0};
     int gop{50};
     bool drawOverlay{true};
+    bool opened_{false};
+    std::uint64_t skippedFrames_{0};
     AVFormatContext* format_{nullptr};
     AVCodecContext* codec_{nullptr};
     AVBufferRef* hwDevice_{nullptr};

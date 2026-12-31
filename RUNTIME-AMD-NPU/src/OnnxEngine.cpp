@@ -144,12 +144,18 @@ void OnnxSession::initialize(const std::string& modelPath, int deviceId) {
     options.SetIntraOpNumThreads(1);
     options.SetInterOpNumThreads(1);
     options.SetExecutionMode(ExecutionMode::ORT_SEQUENTIAL);
+    std::filesystem::path originalCwd;
     if (!model_.config_.cacheDir.empty()) {
         std::error_code ec;
         std::filesystem::create_directories(model_.config_.cacheDir, ec);
         if (ec) {
             throw std::runtime_error("cannot create VitisAI cache_dir: " +
                                      model_.config_.cacheDir + ": " + ec.message());
+        }
+        std::error_code cwdEc;
+        originalCwd = std::filesystem::current_path(cwdEc);
+        if (!cwdEc) {
+            std::filesystem::current_path(model_.config_.cacheDir, cwdEc);
         }
     }
     std::unordered_map<std::string, std::string> vaiOptions;
@@ -167,11 +173,19 @@ void OnnxSession::initialize(const std::string& modelPath, int deviceId) {
     try {
         impl_ = std::make_unique<Impl>(modelPath.c_str(), options);
     } catch (...) {
+        if (!originalCwd.empty()) {
+            std::error_code cwdEc;
+            std::filesystem::current_path(originalCwd, cwdEc);
+        }
         if (lockFd >= 0) {
             ::flock(lockFd, LOCK_UN);
             ::close(lockFd);
         }
         throw;
+    }
+    if (!originalCwd.empty()) {
+        std::error_code cwdEc;
+        std::filesystem::current_path(originalCwd, cwdEc);
     }
     if (lockFd >= 0) {
         ::flock(lockFd, LOCK_UN);
