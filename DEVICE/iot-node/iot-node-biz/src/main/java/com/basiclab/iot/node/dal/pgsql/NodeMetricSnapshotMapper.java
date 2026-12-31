@@ -30,4 +30,13 @@ public interface NodeMetricSnapshotMapper extends BaseMapperX<NodeMetricSnapshot
                 .orderByAsc(NodeMetricSnapshotDO::getCollectedAt));
     }
 
+    /** 按节点取最近 N 条指标快照（媒体栈历史用，倒序返回）。 */
+    default List<NodeMetricSnapshotDO> selectRecentByNodeId(Long nodeId, int limit) {
+        int size = Math.max(1, Math.min(limit, 500));
+        return selectList(new LambdaQueryWrapperX<NodeMetricSnapshotDO>()
+                .eq(NodeMetricSnapshotDO::getNodeId, nodeId)
+                .orderByDesc(NodeMetricSnapshotDO::getCollectedAt)
+                .last("LIMIT " + size));
+    }
+
 }

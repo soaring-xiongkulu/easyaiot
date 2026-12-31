@@ -1,5 +1,6 @@
 package com.basiclab.iot.node.service;
 
+import com.basiclab.iot.node.domain.vo.NodeMediaStackHistoryVO;
 import com.basiclab.iot.node.domain.vo.NodeSentinelProbeReqVO;
 import com.basiclab.iot.node.domain.vo.NodeSentinelRemediateLogRespVO;
 import com.basiclab.iot.node.domain.vo.NodeSentinelRemediateReportReqVO;
@@ -12,6 +13,12 @@ import java.util.Map;
 public interface NodeSentinelService {
 
     void ingestHeartbeat(Long nodeId, Map<String, Object> sentinelPayload);
+
+    /** 落库媒体栈（方案 A）快照：版本、基线比对、status/verify 自检结果。 */
+    void ingestMediaStack(Long nodeId, Map<String, Object> mediaStack);
+
+    /** 只读：按节点取媒体栈历史（来自 node_metric_snapshot 时序），倒序返回。 */
+    List<NodeMediaStackHistoryVO> listMediaStackHistory(Long nodeId, Integer limit);
 
     NodeSentinelRespVO getSnapshot(Long nodeId);
 

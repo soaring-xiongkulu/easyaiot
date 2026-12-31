@@ -161,6 +161,26 @@ def stop_media_stack():
         return _err(str(e))
 
 
+@app.get('/media/status')
+def media_stack_status():
+    """媒体栈现状（容器状态、签名是否匹配、compose 可用性），供平台巡检。"""
+    try:
+        return _ok(media_manager.status())
+    except Exception as e:
+        logger.exception('媒体栈状态查询失败')
+        return _err(str(e))
+
+
+@app.post('/media/verify')
+def media_stack_verify():
+    """媒体栈健康自检（端口/HTTP/录像目录/磁盘），供平台判定 srs_live 能力。"""
+    try:
+        return _ok(media_manager.verify())
+    except Exception as e:
+        logger.exception('媒体栈自检失败')
+        return _err(str(e))
+
+
 @app.post('/mqtt/deploy')
 def deploy_mqtt_stack():
     try:

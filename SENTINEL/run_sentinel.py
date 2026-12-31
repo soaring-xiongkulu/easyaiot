@@ -158,12 +158,60 @@ def _parse_smi_number(raw: str) -> float:
         return 0.0
 
 
+DCGM_SM_FIELD = '1002'  # DCGM_FI_PROF_SM_ACTIVE，对应 sm__throughput.avg.pct_of_peak_sustained_elapsed
+
+
+def _query_dcgm_sm() -> Dict[int, float]:
+    """用 DCGM 采集每卡 SM 吞吐（%）。DCGM 未安装或 nv-hostengine 未启动时返回空字典，由调用方降级。"""
+    result_map: Dict[int, float] = {}
+    try:
+        import subprocess
+        proc = subprocess.run(
+            ['dcgmi', 'dmon', '-e', DCGM_SM_FIELD, '-c', '1'],
+            capture_output=True, text=True, timeout=12,
+        )
+        if proc.returncode != 0:
+            logger.debug('dcgmi dmon 不可用: %s', (proc.stderr or '').strip()[:160])
+            return result_map
+        rows: List[Any] = []
+        for line in proc.stdout.strip().split('\n'):
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+            parts = line.split()
+            if len(parts) < 2:
+                continue
+            try:
+                rows.append((int(parts[0]), float(parts[1])))
+            except ValueError:
+                continue
+        if not rows:
+            return result_map
+        # 部分 DCGM 版本输出 0~1 的比例，统一换算成百分比
+        if all(0.0 <= value <= 1.0 for _, value in rows):
+            rows = [(gpu_id, value * 100.0) for gpu_id, value in rows]
+        for gpu_id, value in rows:
+            if 0.0 <= value <= 100.0:
+                result_map[gpu_id] = round(value, 1)
+    except FileNotFoundError:
+        logger.debug('未安装 dcgmi，SM 吞吐降级为 nvidia-smi utilization')
+    except Exception as e:
+        logger.debug('DCGM SM 采集失败，降级: %s', e)
+    return result_map
+
+
 def get_gpu_info() -> List[Dict[str, Any]]:
-    """采集 GPU 列表。GRID/vGPU（如 RTX6000-4Q）部分字段可能为 [N/A]，仍应上报卡数与可用显存。"""
+    """采集 GPU 列表。sm 字段优先取 DCGM sm__throughput，不可用时降级为 nvidia-smi utilization。
+
+    GRID/vGPU（如 RTX6000-4Q）部分字段可能为 [N/A]，仍应上报卡数与可用显存。
+    """
     gpus: List[Dict[str, Any]] = []
     try:
         import subprocess
         queries = [
+            ['nvidia-smi',
+             '--query-gpu=index,name,utilization.gpu,memory.used,memory.total,power.draw,power.limit',
+             '--format=csv,noheader,nounits'],
             ['nvidia-smi', '--query-gpu=index,name,utilization.gpu,memory.used,memory.total',
              '--format=csv,noheader,nounits'],
             # 部分 vGPU 不支持 utilization，退化为仅索引/名称/显存
@@ -178,22 +226,29 @@ def get_gpu_info() -> List[Dict[str, Any]]:
                 if not line.strip():
                     continue
                 parts = [p.strip() for p in line.split(',')]
-                if len(parts) >= 5:
-                    gpus.append({
-                        'id': int(_parse_smi_number(parts[0])),
-                        'name': parts[1],
-                        'util': _parse_smi_number(parts[2]),
-                        'mem_used_mb': _parse_smi_number(parts[3]),
-                        'mem_total_mb': _parse_smi_number(parts[4]),
-                    })
-                elif len(parts) >= 4:
-                    gpus.append({
-                        'id': int(_parse_smi_number(parts[0])),
-                        'name': parts[1],
-                        'util': 0.0,
-                        'mem_used_mb': _parse_smi_number(parts[2]),
-                        'mem_total_mb': _parse_smi_number(parts[3]),
-                    })
+                if len(parts) < 4:
+                    continue
+                entry: Dict[str, Any] = {
+                    'id': int(_parse_smi_number(parts[0])),
+                    'name': parts[1],
+                    'util': 0.0,
+                    'mem_used_mb': 0.0,
+                    'mem_total_mb': 0.0,
+                }
+                if len(parts) >= 7:
+                    entry['util'] = _parse_smi_number(parts[2])
+                    entry['mem_used_mb'] = _parse_smi_number(parts[3])
+                    entry['mem_total_mb'] = _parse_smi_number(parts[4])
+                    entry['power_draw_w'] = _parse_smi_number(parts[5])
+                    entry['power_limit_w'] = _parse_smi_number(parts[6])
+                elif len(parts) >= 5:
+                    entry['util'] = _parse_smi_number(parts[2])
+                    entry['mem_used_mb'] = _parse_smi_number(parts[3])
+                    entry['mem_total_mb'] = _parse_smi_number(parts[4])
+                else:
+                    entry['mem_used_mb'] = _parse_smi_number(parts[2])
+                    entry['mem_total_mb'] = _parse_smi_number(parts[3])
+                gpus.append(entry)
             if gpus:
                 break
         if not gpus:
@@ -221,6 +276,16 @@ def get_gpu_info() -> List[Dict[str, Any]]:
                     })
         if not gpus:
             logger.debug('nvidia-smi 可用但未解析到 GPU 行')
+        else:
+            sm_map = _query_dcgm_sm()
+            for gpu in gpus:
+                sm = sm_map.get(int(gpu.get('id', 0)))
+                if sm is None:
+                    gpu['sm'] = round(gpu.get('util', 0.0), 1)
+                    gpu['sm_src'] = 'smi'
+                else:
+                    gpu['sm'] = sm
+                    gpu['sm_src'] = 'dcgm'
     except FileNotFoundError:
         logger.debug('未安装 nvidia-smi，跳过 GPU 采集')
     except Exception as e:
@@ -299,7 +364,70 @@ def collect_metrics(level: Optional[str] = None) -> Dict[str, Any]:
         )
     except Exception as e:
         logger.debug('Sentinel 探测跳过: %s', e)
+    try:
+        metrics['mediaStack'] = collect_media_stack(level)
+    except Exception as e:
+        logger.debug('媒体栈信息采集跳过: %s', e)
     return metrics
+
+
+_MEDIA_STACK_CACHE = {'ts': 0.0, 'data': {}}
+
+
+def collect_media_stack(level: Optional[str] = None) -> Dict[str, Any]:
+    """采集媒体栈版本与自检结果，随心跳上报供平台巡检。
+
+    约定：版本与基线（MEDIA_STACK_EXPECTED_VERSION）不一致时**只告警不阻断**；
+    自检较重，仅 L1 心跳或缓存过期时执行，L0 复用缓存。
+    """
+    import json
+    global _MEDIA_STACK_CACHE
+    now = time.time()
+    ttl = int(os.environ.get('MEDIA_STACK_PROBE_TTL', '300'))
+    heavy = (level or '').upper() == 'L1'
+    cached = _MEDIA_STACK_CACHE.get('data') or {}
+    if cached and not heavy and now - _MEDIA_STACK_CACHE.get('ts', 0) < ttl:
+        return cached
+
+    from media_manager import MediaStackManager, MEDIA_CLUSTER_ROOT, deployer_available
+
+    data: Dict[str, Any] = {
+        'deployerAvailable': deployer_available(),
+        'clusterRoot': MEDIA_CLUSTER_ROOT,
+    }
+    profile_path = os.path.join(MEDIA_CLUSTER_ROOT, 'media-profile.json')
+    version = None
+    if os.path.isfile(profile_path):
+        try:
+            with open(profile_path, 'r', encoding='utf-8') as f:
+                version = (json.load(f) or {}).get('version')
+        except Exception as e:
+            logger.debug('读取 media-profile.json 失败: %s', e)
+    data['version'] = version
+    expected = os.environ.get('MEDIA_STACK_EXPECTED_VERSION')
+    data['expectedVersion'] = expected
+    data['versionMismatch'] = bool(expected) and str(expected) != str(version)
+    if data['versionMismatch']:
+        logger.warning('媒体栈版本与基线不一致: 本地=%s 期望=%s（仅告警，不阻断）', version, expected)
+
+    if heavy or not cached:
+        try:
+            st = MediaStackManager().status()
+            vf = MediaStackManager().verify()
+            data['statusOk'] = bool(st.get('ok'))
+            data['verifyOk'] = bool(vf.get('ok'))
+            data['detail'] = (vf.get('output') or '')[-800:]
+        except Exception as e:
+            data['statusOk'] = False
+            data['verifyOk'] = False
+            data['detail'] = f'媒体栈自检异常: {e}'
+    else:
+        data['statusOk'] = cached.get('statusOk')
+        data['verifyOk'] = cached.get('verifyOk')
+        data['detail'] = cached.get('detail')
+    data['checkedAt'] = int(now)
+    _MEDIA_STACK_CACHE = {'ts': now, 'data': data}
+    return data
 
 
 def post_json(path: str, payload: Dict[str, Any], *, allow_refresh: bool = True) -> tuple:
@@ -435,6 +563,8 @@ def _wait_for_control_plane() -> None:
 
 
 def main():
+    # 启动自检（G9）：打印环境与中心地址，便于运维确认没有串环境
+    logger.info('[ENV] %s（center=%s）', os.environ.get('EASYAIOT_ENV', 'dev'), CONTROL_PLANE_URL)
     wait_for_platform_credentials()
     _wait_for_control_plane()
     if not NODE_ID or not AGENT_TOKEN:

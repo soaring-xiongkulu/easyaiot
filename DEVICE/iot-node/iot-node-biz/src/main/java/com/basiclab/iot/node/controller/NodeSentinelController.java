@@ -35,6 +35,16 @@ public class NodeSentinelController {
         return success(nodeSentinelService.getSnapshot(nodeId));
     }
 
+    @GetMapping("/media-stack-history")
+    @Operation(summary = "查询节点媒体栈（方案 A）历史快照（只读，来自心跳时序）")
+    @Parameter(name = "nodeId", description = "节点 ID", required = true)
+    @Parameter(name = "limit", description = "返回条数，默认 50，最大 500")
+    public CommonResult<java.util.List<com.basiclab.iot.node.domain.vo.NodeMediaStackHistoryVO>> mediaStackHistory(
+            @RequestParam("nodeId") Long nodeId,
+            @RequestParam(value = "limit", required = false, defaultValue = "50") Integer limit) {
+        return success(nodeSentinelService.listMediaStackHistory(nodeId, limit));
+    }
+
     @GetMapping("/registry")
     @Operation(summary = "获取 Sentinel 能力注册表（components + capabilities）")
     public CommonResult<Map<String, Object>> getRegistry() {

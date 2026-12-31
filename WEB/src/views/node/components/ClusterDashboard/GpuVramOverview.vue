@@ -38,10 +38,13 @@ function renderStatusTag(status?: string) {
         <div class="gpu-vram-node__meta">
           <span>{{ group.host }}</span>
           <span>{{ group.gpus.length }} 张 GPU</span>
-          <span v-if="group.avgVram >= 85" class="gpu-vram-node__warn">{{ NODE_DASHBOARD.vramTight }}</span>
+          <span v-if="group.stale" class="gpu-vram-node__stale" :title="NODE_DASHBOARD.staleHint">
+            {{ NODE_DASHBOARD.staleTag }}
+          </span>
+          <span v-if="group.avgVram >= 85 && !group.stale" class="gpu-vram-node__warn">{{ NODE_DASHBOARD.vramTight }}</span>
         </div>
       </div>
-      <div class="gpu-vram-node__bars">
+      <div class="gpu-vram-node__bars" :class="{ 'gpu-vram-node__bars--stale': group.stale }">
         <NodeGpuMiniBars
           :gpu-info="group.gpus.map((g) => ({
             id: g.gpuId,
@@ -51,6 +54,7 @@ function renderStatusTag(status?: string) {
             mem_total_mb: g.memTotalMb,
           }))"
           metric="vram"
+          :stale="group.stale"
         />
       </div>
     </div>
@@ -140,6 +144,16 @@ function renderStatusTag(status?: string) {
 .gpu-vram-node__warn {
   color: #ff4d4f;
   font-weight: 500;
+}
+
+.gpu-vram-node__stale {
+  padding: 0 6px;
+  color: #8c8c8c;
+  background: #f0f0f0;
+  border: 1px solid #d9d9d9;
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 18px;
 }
 
 .gpu-vram-node__bars {

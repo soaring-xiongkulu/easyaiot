@@ -184,11 +184,10 @@ resolve_compose_cmd() {
   elif [[ -x /usr/local/bin/docker-compose ]]; then
     COMPOSE_CMD="/usr/local/bin/docker-compose"
   else
-    print_err "未找到 docker compose 或 docker-compose"
-    echo "请安装 Docker Compose 插件或独立包，例如:"
-    echo "  yum install -y docker-compose-plugin   # 或 docker-compose"
-    echo "  apt install -y docker-compose-plugin"
-    exit 1
+    # 未安装 compose 插件属于正常场景：回退到 media_deployer.py（docker API 主路径），
+    # 不再因缺少插件而中止部署（边缘盒子普遍不预装 compose 插件）。
+    COMPOSE_CMD=""
+    print_step "未探测到 compose 插件，回退到 media_deployer.py（docker API 主路径）"
   fi
 }
 
@@ -206,11 +205,16 @@ assert_not_running() {
 
 compose_up() {
   local service="$1"
-  (
-    cd "${MEDIA_CLUSTER_ROOT}"
-    # shellcheck disable=SC2086
-    ${COMPOSE_CMD} -f docker-compose.media-node.yml up -d "${service}"
-  )
+  if [[ -n "${COMPOSE_CMD:-}" ]]; then
+    (
+      cd "${MEDIA_CLUSTER_ROOT}"
+      # shellcheck disable=SC2086
+      ${COMPOSE_CMD} -f docker-compose.media-node.yml up -d "${service}"
+    )
+    return 0
+  fi
+  # 主路径：media_deployer.py 幂等 apply（自带签名比对、健康检查与回滚）
+  python3 "${MEDIA_CLUSTER_ROOT}/media_deployer.py" apply --backend docker
 }
 
 ensure_dirs() {
@@ -337,12 +341,7 @@ restart_media_service() {
   local before_id=""
   local after_id=""
   before_id=$(docker inspect -f '{{.Id}}' "${cname}" 2>/dev/null || true)
-  if ! (
-    cd "${MEDIA_CLUSTER_ROOT}"
-    # up 会在 bind mount、端口等 Compose 配置变化时自动重建容器；
-    # 配置完全一致时保持容器不动，避免打断现有 RTMP 发布连接。
-    ${COMPOSE_CMD} -f docker-compose.media-node.yml up -d "${service}" 2>/dev/null
-  ); then
+  if ! compose_up "${service}"; then
     docker restart "${cname}" >/dev/null 2>&1 || true
     return
   fi
@@ -605,7 +604,7 @@ main() {
   fi
   ensure_ceph_mount
   resolve_compose_cmd
-  print_ok "Compose 命令: ${COMPOSE_CMD}"
+  print_ok "Compose 命令: ${COMPOSE_CMD:-未安装（使用 media_deployer.py 主路径）}"
   ensure_dirs
   ensure_media_cluster
   if [[ -z "${MEDIA_DEPLOY_SERVICES_ONLY:-}" ]]; then

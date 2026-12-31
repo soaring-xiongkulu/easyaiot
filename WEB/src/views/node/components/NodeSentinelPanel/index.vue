@@ -3,7 +3,14 @@ import { computed, ref, watch } from 'vue';
 import { Alert, Button, Spin, Table, Tag } from 'ant-design-vue';
 import { useMessage } from '@/hooks/web/useMessage';
 import { formatToDateTime } from '@/utils/dateUtil';
-import { getNodeSentinel, probeNodeSentinel, resyncNodeSentinel, type NodeSentinelVO } from '@/api/device/node';
+import {
+  getNodeMediaStackHistory,
+  getNodeSentinel,
+  probeNodeSentinel,
+  resyncNodeSentinel,
+  type NodeMediaStackHistoryVO,
+  type NodeSentinelVO,
+} from '@/api/device/node';
 import { SENTINEL_TERM } from '../../utils/constants';
 
 defineOptions({ name: 'NodeSentinelPanel' });
@@ -17,9 +24,23 @@ const loading = ref(false);
 const probing = ref(false);
 const resyncing = ref(false);
 const snapshot = ref<NodeSentinelVO | null>(null);
+const mediaHistory = ref<NodeMediaStackHistoryVO[]>([]);
+const historyLoading = ref(false);
+
+const isBlank = (v: unknown) => v === undefined || v === null;
+
+const mediaHistoryColumns = [
+  { title: '采集时间', dataIndex: 'collectedAt', key: 'collectedAt', width: 170 },
+  { title: '版本', dataIndex: 'version', key: 'version', width: 80 },
+  { title: '基线', dataIndex: 'expectedVersion', key: 'expectedVersion', width: 80 },
+  { title: '版本一致', dataIndex: 'versionMismatch', key: 'versionMismatch', width: 100 },
+  { title: 'status', dataIndex: 'statusOk', key: 'statusOk', width: 90 },
+  { title: 'verify', dataIndex: 'verifyOk', key: 'verifyOk', width: 90 },
+];
 
 const componentColumns = [
   { title: SENTINEL_TERM.component, dataIndex: 'componentId', key: 'componentId', width: 160 },
+  { title: '版本号', dataIndex: 'version', key: 'version', width: 140 },
   { title: SENTINEL_TERM.state, dataIndex: 'state', key: 'state', width: 100 },
   { title: SENTINEL_TERM.expected, dataIndex: 'expected', key: 'expected', width: 90 },
   { title: SENTINEL_TERM.healMark, dataIndex: 'healMark', key: 'healMark', width: 110 },
@@ -67,6 +88,9 @@ const envProfileText = computed(() => {
   }
 });
 
+const mediaStack = computed(() => snapshot.value?.mediaStack as Record<string, any> | undefined);
+const hasMediaStack = computed(() => Boolean(mediaStack.value && Object.keys(mediaStack.value).length));
+
 const capabilityRows = computed(() => {
   const caps = snapshot.value?.schedulableCapabilities || {};
   return Object.entries(caps).map(([capability, detail]) => {
@@ -106,6 +130,24 @@ function stateColor(state?: string) {
   if (state === 'degraded' || state === 'healing' || state === 'marked') return 'warning';
   if (state === 'skipped' || state === 'unknown' || state === 'unhealable') return 'default';
   return 'error';
+}
+
+/** 组件版本号：优先取探针 evidence.version，其次环境画像兜底（仅 runtime/agent 有意义） */
+function componentVersion(record: any): string {
+  const evidence = (record && record.evidence) || {};
+  const direct = evidence.version ?? evidence.runtimeVersion ?? evidence.Version;
+  if (direct) return String(direct);
+  const profile: any = snapshot.value?.environmentProfile || {};
+  const id = String(record?.componentId || '').toLowerCase();
+  if (id.includes('runtime')) {
+    const runtimeVersion = profile?.software?.runtime?.version;
+    if (runtimeVersion) return String(runtimeVersion);
+  }
+  if (id.includes('agent')) {
+    const agentVersion = profile?.agent?.version ?? profile?.software?.agent?.version;
+    if (agentVersion) return String(agentVersion);
+  }
+  return '';
 }
 
 function healMarkText(mark?: string) {
@@ -165,15 +207,35 @@ async function handleResync() {
   }
 }
 
+async function loadMediaHistory() {
+  if (!props.nodeId) {
+    mediaHistory.value = [];
+    return;
+  }
+  historyLoading.value = true;
+  try {
+    mediaHistory.value = await getNodeMediaStackHistory(props.nodeId, 20);
+  } catch {
+    mediaHistory.value = [];
+  } finally {
+    historyLoading.value = false;
+  }
+}
+
 watch(
   () => props.nodeId,
   () => {
     loadSnapshot();
+    loadMediaHistory();
   },
   { immediate: true },
 );
 
-defineExpose({ reload: loadSnapshot });
+async function reloadAll() {
+  await Promise.all([loadSnapshot(), loadMediaHistory()]);
+}
+
+defineExpose({ reload: reloadAll });
 </script>
 
 <template>
@@ -197,7 +259,7 @@ defineExpose({ reload: loadSnapshot });
         <span v-if="snapshot.operationalState">{{ SENTINEL_TERM.operationalState }}: {{ snapshot.operationalState }}</span>
         <Button size="small" :loading="probing" @click="handleProbe">{{ SENTINEL_TERM.probe }}</Button>
         <Button size="small" :loading="resyncing" @click="handleResync">{{ SENTINEL_TERM.resync }}</Button>
-        <Button size="small" @click="loadSnapshot">{{ SENTINEL_TERM.refresh }}</Button>
+        <Button size="small" @click="reloadAll">{{ SENTINEL_TERM.refresh }}</Button>
       </div>
 
       <p v-if="snapshot" class="sentinel-summary">{{ summaryText }}</p>
@@ -212,7 +274,11 @@ defineExpose({ reload: loadSnapshot });
         :data-source="snapshot?.components || []"
       >
         <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'state'">
+          <template v-if="column.key === 'version'">
+            <span v-if="componentVersion(record)">{{ componentVersion(record) }}</span>
+            <Tag v-else color="default">未上报</Tag>
+          </template>
+          <template v-else-if="column.key === 'state'">
             <Tag :color="stateColor(record.state)">{{ record.state }}</Tag>
           </template>
           <template v-else-if="column.key === 'expected'">
@@ -302,6 +368,54 @@ defineExpose({ reload: loadSnapshot });
 
       <h4 class="sentinel-subtitle">{{ SENTINEL_TERM.envSection }}</h4>
       <pre class="sentinel-env">{{ envProfileText }}</pre>
+
+      <h4 class="sentinel-subtitle">媒体栈（方案 A）</h4>
+      <div v-if="hasMediaStack" class="sentinel-meta">
+        <span>版本: {{ mediaStack?.version || '未上报' }}</span>
+        <span v-if="mediaStack?.expectedVersion">基线: {{ mediaStack.expectedVersion }}</span>
+        <Tag :color="mediaStack?.versionMismatch ? 'warning' : 'success'">
+          {{ mediaStack?.versionMismatch ? '版本不一致（仅告警）' : '版本一致' }}
+        </Tag>
+        <Tag :color="mediaStack?.statusOk ? 'success' : 'error'">
+          status {{ mediaStack?.statusOk ? 'OK' : 'FAIL' }}
+        </Tag>
+        <Tag :color="mediaStack?.verifyOk ? 'success' : 'error'">
+          verify {{ mediaStack?.verifyOk ? 'OK' : 'FAIL' }}
+        </Tag>
+        <span v-if="mediaStack?.checkedAt">采集: {{ formatToDateTime(Number(mediaStack.checkedAt) * 1000) }}</span>
+      </div>
+      <pre v-if="mediaStack?.detail" class="sentinel-env">{{ mediaStack.detail }}</pre>
+      <p v-else-if="!hasMediaStack" class="sentinel-summary">{{ SENTINEL_TERM.noData }}</p>
+
+      <h4 class="sentinel-subtitle">媒体栈历史（最近 20 次心跳）</h4>
+      <Table
+        size="small"
+        bordered
+        :pagination="false"
+        :loading="historyLoading"
+        row-key="collectedAt"
+        :columns="mediaHistoryColumns"
+        :data-source="mediaHistory"
+      >
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'collectedAt'">
+            {{ record.collectedAt ? formatToDateTime(record.collectedAt) : '—' }}
+          </template>
+          <template v-else-if="column.key === 'versionMismatch'">
+            <Tag v-if="isBlank(record.version)" color="default">未上报</Tag>
+            <Tag v-else :color="record.versionMismatch ? 'warning' : 'success'">
+              {{ record.versionMismatch ? '不一致' : '一致' }}
+            </Tag>
+          </template>
+          <template v-else-if="column.key === 'statusOk' || column.key === 'verifyOk'">
+            <Tag v-if="isBlank(record[column.key])" color="default">—</Tag>
+            <Tag v-else :color="record[column.key] ? 'success' : 'error'">
+              {{ record[column.key] ? 'OK' : 'FAIL' }}
+            </Tag>
+          </template>
+        </template>
+        <template #emptyText>{{ SENTINEL_TERM.noData }}</template>
+      </Table>
     </Spin>
   </div>
 </template>

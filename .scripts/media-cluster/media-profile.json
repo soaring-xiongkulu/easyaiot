@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "project": "easyaiot-media",
+  "backend": "auto",
+  "data_root_env": "MEDIA_RECORDING_ROOT",
+  "data_root_default": "/mnt/easyaiot-media",
+  "data_dirs": ["playbacks", "alert_images", "events", "logs", ".state"],
+  "min_free_gb": 5,
+  "defaults": {
+    "MEDIA_NODE_ID": "media-node",
+    "MEDIA_CLUSTER_ROOT": ".",
+    "ZLM_HTTP_PORT": "6080",
+    "MEDIA_EDGE_CONTAINER": "srs-edge-ondemand",
+    "MEDIA_EDGE_SRS_IMAGE": "ossrs/srs:5",
+    "MEDIA_EDGE_RTMP_PORT": "1937",
+    "MEDIA_EDGE_HTTP_PORT": "8088",
+    "MEDIA_EDGE_API_PORT": "1987",
+    "MEDIA_EDGE_ORIGIN": ""
+  },
+  "services": [
+    {
+      "name": "srs",
+      "container": "${MEDIA_NODE_ID}-srs",
+      "image": "ossrs/srs:5",
+      "network": "host",
+      "restart": "always",
+      "env": {"TZ": "Asia/Shanghai", "SRS_DAEMON": "off", "SRS_IN_DOCKER": "on"},
+      "workdir": "/usr/local/srs",
+      "command": ["./objs/srs", "-c", "conf/docker.conf"],
+      "volumes": [
+        {"host": "${MEDIA_RECORDING_ROOT}/playbacks", "container": "/mnt/easyaiot-media/playbacks", "mode": "rw"},
+        {"host": "${MEDIA_RECORDING_ROOT}/logs", "container": "/mnt/easyaiot-media/logs", "mode": "rw"},
+        {"host": "${MEDIA_CLUSTER_ROOT}/conf/docker.conf", "container": "/usr/local/srs/conf/docker.conf", "mode": "ro"}
+      ],
+      "health": {
+        "tcp": [1935],
+        "http": ["http://127.0.0.1:1985/api/v1/versions"],
+        "timeout_sec": 40
+      }
+    },
+    {
+      "name": "zlm",
+      "container": "${MEDIA_NODE_ID}-zlm",
+      "image": "zlmediakit/zlmediakit:master",
+      "network": "host",
+      "restart": "always",
+      "env": {"TZ": "Asia/Shanghai"},
+      "command": ["MediaServer", "-c", "/conf/config.ini", "-l", "0"],
+      "volumes": [
+        {"host": "${MEDIA_RECORDING_ROOT}/playbacks", "container": "/mnt/easyaiot-media/playbacks", "mode": "rw"},
+        {"host": "${MEDIA_CLUSTER_ROOT}/conf/config.ini", "container": "/conf/config.ini", "mode": "ro"}
+      ],
+      "health": {
+        "http": ["http://127.0.0.1:${ZLM_HTTP_PORT}/index/api/getServerConfig"],
+        "timeout_sec": 40
+      }
+    },
+    {
+      "name": "edge",
+      "container": "${MEDIA_EDGE_CONTAINER}",
+      "image": "${MEDIA_EDGE_SRS_IMAGE}",
+      "network": "host",
+      "restart": "unless-stopped",
+      "requires": ["MEDIA_EDGE_ORIGIN"],
+      "env": {"TZ": "Asia/Shanghai", "SRS_IN_DOCKER": "on"},
+      "workdir": "/usr/local/srs",
+      "command": ["./objs/srs", "-c", "conf/edge.conf"],
+      "log": {"max-size": "50m", "max-file": "3"},
+      "templates": [
+        {
+          "source": "${MEDIA_CLUSTER_ROOT}/edge-on-demand.conf.tpl",
+          "target": "${MEDIA_RECORDING_ROOT}/conf/edge-on-demand.conf"
+        }
+      ],
+      "volumes": [
+        {
+          "host": "${MEDIA_RECORDING_ROOT}/conf/edge-on-demand.conf",
+          "container": "/usr/local/srs/conf/edge.conf",
+          "mode": "ro"
+        }
+      ],
+      "health": {
+        "tcp": ["${MEDIA_EDGE_RTMP_PORT}"],
+        "http": ["http://127.0.0.1:${MEDIA_EDGE_API_PORT}/api/v1/versions"],
+        "timeout_sec": 40
+      }
+    }
+  ]
+}

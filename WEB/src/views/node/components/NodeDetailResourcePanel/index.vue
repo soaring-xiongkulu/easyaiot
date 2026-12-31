@@ -1,12 +1,14 @@
 <script lang="ts" setup>
-import { computed } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { Progress, Spin } from 'ant-design-vue';
 import type { ComputeNodeVO } from '@/api/device/node';
 import {
   aggregateGpuVram,
   formatPercent,
   formatStorageRange,
+  formatStaleTime,
   getProgressColor,
+  isMetricStale,
 } from '../../utils/clusterMetrics';
 import { NODE_DASHBOARD, NODE_DETAIL, NODE_METRIC, parseGpuInfo } from '../../utils/constants';
 import NodeGpuMiniBars from '../NodeGpuMiniBars/index.vue';
@@ -28,6 +30,26 @@ const hasMetrics = computed(
 
 const gpuList = computed(() => parseGpuInfo(props.node?.gpuInfo));
 const gpuVram = computed(() => aggregateGpuVram(gpuList.value));
+
+// 抽屉常驻时也需在心跳停止 5 分钟后自动转为过期状态
+const nowMs = ref(Date.now());
+let staleTimer: ReturnType<typeof setInterval> | null = null;
+onMounted(() => {
+  staleTimer = setInterval(() => {
+    nowMs.value = Date.now();
+  }, 30000);
+});
+onUnmounted(() => {
+  if (staleTimer) {
+    clearInterval(staleTimer);
+    staleTimer = null;
+  }
+});
+
+const stale = computed(() => isMetricStale(props.node?.lastHeartbeatAt, nowMs.value));
+const staleText = computed(() =>
+  NODE_DETAIL.staleAlert(formatStaleTime(props.node?.lastHeartbeatAt)),
+);
 
 function progressPercent(value?: number | null): number {
   if (value == null) return 0;
@@ -79,8 +101,11 @@ const metricCards = computed(() => {
       </div>
 
       <template v-else-if="hasMetrics || !loading">
+      <div v-if="stale" class="resource-panel__stale" :title="NODE_DASHBOARD.staleHint">
+        {{ staleText }}
+      </div>
       <div class="metric-grid">
-        <div v-for="item in metricCards" :key="item.key" class="metric-card">
+        <div v-for="item in metricCards" :key="item.key" class="metric-card" :class="{ 'metric-card--stale': stale }">
           <span class="metric-card__label">{{ item.label }}</span>
           <div class="metric-card__body">
             <strong
@@ -99,7 +124,7 @@ const metricCards = computed(() => {
           <Progress
             class="metric-card__progress"
             :percent="progressPercent(item.percent)"
-            :stroke-color="getProgressColor(progressPercent(item.percent))"
+            :stroke-color="stale ? '#d9d9d9' : getProgressColor(progressPercent(item.percent))"
             :show-info="false"
             size="small"
           />
@@ -120,11 +145,11 @@ const metricCards = computed(() => {
             </div>
             <div class="gpu-metric-row">
               <span class="gpu-metric-row__title">{{ NODE_METRIC.gpuUtil }}</span>
-              <NodeGpuMiniBars :gpu-info="[gpu]" metric="util" :show-label="false" />
+              <NodeGpuMiniBars :gpu-info="[gpu]" metric="util" :show-label="false" :stale="stale" />
             </div>
             <div class="gpu-metric-row">
               <span class="gpu-metric-row__title">{{ NODE_METRIC.vramUsage }}</span>
-              <NodeGpuMiniBars :gpu-info="[gpu]" metric="vram" :show-label="false" />
+              <NodeGpuMiniBars :gpu-info="[gpu]" metric="vram" :show-label="false" :stale="stale" />
             </div>
           </div>
         </div>
@@ -147,6 +172,26 @@ const metricCards = computed(() => {
   background: #fafafa;
   border: 1px dashed #e8e8e8;
   border-radius: 8px;
+}
+
+.resource-panel__stale {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: #8c8c8c;
+  background: #f5f5f5;
+  border: 1px solid #e0e0e0;
+  border-radius: 6px;
+}
+
+.metric-card--stale {
+  background: #f5f5f5;
+  border-color: #e0e0e0;
+
+  .metric-card__capacity,
+  .metric-card__percent {
+    color: #a6a6a6;
+  }
 }
 
 .metric-grid {

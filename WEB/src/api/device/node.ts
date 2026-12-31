@@ -166,6 +166,7 @@ export interface NodeSentinelVO {
   declaredCapabilities?: Record<string, unknown>;
   operationalState?: string;
   remediation?: Record<string, unknown>;
+  mediaStack?: Record<string, unknown>;
   lastProbeAt?: string;
   fresh?: boolean;
   remediateLogs?: NodeSentinelRemediateLogVO[];
@@ -182,6 +183,29 @@ export const getNodeSentinel = async (nodeId: number): Promise<NodeSentinelVO> =
     if (wrapped) return wrapped;
   }
   return {};
+};
+
+export interface NodeMediaStackHistoryVO {
+  collectedAt?: string;
+  version?: string;
+  expectedVersion?: string;
+  versionMismatch?: boolean;
+  statusOk?: boolean;
+  verifyOk?: boolean;
+  checkedAt?: number;
+  detail?: string;
+  mediaStack?: Record<string, unknown>;
+}
+
+export const getNodeMediaStackHistory = async (
+  nodeId: number,
+  limit = 20,
+): Promise<NodeMediaStackHistoryVO[]> => {
+  const res = await commonApi('get', Api.Node + '/sentinel/media-stack-history', {
+    params: { nodeId, limit },
+  });
+  const raw = Array.isArray(res) ? res : (res as Record<string, unknown> | undefined)?.data;
+  return Array.isArray(raw) ? (raw as NodeMediaStackHistoryVO[]) : [];
 };
 
 export const probeNodeSentinel = async (
