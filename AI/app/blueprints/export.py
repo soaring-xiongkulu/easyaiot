@@ -163,7 +163,8 @@ def _export_onnx(path, destination, target):
     model = YOLO(path)
     if target in conversion.HARDWARE_TARGETS and model.task != "detect":
         raise ValueError("芯片转换支持 YOLO 目标检测模型")
-    exported = model.export(format="onnx", imgsz=640, batch=1, opset=12, device="cpu",
+    exported = model.export(format="onnx", imgsz=640, batch=1,
+                            opset=11 if target == "sunrise5" else 12, device="cpu",
                             dynamic=False, simplify=False, nms=False, end2end=False)
     Path(exported).replace(destination)
     return [model.names[index] for index in sorted(model.names)]

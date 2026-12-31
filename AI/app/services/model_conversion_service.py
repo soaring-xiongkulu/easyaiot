@@ -26,10 +26,11 @@ TARGETS = {
     "ascend300iduo": ("昇腾 300I DUO", ".om"),
     "hi3519dv500": ("海思 Hi3519DV500", ".om"),
     "hi3516dv500": ("海思 Hi3516DV500", ".om"),
+    "sunrise5": ("地瓜 RDK X5", ".bin"),
     "nvidia": ("NVIDIA TensorRT", ".engine"),
 }
 HARDWARE_TARGETS = tuple(target for target in TARGETS if target not in ("onnx", "openvino"))
-CALIBRATED_TARGETS = ("rk3568", "rk3576", "rk3588", "hi3519dv500", "hi3516dv500")
+CALIBRATED_TARGETS = ("rk3568", "rk3576", "rk3588", "hi3519dv500", "hi3516dv500", "sunrise5")
 WORKSPACE_DEFAULT = Path(__file__).resolve().parents[2] / "data" / "model-conversion"
 MODULE_DEFAULT = "/opt/easyaiot/model-converters"
 LOCAL_BUILD = Path(__file__).resolve().parents[3] / "MODEL-CONVERTER" / "build"
@@ -113,7 +114,7 @@ def target_capability(target, *, probe=False):
         "installed": installed, "requires_calibration": requires_calibration(target),
         "precision": {"rk3568": "INT8", "rk3576": "INT8", "rk3588": "INT8", "bm1684": "FP32", "bm1688": "FP32",
                       "ascend310b": "FP32 输出", "ascend310p": "FP32 输出", "ascend300v": "FP32 输出", "ascend300iduo": "FP32 输出",
-                      "hi3519dv500": "INT8", "hi3516dv500": "INT8",
+                      "hi3519dv500": "INT8", "hi3516dv500": "INT8", "sunrise5": "INT8",
                       "nvidia": "FP16", "openvino": "FP32"}.get(target),
     }
     if target == "onnx":
@@ -198,8 +199,12 @@ def hardware_contract(model, target, classes):
     height, width = dims[2:]
     if any(dim < 32 or dim > 4096 or dim % 32 for dim in (height, width)):
         raise ValueError("输入宽高须为 32 的倍数，最大 4096")
+    if target == "sunrise5" and height != width:
+        raise ValueError("地瓜 RDK X5 需要静态方形输入（宽高相等）")
     if not classes:
         raise ValueError("硬件导出需要登记按训练索引排序的完整类别")
+    if target == "sunrise5" and len(classes) > 4096:
+        raise ValueError("地瓜 RDK X5 最多支持 4096 个类别")
     channels = len(classes) + 4
     output = model.graph.output[0].type.tensor_type
     shape = [dim.dim_value for dim in output.shape.dim]
