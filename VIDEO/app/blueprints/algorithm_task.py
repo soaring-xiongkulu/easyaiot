@@ -965,18 +965,37 @@ def _camera_source_status_map():
         return {}
 
 
+def _resolve_task_stream_owner_id(task_id):
+    """合并流水线成员共用主任务输出流，返回实际推流的任务 ID。"""
+    try:
+        from app.utils.algorithm_merge_groups import merged_group_for
+
+        group = merged_group_for(task_id)
+        if group:
+            return int(group[0])
+    except Exception:
+        pass
+    return int(task_id)
+
+
 def _build_task_stream_info(task, device, source_status_by_device):
     """构建任务与设备唯一的播放流信息。"""
     task_id = int(task.id)
-    stream_key = build_task_stream_key(task_id, device.id)
+    stream_task_id = _resolve_task_stream_owner_id(task_id)
+    stream_key = build_task_stream_key(stream_task_id, device.id)
     ai_http_stream = device.ai_http_stream or device.http_stream
     ai_rtmp_stream = device.ai_rtmp_stream or device.rtmp_stream
     source_status = source_status_by_device.get(str(device.id), {})
     configured_source_mode = camera_source_mode()
     runtime = AlgorithmTaskStreamRuntime.query.filter_by(
-        task_id=task_id,
+        task_id=stream_task_id,
         device_id=str(device.id),
     ).first()
+    if runtime is None and stream_task_id != task_id:
+        runtime = AlgorithmTaskStreamRuntime.query.filter_by(
+            task_id=task_id,
+            device_id=str(device.id),
+        ).first()
     runtime_fresh = bool(
         runtime
         and runtime.updated_at
@@ -1002,8 +1021,12 @@ def _build_task_stream_info(task, device, source_status_by_device):
         'device_name': device.name or device.id,
         'http_stream': device.http_stream,
         'rtmp_stream': device.rtmp_stream,
-        'ai_http_stream': rewrite_task_stream_url(ai_http_stream, task_id, device.id),
-        'ai_rtmp_stream': rewrite_task_stream_url(ai_rtmp_stream, task_id, device.id),
+        'ai_http_stream': rewrite_task_stream_url(
+            ai_http_stream, stream_task_id, device.id, app_name='ai'
+        ),
+        'ai_rtmp_stream': rewrite_task_stream_url(
+            ai_rtmp_stream, stream_task_id, device.id, app_name='ai'
+        ),
         'source': device.source,
         'cover_image_path': device.cover_image_path,
         'source_mode': effective_source_mode,

@@ -195,6 +195,7 @@ encoder = h264_vaapi
 Key points:
 
 - Models must be ONNX with static input `[1,3,H,W]`; `require_npu=true` forbids CPU fallback.
+- The output stream follows the input stream for resolution, frame rate, and bitrate instead of using custom configured values.
 - The first launch compiles the model offline with VitisAI (high CPU for about 5–10 minutes) and caches it under `[npu] cache_dir` (default on the reference machine: `config/.vitisai-cache/<model_id>_<model_name>.rai`); later starts reuse the cache.
 - The current `vaiml_config.json` uses the VAIML target (`optimize_level=2`), validated with YOLO11n on the reference machine (Lenovo Baiying AI Center); the legacy VAIP flow does not work for that model.
 - Do not restart a task during NPU compilation; the process staying alive is considered healthy while compiling.

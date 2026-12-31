@@ -22,6 +22,22 @@ struct GpuBox {
     std::uint8_t v{128};
 };
 
+inline constexpr int kMaxLabelChars = 32;
+
+struct GpuLabel {
+    int x1{0};
+    int y1{0};
+    int x2{0};
+    int y2{0};
+    int textX{0};
+    int textY{0};
+    int textLength{0};
+    std::uint8_t y{235};
+    std::uint8_t u{128};
+    std::uint8_t v{128};
+    unsigned char text[kMaxLabelChars]{};
+};
+
 void* hipAllocDevice(std::size_t bytes);
 void hipFreeDevice(void* pointer);
 void hipCopyToDevice(void* destination, const void* source, std::size_t bytes);
@@ -45,6 +61,10 @@ Letterbox launchNv12Letterbox(const void* deviceNv12, int sourceWidth, int sourc
 
 void launchNv12ScaleOverlay(const void* sourceNv12, int sourceWidth, int sourceHeight,
                             void* destinationNv12, int destinationWidth, int destinationHeight,
-                            const void* deviceBoxes, int boxCount);
+                            const void* deviceBoxes, int boxCount,
+                            const void* deviceLabels, int labelCount,
+                            int labelRegionX1, int labelRegionY1,
+                            int labelRegionX2, int labelRegionY2,
+                            const void* deviceFont, int glyphWidth, int glyphHeight);
 
 }  // namespace easyaiot::amd

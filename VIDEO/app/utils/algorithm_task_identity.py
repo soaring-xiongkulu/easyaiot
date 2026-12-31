@@ -58,6 +58,8 @@ def rewrite_task_stream_url(
         base_url: Optional[str],
         task_id: int,
         device_id: str,
+        *,
+        app_name: Optional[str] = None,
 ) -> Optional[str]:
     """保留现有协议、主机和应用名，将摄像头公共流改写为任务独立流。"""
     raw_url = str(base_url or '').strip()
@@ -67,10 +69,10 @@ def rewrite_task_stream_url(
     parsed = urlsplit(raw_url)
     stream_key = build_task_stream_key(task_id, device_id)
     path_parts = [part for part in parsed.path.split('/') if part]
-    app_name = path_parts[0] if path_parts else 'ai'
+    resolved_app = app_name or (path_parts[0] if path_parts else 'ai')
     old_stream_name = path_parts[-1] if path_parts else ''
     extension = '.flv' if old_stream_name.lower().endswith('.flv') else ''
-    new_path = f'/{app_name}/{stream_key}{extension}'
+    new_path = f'/{resolved_app}/{stream_key}{extension}'
     return urlunsplit((parsed.scheme, parsed.netloc, new_path, parsed.query, parsed.fragment))
 
 

@@ -166,9 +166,6 @@ require_vaapi = true
 require_rocm = true
 require_vaapi_encode = true
 encoder = h264_vaapi
-output_width = 1280
-output_height = 720
-bitrate_kbps = 3500
 gop = 50
 draw_overlay = true
 ```
@@ -176,6 +173,7 @@ draw_overlay = true
 要点：
 
 - 模型为 `.onnx`（建议静态输入 `[1,3,H,W]`）；要求 `require_vaapi=true`、`require_rocm=true`、`require_vaapi_encode=true`、`encoder=h264_vaapi`，禁止软件编码回退。
+- 输出算法流的分辨率、帧率、码率均跟随输入流，不再使用配置中的自定义值。
 - MIGraphX 首次加载模型会做 JIT 编译（CPU 高占用，约 1 分钟），**每个新进程都会重新执行**；当前没有跨进程编译缓存。编译完成后推理为毫秒级。
 - 同一进程内 GPU 推理与 VAAPI 编码互斥串行；多进程共存时需设置 `GPU_MAX_HW_QUEUES=1`，否则可能出现 iGPU 持续 100% 占用。
 

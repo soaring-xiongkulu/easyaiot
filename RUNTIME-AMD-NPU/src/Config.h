@@ -17,9 +17,6 @@ struct ModelConfig {
 struct RuntimeConfig {
     std::string source;
     std::string rtmpUrl;
-    int width{1920};
-    int height{1080};
-    int fps{25};
     int frameSkip{1};
     float confidence{0.5F};
     float nmsThreshold{0.45F};
@@ -42,9 +39,6 @@ struct RuntimeConfig {
     std::string vitisaiCacheDir{"/var/lib/easyaiot/runtime-amd-npu/cache"};
     std::string npuDevice{"/dev/accel/accel0"};
     std::string encoder{"h264_vaapi"};
-    int outputWidth{0};
-    int outputHeight{0};
-    int bitrateKbps{3500};
     int gop{50};
     bool drawOverlay{true};
 

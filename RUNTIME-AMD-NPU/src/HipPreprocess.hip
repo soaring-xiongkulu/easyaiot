@@ -111,6 +111,24 @@ __device__ __forceinline__ void putBoxPixel(unsigned char* dst, int dstWidth, in
     }
 }
 
+__device__ __forceinline__ void blendBoxPixel(unsigned char* dst, int dstWidth, int dstHeight,
+                                              int x, int y, int luma, int u, int v,
+                                              int alpha) {
+    if (x < 0 || y < 0 || x >= dstWidth || y >= dstHeight) return;
+    const int inverse = 255 - alpha;
+    dst[y * dstWidth + x] = static_cast<unsigned char>(
+        (luma * alpha + static_cast<int>(dst[y * dstWidth + x]) * inverse) / 255);
+    if ((x & 1) == 0 && (y & 1) == 0) {
+        unsigned char* uv = dst + dstWidth * dstHeight;
+        const int uvWidth = dstWidth / 2;
+        const int offset = ((y / 2) * uvWidth + (x / 2)) * 2;
+        uv[offset] = static_cast<unsigned char>(
+            (u * alpha + static_cast<int>(uv[offset]) * inverse) / 255);
+        uv[offset + 1] = static_cast<unsigned char>(
+            (v * alpha + static_cast<int>(uv[offset + 1]) * inverse) / 255);
+    }
+}
+
 __global__ void nv12DrawBoxesKernel(unsigned char* dst, int dstWidth, int dstHeight,
                                     const GpuBox* boxes, int count) {
     const int index = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
@@ -129,6 +147,46 @@ __global__ void nv12DrawBoxesKernel(unsigned char* dst, int dstWidth, int dstHei
         for (int y = y1; y <= y2; ++y) {
             putBoxPixel(dst, dstWidth, dstHeight, x1 + t, y, box.y, box.u, box.v);
             putBoxPixel(dst, dstWidth, dstHeight, x2 - t, y, box.y, box.u, box.v);
+        }
+    }
+}
+
+__global__ void nv12DrawLabelsKernel(unsigned char* dst, int dstWidth, int dstHeight,
+                                     const GpuLabel* labels, int count,
+                                     const unsigned char* fontBits,
+                                     int glyphWidth, int glyphHeight,
+                                     int regionX, int regionY) {
+    const int x = regionX + static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
+    const int y = regionY + static_cast<int>(blockIdx.y * blockDim.y + threadIdx.y);
+    if (x >= dstWidth || y >= dstHeight) return;
+    constexpr int kBackgroundY = 24;
+    constexpr int kBackgroundU = 128;
+    constexpr int kBackgroundV = 128;
+    constexpr int kBackgroundAlpha = 166;
+    const auto* glyphs = reinterpret_cast<const std::uint16_t*>(fontBits);
+    for (int index = 0; index < count; ++index) {
+        const GpuLabel label = labels[index];
+        if (x < label.x1 || x >= label.x2 || y < label.y1 || y >= label.y2) continue;
+        blendBoxPixel(dst, dstWidth, dstHeight, x, y,
+                      kBackgroundY, kBackgroundU, kBackgroundV, kBackgroundAlpha);
+        const int barEnd = label.x1 + 2 < label.x2 ? label.x1 + 2 : label.x2;
+        if (x < barEnd) {
+            putBoxPixel(dst, dstWidth, dstHeight, x, y, label.y, label.u, label.v);
+        }
+        const int length = label.textLength < kMaxLabelChars ? label.textLength : kMaxLabelChars;
+        const int textX = x - label.textX;
+        const int textY = y - label.textY;
+        if (textX >= 0 && textY >= 0 && textY < glyphHeight) {
+            const int charIndex = textX / glyphWidth;
+            if (charIndex < length) {
+                int code = static_cast<int>(label.text[charIndex]);
+                if (code < 32 || code > 126) code = 32;
+                const std::uint16_t* glyph = glyphs + (code - 32) * glyphHeight;
+                const int glyphX = textX % glyphWidth;
+                if (glyph[textY] & (1u << (glyphWidth - 1 - glyphX))) {
+                    putBoxPixel(dst, dstWidth, dstHeight, x, y, 235, 128, 128);
+                }
+            }
         }
     }
 }
@@ -255,7 +313,11 @@ Letterbox launchNv12Letterbox(const void* deviceNv12, int sourceWidth, int sourc
 
 void launchNv12ScaleOverlay(const void* sourceNv12, int sourceWidth, int sourceHeight,
                             void* destinationNv12, int destinationWidth, int destinationHeight,
-                            const void* deviceBoxes, int boxCount) {
+                            const void* deviceBoxes, int boxCount,
+                            const void* deviceLabels, int labelCount,
+                            int labelRegionX1, int labelRegionY1,
+                            int labelRegionX2, int labelRegionY2,
+                            const void* deviceFont, int glyphWidth, int glyphHeight) {
     if (!sourceNv12 || !destinationNv12 || sourceWidth <= 0 || sourceHeight <= 0 ||
         destinationWidth <= 0 || destinationHeight <= 0 ||
         (destinationWidth & 1) || (destinationHeight & 1)) {
@@ -273,6 +335,24 @@ void launchNv12ScaleOverlay(const void* sourceNv12, int sourceWidth, int sourceH
         nv12DrawBoxesKernel<<<blocks, threads>>>(
             static_cast<unsigned char*>(destinationNv12), destinationWidth, destinationHeight,
             static_cast<const GpuBox*>(deviceBoxes), boxCount);
+    }
+    if (labelCount > 0 && deviceLabels && deviceFont && glyphWidth > 0 && glyphHeight > 0) {
+        const int regionX = std::max(0, labelRegionX1);
+        const int regionY = std::max(0, labelRegionY1);
+        const int regionX2 = std::min(destinationWidth, labelRegionX2);
+        const int regionY2 = std::min(destinationHeight, labelRegionY2);
+        const int regionWidth = regionX2 - regionX;
+        const int regionHeight = regionY2 - regionY;
+        if (regionWidth > 0 && regionHeight > 0) {
+            const dim3 labelBlock(16, 16);
+            const dim3 labelGrid((regionWidth + labelBlock.x - 1) / labelBlock.x,
+                                 (regionHeight + labelBlock.y - 1) / labelBlock.y);
+            nv12DrawLabelsKernel<<<labelGrid, labelBlock>>>(
+                static_cast<unsigned char*>(destinationNv12), destinationWidth, destinationHeight,
+                static_cast<const GpuLabel*>(deviceLabels), labelCount,
+                static_cast<const unsigned char*>(deviceFont), glyphWidth, glyphHeight,
+                regionX, regionY);
+        }
     }
     check(hipGetLastError(), "NV12 HIP scale/overlay launch failed");
 }

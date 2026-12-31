@@ -166,9 +166,6 @@ require_vaapi = true
 require_rocm = true
 require_vaapi_encode = true
 encoder = h264_vaapi
-output_width = 1280
-output_height = 720
-bitrate_kbps = 3500
 gop = 50
 draw_overlay = true
 ```
@@ -176,6 +173,7 @@ draw_overlay = true
 Key points:
 
 - Models are `.onnx` (static input `[1,3,H,W]` recommended); the config requires `require_vaapi=true`, `require_rocm=true`, `require_vaapi_encode=true`, `encoder=h264_vaapi`, with no software-encode fallback.
+- The output stream follows the input stream for resolution, frame rate, and bitrate instead of using custom configured values.
 - MIGraphX JIT-compiles the model on first load (high CPU for about one minute), **every new process repeats this compilation**; there is currently no cross-process compilation cache. Inference is millisecond-level once compiled.
 - GPU inference and VAAPI encoding are serialized within a process; set `GPU_MAX_HW_QUEUES=1` when multiple processes coexist, otherwise the iGPU may stay stuck at 100% utilization.
 

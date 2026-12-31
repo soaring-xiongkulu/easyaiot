@@ -563,7 +563,11 @@ export async function pickDirectPlayUrls(
   // 设备级 AI 地址只作为旧数据兼容回退；新任务使用 task_id 派生的独立 stream key。
   const aiUrl = taskAiUrl || pickAiPlayUrl(device);
   if (!aiUrl) {
-    return { url: videoUrl };
+    return {
+      url: videoUrl,
+      aiTask: taskStream.selected,
+      aiTaskOptions: taskStream.options,
+    };
   }
   if (aiUrl === videoUrl) {
     return { url: aiUrl, aiTask: taskStream.selected, aiTaskOptions: taskStream.options };
@@ -708,6 +712,8 @@ export interface GbChannelPlayUrlResult {
   fallbackUrl?: string | null;
   preferAi?: boolean;
   pendingAiUrl?: string | null;
+  aiTask?: CameraStreamInfo;
+  aiTaskOptions?: CameraStreamInfo[];
 }
 
 /** 加载国标通道对应的 device 表记录（含 ai_http_stream） */
@@ -742,6 +748,7 @@ export async function resolveGbChannelPlayUrls(
     enableAi?: boolean;
     synced?: MonitorTreeDeviceNode | null;
     wvpUrl?: string | null;
+    preferredTaskId?: number;
   },
 ): Promise<GbChannelPlayUrlResult> {
   const enableAi = options?.enableAi ?? false;
@@ -763,10 +770,14 @@ export async function resolveGbChannelPlayUrls(
     return { url: wvpUrl };
   }
 
-  const aiPick = await pickDirectPlayUrls(synced as DirectStreamFields, true);
+  const aiPick = await pickDirectPlayUrls(
+    synced as DirectStreamFields,
+    true,
+    options?.preferredTaskId,
+  );
   const aiUrl = aiPick.url?.trim() || null;
   if (!aiUrl || aiUrl === wvpUrl) {
-    return { url: wvpUrl };
+    return { url: wvpUrl, aiTask: aiPick.aiTask, aiTaskOptions: aiPick.aiTaskOptions };
   }
 
   // 国标虚拟设备无 live 原始流，必须 WVP 点播；AI 地址仅算法任务推流后后台升级
@@ -774,6 +785,8 @@ export async function resolveGbChannelPlayUrls(
     return {
       url: wvpUrl,
       pendingAiUrl: aiUrl,
+      aiTask: aiPick.aiTask,
+      aiTaskOptions: aiPick.aiTaskOptions,
     };
   }
 
@@ -783,6 +796,8 @@ export async function resolveGbChannelPlayUrls(
       url: aiUrl,
       fallbackUrl: wvpUrl,
       preferAi: true,
+      aiTask: aiPick.aiTask,
+      aiTaskOptions: aiPick.aiTaskOptions,
     };
   }
 
@@ -790,11 +805,13 @@ export async function resolveGbChannelPlayUrls(
     return {
       url: wvpUrl,
       pendingAiUrl: aiUrl,
+      aiTask: aiPick.aiTask,
+      aiTaskOptions: aiPick.aiTaskOptions,
     };
   }
 
   // WVP 点播失败时不回退 DB 占位 /live|/ai/gb28181_*，交由播放器内再次 WVP 点播
-  return { url: null };
+  return { url: null, aiTask: aiPick.aiTask, aiTaskOptions: aiPick.aiTaskOptions };
 }
 
 export interface DialogPlayerOpenOptions {
@@ -828,6 +845,8 @@ export async function openDeviceInDialogPlayer(
 
     const cleanRecord = sanitizeGbRecordStreams(record);
     let pendingAiUrl: string | null = null;
+    let gbAiTask: CameraStreamInfo | undefined;
+    let gbAiTaskOptions: CameraStreamInfo[] = [];
     if (enableAi) {
       const resolved = await resolveGbChannelPlayUrls(sipDeviceId, channelId, {
         enableAi: true,
@@ -837,6 +856,8 @@ export async function openDeviceInDialogPlayer(
       if (pending && !isGb28181LivePlaceholderStreamUrl(pending)) {
         pendingAiUrl = pending;
       }
+      gbAiTask = resolved.aiTask;
+      gbAiTaskOptions = resolved.aiTaskOptions ?? [];
     }
 
     // 国标原始流固定由 DialogPlayer 内 WVP 点播，禁止传入 DB 占位 http_stream
@@ -851,6 +872,9 @@ export async function openDeviceInDialogPlayer(
       _pendingAiUrl: pendingAiUrl,
       _enableAi: enableAi,
       _forceGbWvp: true,
+      _taskId: gbAiTask?.task_id,
+      _taskOptions: gbAiTaskOptions,
+      _aiSourceUrl: gbAiTask?.ai_http_stream || gbAiTask?.ai_rtmp_stream || '',
     });
     return true;
   }
@@ -859,7 +883,8 @@ export async function openDeviceInDialogPlayer(
 
   await ensureDirectRtspPlayReady(record.id);
 
-  const { url, fallbackUrl, preferAi, pendingAiUrl } = await pickDirectPlayUrls(record, enableAi);
+  const { url, fallbackUrl, preferAi, pendingAiUrl, aiTask, aiTaskOptions } =
+    await pickDirectPlayUrls(record, enableAi);
   if (!url) return false;
 
   // 不覆盖 http_stream/ai_http_stream：弹窗内切换“启用 AI”须靠设备原始字段重新解析，
@@ -872,6 +897,9 @@ export async function openDeviceInDialogPlayer(
     _preferAi: preferAi ?? false,
     _pendingAiUrl: pendingAiUrl ?? null,
     _enableAi: enableAi,
+    _taskId: aiTask?.task_id,
+    _taskOptions: aiTaskOptions ?? [],
+    _aiSourceUrl: aiTask?.ai_http_stream || aiTask?.ai_rtmp_stream || '',
   });
   return true;
 }
@@ -905,15 +933,21 @@ export function buildTaskStreamDialogRecord(
     toTaskStreamPlayUrl(stream.pusher_rtmp_url);
   const aiUrl = toTaskStreamPlayUrl(stream.ai_http_stream) || toTaskStreamPlayUrl(stream.ai_rtmp_stream);
   if (!rawUrl && !aiUrl) return null;
+  const displayName = stream.task_name
+    ? `${stream.device_name} · ${stream.task_name}`
+    : stream.device_name;
   return {
     id: stream.device_id,
-    name: stream.device_name,
+    name: displayName,
     http_stream: rawUrl ?? '',
     ai_http_stream: aiUrl ?? '',
     _resolvedUrl: enableAi ? aiUrl || rawUrl : rawUrl || aiUrl,
     _fallbackUrl: enableAi && aiUrl && rawUrl ? rawUrl : null,
     _preferAi: !!(enableAi && aiUrl),
     _enableAi: enableAi,
+    _taskId: stream.task_id,
+    _taskName: stream.task_name,
+    _aiSourceUrl: stream.ai_http_stream || stream.ai_rtmp_stream || '',
   };
 }
 

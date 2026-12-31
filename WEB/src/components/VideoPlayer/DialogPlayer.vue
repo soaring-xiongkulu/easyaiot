@@ -79,8 +79,25 @@
                 <Checkbox v-model:checked="enableAi" />
                 <span class="monitor-dialog__ai-toggle-text">启用 AI</span>
               </label>
+              <a-select
+                v-if="showTaskSelector"
+                :value="state.taskId"
+                size="small"
+                class="monitor-dialog__task-select"
+                :options="taskSelectOptions"
+                :dropdown-style="{ zIndex: props.zIndex + 50 }"
+                @change="handleTaskStreamChange"
+              />
             </div>
             <div class="monitor-dialog__video-bar-right">
+              <Button
+                v-if="enableAi && state.record?._taskId && state.currentUrl"
+                size="small"
+                class="monitor-dialog__copy-btn"
+                @click="handleCopyStreamUrl"
+              >
+                复制流地址
+              </Button>
               <span class="monitor-dialog__status-chip" :class="playStatusClass">{{ playStatusText }}</span>
             </div>
           </div>
@@ -92,7 +109,7 @@
               :playUrl="state.currentUrl"
               :hasAudio="!!talkProtocol"
               :vodMode="state.vodMode"
-              :fill-video="!state.vodMode"
+              :fill-video="false"
               :ai-with-fallback="!state.vodMode && !!state.fallbackUrl"
               @stream-error="handleStreamError"
             />
@@ -118,12 +135,14 @@
 
 <script lang="ts" setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue';
-import { Spin, Checkbox } from 'ant-design-vue';
+import { Spin, Checkbox, Button, Select as ASelect } from 'ant-design-vue';
 import { useModalInner } from '@/components/Modal';
 import BasicModal from '@/components/Modal/src/BasicModal.vue';
 import Jessibuca from '@/components/Player/module/jessibuca.vue';
 import { Icon } from '@/components/Icon';
 import { useMessage } from '@/hooks/web/useMessage';
+import { copyText } from '@/utils/copyTextToClipboard';
+import { getDeviceTaskStreams, type CameraStreamInfo } from '@/api/device/algorithm_task';
 import { controlPTZ, callOnvifPreset, deleteOnvifPreset, queryOnvifPresets, setOnvifPreset } from '@/api/device/camera';
 import {
   addGbPreset,
@@ -149,6 +168,7 @@ import {
   pickDirectPlayUrls,
   resolveGbChannelPlayUrls,
   schedulePendingAiStreamUpgrade,
+  setPreferredAiTaskForDevice,
 } from '@/views/camera/utils/devicePlay';
 import { isVodPlaybackUrl } from '@/utils/alertRecord';
 import {
@@ -189,9 +209,12 @@ const state = reactive({
   presets: [] as PresetItem[],
   presetLoading: false,
   record: null as Record<string, any> | null,
+  taskOptions: [] as CameraStreamInfo[],
+  taskId: null as number | null,
 });
 
 let aiFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+let taskOptionsRequestSeq = 0;
 
 function clearAiFallbackTimer() {
   if (aiFallbackTimer != null) {
@@ -276,6 +299,15 @@ const showControlPanel = computed(() => supportsMonitorControl(state.record, sta
 const showEnableAiToggle = computed(
   () => !state.vodMode && !!state.record && !enableAiReloading.value,
 );
+const showTaskSelector = computed(
+  () => !state.vodMode && enableAi.value && state.taskOptions.length > 1,
+);
+const taskSelectOptions = computed(() =>
+  state.taskOptions.map((task) => ({
+    value: task.task_id,
+    label: task.task_name || `任务 ${task.task_id}`,
+  })),
+);
 const modalTitle = computed(() => (state.vodMode ? '录像回放' : state.deviceName || '视频监控'));
 const streamLabel = computed(() => {
   if (state.vodMode) return '录像回放';
@@ -309,10 +341,56 @@ async function resolveLivePlayUrls(record: Record<string, any>) {
     return resolveGbChannelPlayUrls(sipDeviceId, channelId, {
       enableAi: enableAi.value,
       synced: record,
+      preferredTaskId: record._taskId ? Number(record._taskId) : undefined,
     });
   }
 
-  return pickDirectPlayUrls(record, enableAi.value);
+  return pickDirectPlayUrls(
+    record,
+    enableAi.value,
+    record._taskId ? Number(record._taskId) : undefined,
+  );
+}
+
+function syncTaskState(
+  record: Record<string, any> | null,
+  resolved?: {
+    aiTask?: CameraStreamInfo;
+    aiTaskOptions?: CameraStreamInfo[];
+  },
+) {
+  if (resolved?.aiTaskOptions?.length) {
+    state.taskOptions = resolved.aiTaskOptions;
+  } else if (Array.isArray(record?._taskOptions)) {
+    state.taskOptions = record._taskOptions;
+  }
+  const taskId = resolved?.aiTask?.task_id ?? (record?._taskId ? Number(record._taskId) : null);
+  state.taskId = taskId ?? null;
+  if (record && resolved?.aiTask) {
+    record._taskId = resolved.aiTask.task_id;
+    record._taskName = resolved.aiTask.task_name;
+    record._aiSourceUrl = resolved.aiTask.ai_http_stream || resolved.aiTask.ai_rtmp_stream || '';
+  }
+}
+
+async function loadTaskOptionsForRecord(record: Record<string, any>) {
+  if (!record?._taskId) return;
+  const deviceId = String(record.id ?? '').trim();
+  if (!deviceId) return;
+  const requestSeq = ++taskOptionsRequestSeq;
+  try {
+    const response = await getDeviceTaskStreams(deviceId);
+    if (requestSeq !== taskOptionsRequestSeq || state.record !== record) return;
+    const list = Array.isArray(response) ? response : ((response as any)?.data ?? []);
+    if (Array.isArray(list) && list.length) {
+      state.taskOptions = list;
+      if (!state.taskId) {
+        state.taskId = Number(record._taskId);
+      }
+    }
+  } catch {
+    /* 保留已有任务选项 */
+  }
 }
 
 async function applyResolvedStream(
@@ -322,8 +400,11 @@ async function applyResolvedStream(
     fallbackUrl?: string | null;
     preferAi?: boolean;
     pendingAiUrl?: string | null;
+    aiTask?: CameraStreamInfo;
+    aiTaskOptions?: CameraStreamInfo[];
   },
 ) {
+  syncTaskState(record, resolved);
   if (!resolved.url || isGb28181LivePlaceholderStreamUrl(resolved.url)) {
     createMessage.warning(
       enableAi.value ? '该设备暂无 AI 流或原始流播放地址' : '该设备暂无可播放地址',
@@ -352,10 +433,11 @@ async function applyResolvedStream(
 
 function triggerPlayerFillResize() {
   const run = () => {
-    const inst = jessibucaRef.value?.jessibuca;
-    if (!inst || !jessibucaRef.value?.playing) return;
+    const player = jessibucaRef.value;
+    const inst = player?.jessibuca;
+    if (!inst || !player?.playing) return;
     try {
-      inst.setScaleMode?.(0);
+      inst.setScaleMode?.(player.getScaleMode?.() ?? 1);
       inst.resize?.();
     } catch {
       /* 播放器尚未就绪 */
@@ -402,6 +484,31 @@ async function reloadStreamForAiToggle() {
 
 function handleEnableAiChange() {
   void reloadStreamForAiToggle();
+}
+
+async function handleTaskStreamChange(taskId: number) {
+  const record = state.record;
+  if (!record || state.vodMode) return;
+  setPreferredAiTaskForDevice(record.id, taskId);
+  record._taskId = taskId;
+  const matched = state.taskOptions.find((item) => item.task_id === taskId);
+  if (matched) {
+    record._taskName = matched.task_name;
+    record._aiSourceUrl = matched.ai_http_stream || matched.ai_rtmp_stream || '';
+  }
+  state.playLoading = true;
+  try {
+    const resolved = await resolveLivePlayUrls(record);
+    await applyResolvedStream(record, resolved);
+  } finally {
+    state.playLoading = false;
+  }
+}
+
+function handleCopyStreamUrl() {
+  const url = String(state.record?._aiSourceUrl || state.currentUrl || '').trim();
+  if (!url) return;
+  copyText(url, '画框流地址已复制');
 }
 
 let skipEnableAiWatch = false;
@@ -478,6 +585,7 @@ async function loadStream(record: Record<string, any>) {
 
   if (preResolvedUrl && !isGb28181LivePlaceholderStreamUrl(preResolvedUrl)) {
     state.playLoading = false;
+    syncTaskState(record);
     state.vodMode = record._forceVod === true || isVodPlaybackUrl(preResolvedUrl);
     state.fallbackUrl =
       recordFallback && !isGb28181LivePlaceholderStreamUrl(recordFallback) ? recordFallback : null;
@@ -586,7 +694,10 @@ async function handleModalOpen(record: Record<string, any>) {
     isVodPlaybackUrl(String(record._resolvedUrl ?? record.http_stream ?? ''));
   skipEnableAiWatch = true;
   enableAi.value = record._enableAi !== false;
+  taskOptionsRequestSeq += 1;
   state.record = record;
+  state.taskOptions = Array.isArray(record._taskOptions) ? record._taskOptions : [];
+  state.taskId = record._taskId ? Number(record._taskId) : null;
   state.deviceName = formatCameraDeviceLabel(record);
   state.vodMode = vod;
   state.nativeVodFailed = false;
@@ -595,6 +706,7 @@ async function handleModalOpen(record: Record<string, any>) {
 
   await handleStopTalk();
   await loadStream(record);
+  void loadTaskOptionsForRecord(record);
   skipEnableAiWatch = false;
   if (talkProtocol.value === 'onvif') {
     await onvifTalk.checkCapabilities();
@@ -758,6 +870,7 @@ async function handlePresetDelete(id: string | number) {
 
 function handleCancel() {
   clearAiFallbackTimer();
+  taskOptionsRequestSeq += 1;
   handleStopTalk();
   state.currentUrl = '';
   state.fallbackUrl = null;
@@ -765,6 +878,8 @@ function handleCancel() {
   state.playLoading = false;
   state.vodMode = false;
   state.record = null;
+  state.taskOptions = [];
+  state.taskId = null;
   closeModal();
   emit('cancel');
 }
@@ -1126,6 +1241,38 @@ function handleCancel() {
   :deep(.jessibuca-container) {
     width: 100% !important;
     height: 100% !important;
+  }
+}
+
+.monitor-dialog__task-select {
+  min-width: 150px;
+  max-width: 240px;
+
+  :deep(.ant-select-selector) {
+    background: rgba(255, 255, 255, 0.12) !important;
+    border-color: rgba(255, 255, 255, 0.35) !important;
+    color: #fff !important;
+  }
+
+  :deep(.ant-select-selection-item) {
+    color: #fff;
+  }
+
+  :deep(.ant-select-arrow) {
+    color: rgba(255, 255, 255, 0.65);
+  }
+}
+
+.monitor-dialog__copy-btn {
+  color: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.22);
+
+  &:hover,
+  &:focus {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.16);
+    border-color: rgba(255, 255, 255, 0.4);
   }
 }
 

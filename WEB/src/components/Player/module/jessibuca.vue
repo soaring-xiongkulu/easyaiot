@@ -394,8 +394,8 @@ export default {
       this.jessibuca.on("play", function () {
         _this.playing = true;
         _this.protectedRetries = 0; // 成功起播，重置续票重试计数
+        _this.jessibuca.setScaleMode(scaleMode);
         if (fill) {
-          _this.jessibuca.setScaleMode(scaleMode);
           _this.scheduleVodResize();
         }
       });
@@ -411,8 +411,8 @@ export default {
       //     _ts = ts;
       // });
       this.jessibuca.on("videoInfo", function (info) {
+        _this.jessibuca.setScaleMode(scaleMode);
         if (fill) {
-          _this.jessibuca.setScaleMode(scaleMode);
           _this.scheduleVodResize();
         }
       });
@@ -448,8 +448,8 @@ export default {
         this.playing = true;
         this.loaded = true;
         this.quieting = this.jessibuca.isMute();
+        this.jessibuca.setScaleMode(scaleMode);
         if (fill) {
-          this.jessibuca.setScaleMode(scaleMode);
           this.scheduleVodResize();
         }
       });
@@ -486,9 +486,11 @@ export default {
         if (this.playUrl !== originalPlayUrl || !this.jessibuca) return;
       }
       this.jessibuca.play(target);
-      if ((this.vodMode || this.fillVideo) && this.jessibuca) {
-        this.jessibuca.setScaleMode(0);
-        this.scheduleVodResize();
+      if (this.jessibuca) {
+        this.jessibuca.setScaleMode(this.getScaleMode());
+        if (this.vodMode || this.fillVideo) {
+          this.scheduleVodResize();
+        }
       }
     },
     // 受保护流报错(多为票据过期/连接被关)时：强制重新签发并重连，限次防死循环。
