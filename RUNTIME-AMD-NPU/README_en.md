@@ -8,6 +8,20 @@ RTSP → VAAPI hardware decode → HIP GPU preprocessing → ONNX Runtime VitisA
 
 Missing hardware capability fails fast: there is no fallback to CPU inference, software decode, or software encode. The CPU handles only YOLO post-processing (NMS / box decoding), alerts, and heartbeats.
 
+## Standalone deployment
+
+Copy `RUNTIME-AMD-NPU/` to the target machine and install the drivers, development packages and inference SDK described below. Install HIP on the system or place compatible libraries in this module’s `deps/rocm/lib/`. Put the Ryzen AI and XRT packages in `deps/packages/`.
+
+```bash
+./install_linux.sh deps
+./install_linux.sh preflight
+./install_linux.sh build
+```
+
+For systemd, prepare the model, edit the sample INI and run `./install_linux.sh install <task.ini> [task-name]`. The default prefix is `/opt/easyaiot/RUNTIME-AMD-NPU`. The installer copies module-local runtime libraries, labels and `models/*.onnx`. Keep an external `EASYAIOT_AMD_NPU_DEPS_DIR` accessible at runtime.
+
+For VIDEO, put the module beside VIDEO or use the installed prefix. From VIDEO run `EASYAIOT_RUNTIME_TARGET=amd-npu bash scripts/ensure_runtime_cpp.sh wire` and recreate the container. Place built-in ONNX models under the module’s `models/`. PT export requires Ultralytics and ONNX in VIDEO’s Python environment.
+
 ## Supported Hardware
 
 - SoC: AMD Ryzen AI Max+ 395 / Max 395 / Max 385 (Strix Halo)
@@ -32,6 +46,7 @@ Missing hardware capability fails fast: there is no fallback to CPU inference, s
 
 ```text
 RUNTIME-AMD-NPU/
+├── src/                           # module-local VAAPI codecs, HIP preprocessing, queue and event bus
 ├── config/
 │   ├── config.example.ini
 │   └── vaiml_config.json          # VAIML NPU config (optimize_level=2)
@@ -91,7 +106,7 @@ xrt_202620.2.26.89_24.04-amd64-npu.deb
 xrt_plugin.2.26.260102.59.release_24.04-amd64-amdxdna.deb
 ```
 
-The default directory is `../shuai/RAI_1.9_Linux_NPU_XRT`; override with `EASYAIOT_AMD_NPU_XRT_DEBS`. `./install_linux.sh deps` installs the XRT base / npu / amdxdna plugin packages automatically; `base-dev` is only needed for native development.
+The default directory is `deps/packages/RAI_1.9_Linux_NPU_XRT`; override with `EASYAIOT_AMD_NPU_XRT_DEBS`. `./install_linux.sh deps` installs the XRT base / npu / amdxdna plugin packages automatically; `base-dev` is only needed for native development.
 
 Verify:
 
@@ -104,7 +119,7 @@ sudo /opt/xilinx/xrt/bin/xrt-smi examine
 
 ### 1.4 Ryzen AI 1.9 C++ Runtime (VitisAI EP)
 
-Prepare `ryzen-ai-runtime_1.9.0-1_amd64.deb`, placed by default under `../shuai/`, or point to it with `EASYAIOT_AMD_NPU_RUNTIME_DEB`. The deb provides:
+Prepare `ryzen-ai-runtime_1.9.0-1_amd64.deb`, placed by default under `deps/packages/`, or point to it with `EASYAIOT_AMD_NPU_RUNTIME_DEB`. The deb provides:
 
 - `libonnxruntime.so.1.30.0`
 - `libonnxruntime_providers_vitisai.so`
@@ -143,8 +158,8 @@ Common environment variables:
 | `EASYAIOT_AMD_NPU_RYZENAI_ROOT` | Ryzen AI runtime root | `deps/ryzenai` |
 | `EASYAIOT_AMD_NPU_ORT_ROOT` | ONNX Runtime root | `deps/ryzenai/deployment` |
 | `EASYAIOT_AMD_NPU_VAIP_CONFIG` | NPU config file | `config/vaiml_config.json` |
-| `EASYAIOT_AMD_NPU_RUNTIME_DEB` | Ryzen AI runtime deb path | `../shuai/ryzen-ai-runtime_1.9.0-1_amd64.deb` |
-| `EASYAIOT_AMD_NPU_XRT_DEBS` | XRT deb directory | `../shuai/RAI_1.9_Linux_NPU_XRT` |
+| `EASYAIOT_AMD_NPU_RUNTIME_DEB` | Ryzen AI runtime deb path | `deps/packages/ryzen-ai-runtime_1.9.0-1_amd64.deb` |
+| `EASYAIOT_AMD_NPU_XRT_DEBS` | XRT deb directory | `deps/packages/RAI_1.9_Linux_NPU_XRT` |
 | `EASYAIOT_AMD_NPU_LIBPYTHON312` | Compatibility `libpython3.12` path | empty |
 | `EASYAIOT_AMD_NPU_DEVICE` | NPU device node | `/dev/accel/accel0` |
 | `EASYAIOT_AMD_NPU_VAAPI_DEVICE` | VAAPI render node | `/dev/dri/renderD128` |
@@ -215,7 +230,7 @@ EASYAIOT_RUNTIME_TARGET=amd-npu bash VIDEO/scripts/ensure_runtime_cpp.sh wire
 
 `ensure_runtime_cpp.sh` generates `.docker-compose.runtime.override.yaml` with these key settings (if the GPU runtime is also built on the same host, it is mounted as well):
 
-- Mounts: `RUNTIME-AMD-NPU` (read-only, config writable), `deps/ryzenai`, `/opt/xilinx/xrt`, `/home/AI600/rtamd-deps`, `/home/AI600/gufo/runtime`; plus `RUNTIME-AMD-GPU` when built
+- Mounts: the NPU module, writable `config/`, Ryzen AI and XRT. HIP uses system libraries or this module’s `deps/rocm/lib`.
 - Devices: `/dev/kfd`, `/dev/dri`, `/dev/accel/accel0`
 - Permissions: `security_opt: seccomp:unconfined`, `cap_add: IPC_LOCK`, `ulimits.memlock: -1`
 - Environment: `EASYAIOT_RUNTIME_TARGET=amd-npu`, `RUNTIME_AMD_NPU_BIN=/opt/easyaiot/RUNTIME-AMD-NPU/build/RUNTIME`, `RUNTIME_AMD_NPU_CONFIG_DIR`, `RUNTIME_AMD_NPU_CLASSES_PATH`, `RUNTIME_AMD_NPU_CONFIG_FILE`, `RUNTIME_AMD_NPU_CACHE_DIR`, `RUNTIME_AMD_NPU_DEVICE`, `EASYAIOT_AMD_NPU_DEPS_DIR` (dependency root), `EASYAIOT_AMD_NPU_RYZENAI_ROOT` / `RYZEN_AI_INSTALLATION_PATH` (Ryzen AI root), `XILINX_XRT`, `GPU_MAX_HW_QUEUES=1`

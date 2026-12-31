@@ -3,9 +3,14 @@ set -euo pipefail
 
 MODE="${1:-runtime}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BUILD_DIR="${EASYAIOT_AMD_NPU_BUILD_DIR:-$ROOT/build}"
 VAAPI_DEVICE="${EASYAIOT_AMD_NPU_VAAPI_DEVICE:-/dev/dri/renderD128}"
 NPU_DEVICE="${EASYAIOT_AMD_NPU_DEVICE:-/dev/accel/accel0}"
 DEPS_DIR="${EASYAIOT_AMD_NPU_DEPS_DIR:-$ROOT/deps}"
+if [[ -f "$DEPS_DIR/env.sh" ]]; then
+    # shellcheck disable=SC1091
+    source "$DEPS_DIR/env.sh"
+fi
 RYZENAI_ROOT="${EASYAIOT_AMD_NPU_RYZENAI_ROOT:-$DEPS_DIR/ryzenai}"
 ORT_ROOT="${EASYAIOT_AMD_NPU_ORT_ROOT:-$RYZENAI_ROOT/deployment}"
 
@@ -19,10 +24,6 @@ find_ort_lib_dir() {
     local dir
     for dir in "$ORT_ROOT/lib" "$ORT_ROOT/lib64" "$ORT_ROOT"; do
         if [[ -f "$dir/libonnxruntime.so" ]]; then
-            echo "$dir"
-            return 0
-        fi
-        if compgen -G "$dir/libonnxruntime.so.*" >/dev/null; then
             echo "$dir"
             return 0
         fi
@@ -80,7 +81,7 @@ fi
 
 GPU_INFO="$(rocminfo 2>&1 | grep -m1 -E 'Marketing Name:|Name:[[:space:]]+gfx' || true)"
 [[ -n "$GPU_INFO" ]] || fail "rocminfo 未识别到 AMD GPU"
-GFX_ARCH="${EASYAIOT_AMD_NPU_GFX_ARCH:-$(rocminfo 2>&1 | grep -oE 'gfx[0-9a-z]+' | head -n1)}"
+GFX_ARCH="${EASYAIOT_AMD_NPU_GFX_ARCH:-$(rocminfo 2>&1 | grep -oE 'gfx[0-9a-z]+' | head -n1 || true)}"
 [[ -n "$GFX_ARCH" ]] || fail "无法确定 AMD GPU 架构"
 ok "AMD iGPU: $GPU_INFO (arch=$GFX_ARCH)"
 
@@ -88,20 +89,20 @@ ok "AMD iGPU: $GPU_INFO (arch=$GFX_ARCH)"
 ok "XDNA NPU 设备: $NPU_DEVICE"
 if command -v xrt-smi >/dev/null 2>&1; then
     ok "xrt-smi: $(command -v xrt-smi)"
-elif [[ -x /opt/xilinx/xrt/bin/xrt-smi ]]; then
-    ok "xrt-smi: /opt/xilinx/xrt/bin/xrt-smi"
+elif [[ -x ${XILINX_XRT:-/opt/xilinx/xrt}/bin/xrt-smi ]]; then
+    ok "xrt-smi: ${XILINX_XRT:-/opt/xilinx/xrt}/bin/xrt-smi"
 else
     fail "未找到 xrt-smi；请先安装 RAI_1.9_Linux_NPU_XRT 中的 XRT deb 包"
 fi
-if ! compgen -G '/opt/xilinx/xrt/lib/libxrt_coreutil.so*' >/dev/null; then
-    fail "缺少 XRT 核心库 /opt/xilinx/xrt/lib/libxrt_coreutil.so"
+if ! compgen -G "${XILINX_XRT:-/opt/xilinx/xrt}/lib/libxrt_coreutil.so*" >/dev/null; then
+    fail "缺少 XRT 核心库 ${XILINX_XRT:-/opt/xilinx/xrt}/lib/libxrt_coreutil.so"
 fi
 ok "XRT 核心库通过"
 ORT_LIB_DIR="$(find_ort_lib_dir || true)"
 [[ -n "$ORT_LIB_DIR" ]] || fail "缺少 Ryzen AI ONNX Runtime 库 (libonnxruntime.so)；请执行 scripts/setup_ryzenai_runtime.sh 并放置 ryzen-ai-runtime_1.9.0-1_amd64.deb"
 ok "Ryzen AI ONNX Runtime: $ORT_LIB_DIR"
 if [[ -f "$ORT_LIB_DIR/libflexmlrt.so" ]] && \
-   LD_LIBRARY_PATH="$ORT_LIB_DIR:/opt/xilinx/xrt/lib:${LD_LIBRARY_PATH:-}" \
+   LD_LIBRARY_PATH="$ORT_LIB_DIR:${XILINX_XRT:-/opt/xilinx/xrt}/lib:${LD_LIBRARY_PATH:-}" \
    ldd "$ORT_LIB_DIR/libflexmlrt.so" 2>/dev/null | grep -q 'libpython3.12.so.1.0 => not found'; then
     fail "缺少 libpython3.12.so.1.0（Ubuntu 26.04 需提供该库，可设置 EASYAIOT_AMD_NPU_LIBPYTHON312 后重跑 deps）"
 fi
@@ -134,7 +135,7 @@ VAIP_CONFIG="$(find_vaip_config || true)"
 ok "NPU 配置文件: $VAIP_CONFIG"
 
 if [[ "$MODE" == "--build" ]]; then
-    for tool in g++ cmake pkg-config gcc; do
+    for tool in g++ cmake ctest pkg-config gcc; do
         command -v "$tool" >/dev/null 2>&1 || fail "缺少构建工具 $tool"
     done
     pkg-config --exists libavcodec libavformat libavutil \
@@ -148,7 +149,7 @@ if [[ "$MODE" == "--build" ]]; then
         || fail "缺少 vendored onnxruntime C++ 头文件"
     ok "构建依赖完整"
 else
-    [[ -x "$ROOT/build/RUNTIME" ]] || fail "未找到 $ROOT/build/RUNTIME，请先构建"
+    [[ -x "$BUILD_DIR/RUNTIME" ]] || fail "未找到 $BUILD_DIR/RUNTIME，请先构建"
     ok "RUNTIME 二进制就绪"
 fi
 

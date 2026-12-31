@@ -366,7 +366,7 @@ def remote_runtime_command(runtime_bin, ini_paths, target, models=None):
                 else '/etc/easyaiot/runtime-amd-npu/runtime.env'
             )
             checks.append(
-                f'if [ -r {shlex.quote(installed_env)} ]; then source {shlex.quote(installed_env)}; fi'
+                f'if [ -r {shlex.quote(installed_env)} ]; then set -a; source {shlex.quote(installed_env)}; set +a; fi'
             )
         checks.append(f'if [ -r {env_file} ]; then source {env_file}; fi')
 

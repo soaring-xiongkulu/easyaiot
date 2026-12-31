@@ -8,6 +8,20 @@ RTSP → VAAPI 硬解 → HIP GPU 预处理 → ONNX Runtime MIGraphX GPU 推理
 
 硬件链路缺失时直接失败，不回退 CPU 推理、软件解码或软件编码；CPU 只负责 YOLO 后处理（NMS / 框解码）、告警和心跳。GPU 推理与 VAAPI 编码在进程内互斥串行，避免 MIGraphX 与 VAAPI 并发冲突。
 
+## 单模块部署
+
+只需复制 `RUNTIME-AMD-GPU/`，在目标机按下文准备系统开发包、驱动和推理 SDK。GPU 使用本模块的 ORT、MIGraphX、ROCm 和 MIOpen。hipBLASLt 可以来自系统 ROCm 或下方指定的外部库目录。
+
+```bash
+./install_linux.sh deps
+./install_linux.sh preflight
+./install_linux.sh build
+```
+
+单机服务使用 `./install_linux.sh install <任务.ini> [任务名]`。默认安装到 `/opt/easyaiot/RUNTIME-AMD-GPU`，同时复制模块自带的运行库、类别文件和 `models/*.onnx`。自定义的 `EASYAIOT_AMD_DEPS_DIR` 需在运行时保持可访问。请先准备实际模型并按部署路径修改示例 INI。
+
+接入 VIDEO 时，将此模块放到 VIDEO 同级目录，或使用上述安装目录。在 VIDEO 目录执行 `EASYAIOT_RUNTIME_TARGET=amd bash scripts/ensure_runtime_cpp.sh wire` 后重建容器。内置 ONNX 权重可放在该模块的 `models/`；需要从 PT 导出时由 VIDEO 的 Python 环境提供 Ultralytics 和 ONNX。
+
 ## 适用硬件
 
 - SoC：AMD Ryzen AI Max+ 395 / Max 395 / Max 385（Strix Halo）
@@ -31,6 +45,7 @@ RTSP → VAAPI 硬解 → HIP GPU 预处理 → ONNX Runtime MIGraphX GPU 推理
 
 ```text
 RUNTIME-AMD-GPU/
+├── src/                           # 本模块独立维护的源码，包含 VAAPI 编解码、HIP 预处理、队列与事件总线
 ├── config/config.example.ini
 ├── deps/                          # 可通过 EASYAIOT_AMD_DEPS_DIR 指向已有目录（参考实机为 /home/AI600/rtamd-deps）
 │   ├── env.sh                     # setup 脚本自动生成

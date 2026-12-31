@@ -17,6 +17,8 @@ from app.utils.service_urls import minio_storage_enabled
 
 logger = logging.getLogger(__name__)
 
+SNAP_SPACE_BUCKET = "snap-space"
+
 
 def get_minio_client():
     """创建并返回带短连接超时、无自动重试的 MinIO 客户端。"""
@@ -77,7 +79,7 @@ def create_snap_space(space_name, save_mode=0, save_time=1, description=None, de
         # 生成唯一编号
         space_code = f"SPACE_{uuid.uuid4().hex[:8].upper()}"
         # 统一使用 snap-space bucket
-        bucket_name = "snap-space"
+        bucket_name = SNAP_SPACE_BUCKET
 
         # 数据库记录是管理端目录的事实来源；先提交，再尽力同步对象存储。
         snap_space = SnapSpace(
@@ -377,7 +379,7 @@ def sync_spaces_to_minio():
             }
 
         minio_client = get_minio_client()
-        bucket_name = "snap-space"
+        bucket_name = SNAP_SPACE_BUCKET
 
         if not minio_client.bucket_exists(bucket_name):
             minio_client.make_bucket(bucket_name)

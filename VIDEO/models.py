@@ -22,6 +22,14 @@ def utc_isoformat_z(dt):
     return u.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
 
 
+def utc_naive_to_shanghai_isoformat(dt):
+    """UTC naive（数据库存储口径）转东八区 ISO-8601，供包索引/抽样分析等 UTC 存库字段展示。"""
+    if dt is None:
+        return None
+    aware = dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+    return aware.astimezone(SHANGHAI_TZ).isoformat()
+
+
 def parse_shanghai_naive_to_utc_naive(dt):
     """将无时区 datetime 按 Asia/Shanghai 理解并转为数据库存储用的 UTC naive。"""
     if dt is None:
@@ -3638,6 +3646,239 @@ def ensure_algorithm_llm_tables(engine):
     except Exception as e:
         log.warning('ensure_algorithm_llm_tables: %s', e)
 
+
+class SnapCapturePolicy(db.Model):
+    """抓拍采集策略：global 为默认，node 行为节点覆盖（payload 为 JSON 文本）。
+
+    策略字段与盒子侧 capture-agent 的契约一致（见报告 6.1），
+    采集/上报频率、画质档位、限速、保留天数、相机 ONVIF 覆盖都放在 payload 里，
+    避免为每个可调项加一列。
+    """
+    __tablename__ = 'snap_capture_policy'
+
+    id = db.Column(db.BigInteger().with_variant(db.Integer, 'sqlite'), primary_key=True, autoincrement=True)
+    scope = db.Column(db.String(16), nullable=False, default='global', comment='作用域[global|node]')
+    node_id = db.Column(db.BigInteger().with_variant(db.Integer, 'sqlite'), nullable=True, index=True,
+                        comment='compute_node.id；global 行为空')
+    policy_version = db.Column(db.Integer, nullable=False, default=1, comment='版本号（盒子按版本号热加载）')
+    payload = db.Column(db.Text, nullable=True, comment='策略 JSON（采集/上报间隔、档位、限速、保留天数、相机覆盖）')
+    created_at = db.Column(db.DateTime, default=lambda: datetime.utcnow())
+    updated_at = db.Column(db.DateTime, default=lambda: datetime.utcnow(), onupdate=lambda: datetime.utcnow())
+
+    __table_args__ = (
+        db.UniqueConstraint('scope', 'node_id', name='uq_snap_capture_policy_scope_node'),
+    )
+
+
+class SnapPackage(db.Model):
+    """抓拍包索引：一个窗口一路一个 zip 包（事件/抽样帧为单对象单行）。
+
+    全量帧不逐张建 SnapImage，只在这里留一行包级元数据（第 7 章）：
+    690 万对象/天 → 万级包/天，这是图库分页与清理能撑住的前提。
+    """
+    __tablename__ = 'snap_package'
+
+    id = db.Column(db.BigInteger().with_variant(db.Integer, 'sqlite'), primary_key=True, autoincrement=True)
+    kind = db.Column(db.String(16), nullable=False, index=True, comment='帧类别[full|event|sample]')
+    node_id = db.Column(db.BigInteger().with_variant(db.Integer, 'sqlite'), nullable=False, index=True,
+                        comment='compute_node.id（盒子编号）')
+    device_id = db.Column(db.String(100), nullable=False, index=True, comment='设备ID')
+    space_code = db.Column(db.String(32), nullable=False, comment='对象前缀[snap-full|snap-event|snap-sample]')
+    bucket_name = db.Column(db.String(255), nullable=False, comment='对象存储 bucket')
+    object_key = db.Column(db.String(500), nullable=False, comment='包/图片对象路径')
+    manifest_key = db.Column(db.String(500), nullable=True, comment='manifest 对象路径（全量包）')
+    window_start = db.Column(db.DateTime, nullable=True, index=True, comment='数据窗口开始（UTC）')
+    window_end = db.Column(db.DateTime, nullable=True, index=True, comment='数据窗口结束（UTC）')
+    file_size = db.Column(db.BigInteger, nullable=True, default=0, comment='对象字节数')
+    expected_count = db.Column(db.Integer, nullable=False, default=0, comment='窗口应抓张数')
+    actual_count = db.Column(db.Integer, nullable=False, default=0, comment='实际入包张数')
+    missing_count = db.Column(db.Integer, nullable=False, default=0, comment='缺帧张数')
+    status = db.Column(db.String(16), nullable=False, default='uploading', index=True,
+                       comment='状态[uploading|ready|expired|failed]')
+    content_type = db.Column(db.String(100), nullable=True)
+    etag = db.Column(db.String(128), nullable=True)
+    sha256 = db.Column(db.String(64), nullable=True, comment='包校验和')
+    expires_at = db.Column(db.DateTime, nullable=True, index=True, comment='按保留天数计算的过期时间（UTC）')
+    created_at = db.Column(db.DateTime, default=lambda: datetime.utcnow())
+    updated_at = db.Column(db.DateTime, default=lambda: datetime.utcnow(), onupdate=lambda: datetime.utcnow())
+
+    __table_args__ = (
+        db.UniqueConstraint('bucket_name', 'object_key', name='uq_snap_package_bucket_object'),
+        db.Index('ix_snap_package_node_window', 'node_id', 'window_end'),
+        db.Index('ix_snap_package_device_window', 'device_id', 'window_end'),
+    )
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'kind': self.kind,
+            'node_id': self.node_id,
+            'device_id': self.device_id,
+            'space_code': self.space_code,
+            'bucket_name': self.bucket_name,
+            'object_key': self.object_key,
+            'manifest_key': self.manifest_key,
+            'window_start': utc_naive_to_shanghai_isoformat(self.window_start) if self.window_start else None,
+            'window_end': utc_naive_to_shanghai_isoformat(self.window_end) if self.window_end else None,
+            'file_size': self.file_size or 0,
+            'expected_count': self.expected_count or 0,
+            'actual_count': self.actual_count or 0,
+            'missing_count': self.missing_count or 0,
+            'status': self.status,
+            'content_type': self.content_type,
+            'etag': self.etag or '',
+            'sha256': self.sha256 or '',
+            'expires_at': utc_naive_to_shanghai_isoformat(self.expires_at) if self.expires_at else None,
+            'created_at': utc_naive_to_shanghai_isoformat(self.created_at) if self.created_at else None,
+        }
+
+
+class SnapSampleAnalysis(db.Model):
+    """抽样帧自动分析：一条抽样帧对应一条分析记录（package_id 唯一，重试原地更新）。
+
+    AI 侧只接收 image 推理任务并自行从 MinIO 拉图，这里保存任务号与最终状态，
+    便于前端在抽样帧列表里回看结论、失败重试。
+    """
+    __tablename__ = 'snap_sample_analysis'
+
+    id = db.Column(db.BigInteger().with_variant(db.Integer, 'sqlite'), primary_key=True, autoincrement=True)
+    package_id = db.Column(db.BigInteger().with_variant(db.Integer, 'sqlite'), nullable=False,
+                           unique=True, index=True, comment='snap_package.id（抽样帧）')
+    node_id = db.Column(db.BigInteger().with_variant(db.Integer, 'sqlite'), nullable=False, index=True)
+    device_id = db.Column(db.String(100), nullable=False, index=True)
+    object_key = db.Column(db.String(500), nullable=False, comment='抽样帧对象路径')
+    model_id = db.Column(db.Integer, nullable=True, comment='AI 模型 ID（0 表示默认模型）')
+    task_id = db.Column(db.String(64), nullable=True, comment='AI 推理任务 record_id')
+    status = db.Column(db.String(16), nullable=False, default='submitted', index=True,
+                       comment='状态[submitted|done|error]')
+    message = db.Column(db.String(500), nullable=True, comment='错误/说明')
+    created_at = db.Column(db.DateTime, default=lambda: datetime.utcnow())
+    updated_at = db.Column(db.DateTime, default=lambda: datetime.utcnow(), onupdate=lambda: datetime.utcnow())
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'package_id': self.package_id,
+            'node_id': self.node_id,
+            'device_id': self.device_id,
+            'object_key': self.object_key,
+            'model_id': self.model_id if self.model_id is not None else 0,
+            'task_id': self.task_id,
+            'status': self.status,
+            'message': self.message,
+            'created_at': utc_naive_to_shanghai_isoformat(self.created_at) if self.created_at else None,
+            'updated_at': utc_naive_to_shanghai_isoformat(self.updated_at) if self.updated_at else None,
+        }
+
+
+class ImageAnalysisBatch(db.Model):
+    """批量图片分析批次（二期）：一次图库多选或"设备 + 时间范围"展开对应一个批次。
+
+    推理走 AI 集群单图接口（/model/cluster/{model_id}/inference/run），
+    VIDEO 侧只负责选图展开、并发调度、重试与进度汇总，不重复加载模型。
+    """
+    __tablename__ = 'image_analysis_batch'
+
+    id = db.Column(db.BigInteger().with_variant(db.Integer, 'sqlite'), primary_key=True, autoincrement=True)
+    status = db.Column(db.String(16), nullable=False, default='pending', index=True,
+                       comment='状态[pending|running|completed|failed|cancelled]')
+    model_id = db.Column(db.Integer, nullable=False, comment='AI 模型 ID（推理入口 /model/cluster/{model_id}）')
+    model_service_id = db.Column(db.Integer, nullable=True, comment='AI 部署服务 ID（追溯展示）')
+    service_name = db.Column(db.String(128), nullable=True, comment='部署服务名（展示）')
+    input_mode = db.Column(db.String(16), nullable=False, default='objects',
+                           comment='选图方式[objects=图库多选|device_range=按设备与时间范围]')
+    filter_payload = db.Column(db.Text, nullable=True, comment='选图条件 JSON（设备/时间/来源）')
+    total = db.Column(db.Integer, nullable=False, default=0, comment='子项总数')
+    succeeded = db.Column(db.Integer, nullable=False, default=0, comment='成功数')
+    failed = db.Column(db.Integer, nullable=False, default=0, comment='失败数（含重试后仍失败）')
+    dead = db.Column(db.Integer, nullable=False, default=0, comment='重试耗尽置 dead 的条数')
+    concurrency = db.Column(db.Integer, nullable=False, default=4, comment='并发上限')
+    created_by = db.Column(db.String(64), nullable=True, comment='发起人')
+    error_message = db.Column(db.String(500), nullable=True, comment='批次级错误')
+    started_at = db.Column(db.DateTime, nullable=True, comment='开始时间（UTC）')
+    finished_at = db.Column(db.DateTime, nullable=True, comment='结束时间（UTC）')
+    created_at = db.Column(db.DateTime, default=lambda: datetime.utcnow())
+    updated_at = db.Column(db.DateTime, default=lambda: datetime.utcnow(), onupdate=lambda: datetime.utcnow())
+
+    def progress_percent(self) -> int:
+        if not self.total:
+            return 0
+        done = (self.succeeded or 0) + (self.failed or 0) + (self.dead or 0)
+        return int(round(done * 100.0 / self.total))
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'status': self.status,
+            'model_id': self.model_id,
+            'model_service_id': self.model_service_id,
+            'service_name': self.service_name,
+            'input_mode': self.input_mode,
+            'filter_payload': self.filter_payload,
+            'total': self.total or 0,
+            'succeeded': self.succeeded or 0,
+            'failed': self.failed or 0,
+            'dead': self.dead or 0,
+            'concurrency': self.concurrency or 4,
+            'progress': self.progress_percent(),
+            'created_by': self.created_by,
+            'error_message': self.error_message,
+            'started_at': utc_naive_to_shanghai_isoformat(self.started_at) if self.started_at else None,
+            'finished_at': utc_naive_to_shanghai_isoformat(self.finished_at) if self.finished_at else None,
+            'created_at': utc_naive_to_shanghai_isoformat(self.created_at) if self.created_at else None,
+            'updated_at': utc_naive_to_shanghai_isoformat(self.updated_at) if self.updated_at else None,
+        }
+
+
+class ImageAnalysisItem(db.Model):
+    """批量图片分析子项：一张图一行，记录尝试次数、标注图地址、结果 JSON 与失败原因。"""
+    __tablename__ = 'image_analysis_item'
+
+    id = db.Column(db.BigInteger().with_variant(db.Integer, 'sqlite'), primary_key=True, autoincrement=True)
+    batch_id = db.Column(db.BigInteger().with_variant(db.Integer, 'sqlite'), nullable=False, index=True,
+                         comment='image_analysis_batch.id')
+    bucket_name = db.Column(db.String(255), nullable=False, comment='对象存储 bucket')
+    object_name = db.Column(db.String(500), nullable=False, comment='图片对象路径')
+    filename = db.Column(db.String(255), nullable=True, comment='文件名（展示）')
+    device_id = db.Column(db.String(100), nullable=True, index=True, comment='设备ID')
+    captured_at = db.Column(db.DateTime, nullable=True, index=True, comment='抓拍时间（东八区墙钟）')
+    status = db.Column(db.String(16), nullable=False, default='pending', index=True,
+                       comment='状态[pending|running|done|dead|cancelled]')
+    attempts = db.Column(db.Integer, nullable=False, default=0, comment='已尝试次数')
+    detection_count = db.Column(db.Integer, nullable=True, comment='检测目标数')
+    annotated_url = db.Column(db.String(500), nullable=True, comment='标注图地址')
+    result_json_url = db.Column(db.String(500), nullable=True, comment='结果 JSON 地址')
+    error = db.Column(db.String(500), nullable=True, comment='最近一次失败原因')
+    started_at = db.Column(db.DateTime, nullable=True, comment='开始时间（UTC）')
+    finished_at = db.Column(db.DateTime, nullable=True, comment='结束时间（UTC）')
+    created_at = db.Column(db.DateTime, default=lambda: datetime.utcnow())
+    updated_at = db.Column(db.DateTime, default=lambda: datetime.utcnow(), onupdate=lambda: datetime.utcnow())
+
+    __table_args__ = (
+        db.UniqueConstraint('batch_id', 'object_name', name='uq_image_analysis_item_batch_object'),
+    )
+
+    def to_dict(self):
+        from app.utils.service_urls import shanghai_isoformat
+
+        return {
+            'id': self.id,
+            'batch_id': self.batch_id,
+            'bucket_name': self.bucket_name,
+            'object_name': self.object_name,
+            'filename': self.filename,
+            'device_id': self.device_id,
+            'captured_at': shanghai_isoformat(self.captured_at) if self.captured_at else None,
+            'status': self.status,
+            'attempts': self.attempts or 0,
+            'detection_count': self.detection_count,
+            'annotated_url': self.annotated_url,
+            'result_json_url': self.result_json_url,
+            'error': self.error,
+            'started_at': utc_naive_to_shanghai_isoformat(self.started_at) if self.started_at else None,
+            'finished_at': utc_naive_to_shanghai_isoformat(self.finished_at) if self.finished_at else None,
+            'created_at': utc_naive_to_shanghai_isoformat(self.created_at) if self.created_at else None,
+        }
 
 class AlgorithmTaskMergedGroup(db.Model):
     """算法任务合并流水线分组。

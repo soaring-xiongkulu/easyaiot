@@ -28,6 +28,7 @@ from app.utils.video_env import (
 )
 
 from app.blueprints import camera, alert, snap, playback, record, algorithm_task, stream_forward, face
+from app.blueprints import snap_package, image_analysis_batch
 
 _repo_root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 _lib_root = os.path.join(_repo_root, '.scripts', 'lib')
@@ -1326,6 +1327,16 @@ def create_app(start_background_tasks=None):
         print(f"❌ Snap Blueprint 注册失败: {str(e)}")
         import traceback
         traceback.print_exc()
+
+    try:
+        # 抓拍包空间（包索引/预览/导出/抽样分析）与图库批量分析：与 /video/snap 共用前缀
+        app.register_blueprint(snap_package.snap_package_bp, url_prefix='/video')
+        app.register_blueprint(image_analysis_batch.image_analysis_batch_bp, url_prefix='/video')
+        print(f"✅ Snap Package / Image Analysis Blueprint 注册成功")
+    except Exception as e:
+        print(f"❌ Snap Package / Image Analysis Blueprint 注册失败: {str(e)}")
+        import traceback
+        traceback.print_exc()
     
     try:
         app.register_blueprint(playback.playback_bp, url_prefix='/video/playback')
@@ -1726,6 +1737,80 @@ def create_app(start_background_tasks=None):
                 print(f'⚠️ 录像空间启动清理失败: {boot_record_err}')
         except Exception as e:
             print(f"❌ 启动空间自动清理任务失败: {str(e)}")
+            import traceback
+            traceback.print_exc()
+
+        # 抓拍包空间：包索引过期、桶生命周期校准、抽样帧扫描分析、批量分析批次续跑
+        try:
+            from app.services.camera_service import scheduler
+            from app.services.snap_package_service import expire_packages, scan_sample_objects
+            from app.services.snap_lifecycle_service import apply_snap_lifecycle
+            from app.services.image_analysis_batch_service import resume_interrupted_batches
+
+            def snap_package_expire_wrapper():
+                with app.app_context():
+                    return expire_packages()
+
+            scheduler.add_job(
+                snap_package_expire_wrapper,
+                'interval',
+                minutes=30,
+                id='expire_snap_packages',
+                replace_existing=True,
+                **_interval_job_kwargs,
+            )
+            print('✅ 抓拍包索引过期任务已启动（每 30 分钟执行）')
+
+            def snap_lifecycle_wrapper():
+                try:
+                    with app.app_context():
+                        result = apply_snap_lifecycle()
+                    if result.get('applied'):
+                        print('✅ 抓拍桶生命周期规则已下发/更新')
+                    return result
+                except Exception as exc:
+                    print(f'⚠️ 抓拍桶生命周期规则下发失败: {exc}')
+                    return None
+
+            scheduler.add_job(
+                snap_lifecycle_wrapper,
+                'interval',
+                hours=24,
+                id='apply_snap_lifecycle',
+                replace_existing=True,
+                **_interval_job_kwargs,
+            )
+            print('✅ 抓拍桶生命周期任务已启动（每 24 小时校准一次）')
+
+            def snap_sample_scan_wrapper():
+                with app.app_context():
+                    return scan_sample_objects()
+
+            scheduler.add_job(
+                snap_sample_scan_wrapper,
+                'interval',
+                minutes=30,
+                id='scan_snap_samples',
+                replace_existing=True,
+                **_interval_job_kwargs,
+            )
+            print('✅ 抽样帧扫描/自动分析任务已启动（每 30 分钟执行）')
+
+            def image_analysis_resume_wrapper():
+                with app.app_context():
+                    return resume_interrupted_batches()
+
+            scheduler.add_job(
+                image_analysis_resume_wrapper,
+                'interval',
+                minutes=5,
+                id='resume_image_analysis_batches',
+                replace_existing=True,
+                **_interval_job_kwargs,
+            )
+            print('✅ 批量图片分析批次续跑任务已启动（每 5 分钟执行）')
+        except Exception as e:
+            print(f"❌ 启动抓拍包空间相关任务失败: {str(e)}")
             import traceback
             traceback.print_exc()
 

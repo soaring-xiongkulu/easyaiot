@@ -1183,6 +1183,7 @@ Many intelligent IoT projects stall at deployment: <strong>full features won't f
   <li><strong>Alarm Recording</strong>: Supports automatic recording triggered by alarm events. When abnormal events are detected, relevant video clips are automatically recorded, providing a complete alarm evidence chain. Supports viewing, downloading, and management of alarm recordings</li>
   <li><strong>Alarm Events</strong>: Provides comprehensive alarm event management functionality, supporting real-time alarm event push, historical query, statistical analysis, event processing, and status tracking, achieving full lifecycle management of alarms</li>
   <li><strong>Video Playback</strong>: Supports fast retrieval and playback of historical recordings, providing convenient operations such as timeline positioning, variable speed playback, and keyframe jumping. Supports synchronized playback of multiple video streams, meeting event backtracking and analysis needs</li>
+  <li><strong>Alert review and AI analysis of gallery images</strong> — With scheduled snapshots from an edge device, operators can review images by camera and time to see where a person came from or where a vehicle went after an alert. They can export key images as evidence. To investigate a possible missed alert, operators can filter gallery images by device and time range and run AI analysis in batches, reducing manual review.</li>
 </ul>
 
 #### 🌐 IoT Capabilities

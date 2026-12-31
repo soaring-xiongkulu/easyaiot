@@ -274,6 +274,85 @@ class AmdComposeMountTest(unittest.TestCase):
         (gufo / 'rln8-hipblaslt-gfx1150-gfx1151' / 'lib').mkdir(parents=True)
         return script, gpu_module, npu_module, runtime_repo, deps, npu_deps, gufo
 
+    def test_amd_install_stages_an_independent_service(self):
+        for chip, prefix in (('GPU', 'EASYAIOT_AMD'), ('NPU', 'EASYAIOT_AMD_NPU')):
+            module = REPO_ROOT / f'RUNTIME-AMD-{chip}'
+            if not module.is_dir():
+                continue
+            with self.subTest(chip=chip), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                source = root / 'source' / module.name
+                for directory in ('config', 'systemd', 'models'):
+                    shutil.copytree(module / directory, source / directory)
+                shutil.copy2(module / 'install_linux.sh', source)
+                # 安装路径测试不访问真实设备、服务管理器或系统安装目录。
+                _write_executable(source / 'scripts' / ('amd_preflight.sh' if chip == 'GPU' else 'amd_npu_preflight.sh'))
+                _write_executable(source / 'output/RUNTIME')
+                libs = source / ('deps/ort/lib' if chip == 'GPU' else 'deps/ryzenai/deployment/lib')
+                libs.mkdir(parents=True)
+                (libs / 'libonnxruntime.so').touch()
+                (source / 'deps/env.sh').write_text(f'export LD_LIBRARY_PATH="{libs}"\n')
+                prefix_dir = root / 'installed' / module.name
+                env = {
+                    **os.environ,
+                    f'{prefix}_INSTALL_DIR': str(prefix_dir),
+                    f'{prefix}_CONFIG_DIR': str(root / 'tasks'),
+                    f'{prefix}_ENV_FILE': str(root / 'tasks/runtime.env'),
+                    f'{prefix}_BUILD_DIR': str(source / 'output'),
+                    f'{prefix}_SYSTEMD_DIR': str(root / 'units'),
+                    f'{prefix}_DEPS_DIR': str(source / 'deps'),
+                }
+                example = (source / 'config/config.example.ini').read_text()
+                ini = root / 'camera.ini'
+                ini.write_text(example)
+                subprocess.run(['bash', str(source / 'install_linux.sh'), 'install', str(ini), 'cam'],
+                               env=env, capture_output=True, check=True)
+                shutil.rmtree(source)
+                self.assertTrue(os.access(prefix_dir / 'bin/RUNTIME', os.X_OK))
+                self.assertTrue((prefix_dir / 'models/coco.names').is_file())
+                self.assertIn(f'{prefix_dir}/models/', (root / 'tasks/cam.ini').read_text())
+                installed_libs = prefix_dir / libs.relative_to(source)
+                self.assertTrue((installed_libs / 'libonnxruntime.so').is_file())
+                env_text = (root / 'tasks/runtime.env').read_text()
+                self.assertIn(str(installed_libs), env_text)
+                self.assertNotIn(str(source), env_text)
+                self.assertNotIn('export ', env_text)
+                unit = next((root / 'units').glob('*.service')).read_text()
+                self.assertIn(f'ExecStart={prefix_dir}/bin/RUNTIME', unit)
+                self.assertIn(f'EnvironmentFile={root}/tasks/runtime.env', unit)
+                if chip == 'NPU':
+                    self.assertTrue((prefix_dir / 'config/vaiml_config.json').is_file())
+
+    def test_amd_single_module_deployment(self):
+        for target, module, other, env_prefix in (
+            ('amd', 'RUNTIME-AMD-GPU', 'RUNTIME-AMD-NPU', 'RUNTIME_AMD'),
+            ('amd-npu', 'RUNTIME-AMD-NPU', 'RUNTIME-AMD-GPU', 'RUNTIME_AMD_NPU'),
+        ):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                script = root / 'VIDEO/scripts/ensure_runtime_cpp.sh'
+                script.parent.mkdir(parents=True)
+                shutil.copy2(VIDEO_DIR / 'scripts' / script.name, script)
+                module_dir = root / module
+                _write_executable(module_dir / 'bin/RUNTIME')
+                (module_dir / 'deps/ryzenai/deployment/lib').mkdir(parents=True)
+                (module_dir / 'deps/rocm/lib').mkdir(parents=True)
+                env = {**os.environ, 'HOME': tmp, 'EASYAIOT_ROOT': tmp, 'EASYAIOT_RUNTIME_TARGET': target}
+                subprocess.run(['bash', str(script)], check=True, env=env, capture_output=True)
+                override = (root / 'VIDEO/.docker-compose.runtime.override.yaml').read_text()
+                self.assertIn(f'{env_prefix}_BIN=/opt/easyaiot/{module}/bin/RUNTIME', override)
+                self.assertNotIn(other, override)
+                self.assertNotIn('/opt/easyaiot/RUNTIME:', override)
+                self.assertNotIn('WARNING', override)
+                if target == 'amd-npu':
+                    self.assertNotIn('rtamd-deps', override)
+                    self.assertIn(f'{module}/deps/rocm/lib:ro', override)
+                else:
+                    self.assertNotIn('ryzenai-deps', override)
+                env['EASYAIOT_RUNTIME_TARGET'] = 'amd' if target == 'amd-npu' else 'amd-npu'
+                result = subprocess.run(['bash', str(script), 'wire'], env=env, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+
     def test_amd_wire_mounts_gpu_and_npu_runtime_deps_and_devices(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -296,7 +375,7 @@ class AmdComposeMountTest(unittest.TestCase):
             self.assertIn(f'{npu_deps}:/opt/easyaiot/ryzenai-deps:ro', override)
             self.assertIn(f'{deps}:/opt/easyaiot/rtamd-deps:ro', override)
             self.assertIn(f'{gufo}:/opt/easyaiot/gufo-runtime:ro', override)
-            self.assertIn(f'{runtime_repo}:/opt/easyaiot/RUNTIME:ro', override)
+            self.assertNotIn(f'{runtime_repo}:/opt/easyaiot/RUNTIME:ro', override)
             self.assertIn('EASYAIOT_RUNTIME_TARGET=amd-npu', override)
             self.assertIn('RUNTIME_AMD_BIN=/opt/easyaiot/RUNTIME-AMD-GPU/build/RUNTIME', override)
             self.assertIn('RUNTIME_AMD_CONFIG_DIR=/opt/easyaiot/RUNTIME-AMD-GPU/config', override)

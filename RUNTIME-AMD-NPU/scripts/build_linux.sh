@@ -7,18 +7,15 @@ BUILD_TYPE="${CMAKE_BUILD_TYPE:-Release}"
 JOBS="${EASYAIOT_BUILD_JOBS:-$(nproc)}"
 VERSION="${RUNTIME_AMD_NPU_VERSION:-$(git -C "$ROOT" describe --always --dirty 2>/dev/null || echo dev)}"
 DEPS_DIR="${EASYAIOT_AMD_NPU_DEPS_DIR:-${ROOT}/deps}"
-RYZENAI_ROOT="${EASYAIOT_AMD_NPU_RYZENAI_ROOT:-${DEPS_DIR}/ryzenai}"
-ORT_ROOT="${EASYAIOT_AMD_NPU_ORT_ROOT:-${RYZENAI_ROOT}/deployment}"
-if [[ ! -f "${ORT_ROOT}/lib/libonnxruntime.so" && -f "${ORT_ROOT}/libonnxruntime.so" ]]; then
-    ORT_ROOT="${ORT_ROOT}"
-elif [[ ! -f "${ORT_ROOT}/lib/libonnxruntime.so" ]]; then
-    while IFS= read -r found; do
-        [[ -n "$found" ]] && { ORT_ROOT="$found"; break; }
-    done < <(find "${RYZENAI_ROOT}" "${DEPS_DIR}/ryzenai" /opt/amd -maxdepth 5 -type d -name deployment 2>/dev/null || true)
-fi
-
 export EASYAIOT_AMD_NPU_DEPS_DIR="$DEPS_DIR"
+if [[ -f "$DEPS_DIR/env.sh" ]]; then
+    # shellcheck disable=SC1091
+    source "$DEPS_DIR/env.sh"
+fi
+RYZENAI_ROOT="${EASYAIOT_AMD_NPU_RYZENAI_ROOT:-${DEPS_DIR}/ryzenai}"
 export EASYAIOT_AMD_NPU_RYZENAI_ROOT="$RYZENAI_ROOT"
+ORT_ROOT="${EASYAIOT_AMD_NPU_ORT_ROOT:-${RYZENAI_ROOT}/deployment}"
+export EASYAIOT_AMD_NPU_ORT_ROOT="$ORT_ROOT"
 bash "$ROOT/scripts/amd_npu_preflight.sh" --build
 
 gfx_arch="${EASYAIOT_AMD_NPU_GFX_ARCH:-}"
@@ -28,10 +25,12 @@ fi
 gfx_arch="${gfx_arch:-gfx1151}"
 
 cmake -S "$ROOT" -B "$BUILD_DIR" \
+    -UORT_LIBRARY \
     -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
     -DCMAKE_HIP_ARCHITECTURES="$gfx_arch" \
     -DORT_VITISAI_ROOT="$ORT_ROOT" \
     -DRUNTIME_VERSION_STR="$VERSION" \
+    -DAMD_HOST_TESTS_ONLY=OFF \
     -DBUILD_TESTING=ON
 cmake --build "$BUILD_DIR" --parallel "$JOBS"
 ctest --test-dir "$BUILD_DIR" --output-on-failure
@@ -48,10 +47,6 @@ ctest --test-dir "$BUILD_DIR" --output-on-failure
     echo "ort_root=$ORT_ROOT"
 } > "$BUILD_DIR/VERSION"
 
-if [[ -f "$DEPS_DIR/env.sh" ]]; then
-    # shellcheck disable=SC1091
-    source "$DEPS_DIR/env.sh"
-fi
 LD_VALUE="${LD_LIBRARY_PATH:-}"
 {
     echo "EASYAIOT_RUNTIME_TARGET=amd-npu"
@@ -60,6 +55,8 @@ LD_VALUE="${LD_LIBRARY_PATH:-}"
     echo "RUNTIME_AMD_NPU_CLASSES_PATH=$ROOT/models/coco.names"
     echo "EASYAIOT_AMD_NPU_DEPS_DIR=$DEPS_DIR"
     echo "EASYAIOT_AMD_NPU_RYZENAI_ROOT=$RYZENAI_ROOT"
+    echo "RUNTIME_AMD_NPU_CONFIG_FILE=${EASYAIOT_AMD_NPU_VAIP_CONFIG:-$ROOT/config/vaiml_config.json}"
+    echo "XILINX_XRT=${XILINX_XRT:-/opt/xilinx/xrt}"
     echo "RYZEN_AI_INSTALLATION_PATH=$RYZENAI_ROOT"
     echo "LD_LIBRARY_PATH=$LD_VALUE"
 } > "$ROOT/deploy.env"

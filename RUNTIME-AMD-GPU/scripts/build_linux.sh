@@ -13,6 +13,10 @@ if [[ ! -f "${ORT_ROOT}/lib/libonnxruntime.so" && -d "${ROOT}/3rdparty/onnxrunti
 fi
 
 export EASYAIOT_AMD_DEPS_DIR="$DEPS_DIR"
+if [[ -f "$DEPS_DIR/env.sh" ]]; then
+    # shellcheck disable=SC1091
+    source "$DEPS_DIR/env.sh"
+fi
 bash "$ROOT/scripts/amd_preflight.sh" --build
 
 gfx_arch="${EASYAIOT_AMD_GFX_ARCH:-}"
@@ -22,10 +26,12 @@ fi
 gfx_arch="${gfx_arch:-gfx1151}"
 
 cmake -S "$ROOT" -B "$BUILD_DIR" \
+    -UORT_LIBRARY \
     -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
     -DCMAKE_HIP_ARCHITECTURES="$gfx_arch" \
     -DORT_MIGRAPHX_ROOT="$ORT_ROOT" \
     -DRUNTIME_VERSION_STR="$VERSION" \
+    -DAMD_HOST_TESTS_ONLY=OFF \
     -DBUILD_TESTING=ON
 cmake --build "$BUILD_DIR" --parallel "$JOBS"
 ctest --test-dir "$BUILD_DIR" --output-on-failure
@@ -35,16 +41,12 @@ ctest --test-dir "$BUILD_DIR" --output-on-failure
     echo "arch=$(uname -m)"
     echo "build_mode=$BUILD_TYPE"
     echo "gfx_arch=$gfx_arch"
-    echo "source=RUNTIME-AMD"
+    echo "source=RUNTIME-AMD-GPU"
     echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "sdk=vaapi-hip-migraphx-onnxruntime-h264vaapi"
     echo "deps_dir=$DEPS_DIR"
 } > "$BUILD_DIR/VERSION"
 
-if [[ -f "$DEPS_DIR/env.sh" ]]; then
-    # shellcheck disable=SC1091
-    source "$DEPS_DIR/env.sh"
-fi
 LD_VALUE="${LD_LIBRARY_PATH:-}"
 {
     echo "EASYAIOT_RUNTIME_TARGET=amd"

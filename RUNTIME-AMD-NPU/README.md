@@ -8,6 +8,20 @@ RTSP → VAAPI 硬解 → HIP GPU 预处理 → ONNX Runtime VitisAI NPU 推理 
 
 硬件链路缺失时直接失败，不回退 CPU 推理、软件解码或软件编码；CPU 只负责 YOLO 后处理（NMS / 框解码）、告警和心跳。
 
+## 单模块部署
+
+只需复制 `RUNTIME-AMD-NPU/`，在目标机按下文准备系统开发包、驱动和推理 SDK。NPU 的 HIP 预处理仍需要 ROCm。使用系统 HIP 运行库或将兼容库放入本模块的 `deps/rocm/lib/`。Ryzen AI 和 XRT 安装包默认放在 `deps/packages/`。
+
+```bash
+./install_linux.sh deps
+./install_linux.sh preflight
+./install_linux.sh build
+```
+
+单机服务使用 `./install_linux.sh install <任务.ini> [任务名]`。默认安装到 `/opt/easyaiot/RUNTIME-AMD-NPU`，同时复制模块自带的运行库、类别文件和 `models/*.onnx`。自定义的 `EASYAIOT_AMD_NPU_DEPS_DIR` 需在运行时保持可访问。请先准备实际模型并按部署路径修改示例 INI。
+
+接入 VIDEO 时，将此模块放到 VIDEO 同级目录，或使用上述安装目录。在 VIDEO 目录执行 `EASYAIOT_RUNTIME_TARGET=amd-npu bash scripts/ensure_runtime_cpp.sh wire` 后重建容器。内置 ONNX 权重可放在该模块的 `models/`；需要从 PT 导出时由 VIDEO 的 Python 环境提供 Ultralytics 和 ONNX。
+
 ## 适用硬件
 
 - SoC：AMD Ryzen AI Max+ 395 / Max 395 / Max 385（Strix Halo）
@@ -32,6 +46,7 @@ RTSP → VAAPI 硬解 → HIP GPU 预处理 → ONNX Runtime VitisAI NPU 推理 
 
 ```text
 RUNTIME-AMD-NPU/
+├── src/                           # 本模块独立维护的源码，包含 VAAPI 编解码、HIP 预处理、队列与事件总线
 ├── config/
 │   ├── config.example.ini
 │   └── vaiml_config.json          # VAIML NPU 配置（optimize_level=2）
@@ -91,7 +106,7 @@ xrt_202620.2.26.89_24.04-amd64-npu.deb
 xrt_plugin.2.26.260102.59.release_24.04-amd64-amdxdna.deb
 ```
 
-默认目录为 `../shuai/RAI_1.9_Linux_NPU_XRT`，可通过 `EASYAIOT_AMD_NPU_XRT_DEBS` 指定。`./install_linux.sh deps` 会自动安装 XRT base / npu / amdxdna plugin；`base-dev` 仅做原生开发时需要。
+默认目录为 `deps/packages/RAI_1.9_Linux_NPU_XRT`，可通过 `EASYAIOT_AMD_NPU_XRT_DEBS` 指定。`./install_linux.sh deps` 会自动安装 XRT base / npu / amdxdna plugin；`base-dev` 仅做原生开发时需要。
 
 验证：
 
@@ -104,7 +119,7 @@ sudo /opt/xilinx/xrt/bin/xrt-smi examine
 
 ### 1.4 Ryzen AI 1.9 C++ runtime（VitisAI EP）
 
-准备 `ryzen-ai-runtime_1.9.0-1_amd64.deb`，默认放在 `../shuai/`，也可用 `EASYAIOT_AMD_NPU_RUNTIME_DEB` 指定路径。该 deb 提供：
+准备 `ryzen-ai-runtime_1.9.0-1_amd64.deb`，默认放在 `deps/packages/`，也可用 `EASYAIOT_AMD_NPU_RUNTIME_DEB` 指定路径。该 deb 提供：
 
 - `libonnxruntime.so.1.30.0`
 - `libonnxruntime_providers_vitisai.so`
@@ -143,8 +158,8 @@ cd RUNTIME-AMD-NPU
 | `EASYAIOT_AMD_NPU_RYZENAI_ROOT` | Ryzen AI runtime 根目录 | `deps/ryzenai` |
 | `EASYAIOT_AMD_NPU_ORT_ROOT` | ONNX Runtime 根目录 | `deps/ryzenai/deployment` |
 | `EASYAIOT_AMD_NPU_VAIP_CONFIG` | NPU 配置文件 | `config/vaiml_config.json` |
-| `EASYAIOT_AMD_NPU_RUNTIME_DEB` | Ryzen AI runtime deb 路径 | `../shuai/ryzen-ai-runtime_1.9.0-1_amd64.deb` |
-| `EASYAIOT_AMD_NPU_XRT_DEBS` | XRT deb 目录 | `../shuai/RAI_1.9_Linux_NPU_XRT` |
+| `EASYAIOT_AMD_NPU_RUNTIME_DEB` | Ryzen AI runtime deb 路径 | `deps/packages/ryzen-ai-runtime_1.9.0-1_amd64.deb` |
+| `EASYAIOT_AMD_NPU_XRT_DEBS` | XRT deb 目录 | `deps/packages/RAI_1.9_Linux_NPU_XRT` |
 | `EASYAIOT_AMD_NPU_LIBPYTHON312` | 兼容用 libpython3.12 路径 | 空 |
 | `EASYAIOT_AMD_NPU_DEVICE` | NPU 设备节点 | `/dev/accel/accel0` |
 | `EASYAIOT_AMD_NPU_VAAPI_DEVICE` | VAAPI 渲染节点 | `/dev/dri/renderD128` |
@@ -215,7 +230,7 @@ EASYAIOT_RUNTIME_TARGET=amd-npu bash VIDEO/scripts/ensure_runtime_cpp.sh wire
 
 `ensure_runtime_cpp.sh` 会生成 `.docker-compose.runtime.override.yaml` 并写入以下关键项（同机 GPU 运行时已编译时也会同时挂载）：
 
-- 挂载：`RUNTIME-AMD-NPU`（可选配置目录可写）、`deps/ryzenai`、`/opt/xilinx/xrt`、`/home/AI600/rtamd-deps`、`/home/AI600/gufo/runtime`；GPU 已编译时同时挂载 `RUNTIME-AMD-GPU`
+- 挂载：NPU 模块、可写的 `config/`、Ryzen AI 和 XRT。HIP 使用系统运行库或本模块的 `deps/rocm/lib`。
 - 设备：`/dev/kfd`、`/dev/dri`、`/dev/accel/accel0`
 - 权限：`security_opt: seccomp:unconfined`、`cap_add: IPC_LOCK`、`ulimits.memlock: -1`
 - 环境：`EASYAIOT_RUNTIME_TARGET=amd-npu`、`RUNTIME_AMD_NPU_BIN=/opt/easyaiot/RUNTIME-AMD-NPU/build/RUNTIME`、`RUNTIME_AMD_NPU_CONFIG_DIR`、`RUNTIME_AMD_NPU_CLASSES_PATH`、`RUNTIME_AMD_NPU_CONFIG_FILE`、`RUNTIME_AMD_NPU_CACHE_DIR`、`RUNTIME_AMD_NPU_DEVICE`、`EASYAIOT_AMD_NPU_DEPS_DIR`（依赖根）、`EASYAIOT_AMD_NPU_RYZENAI_ROOT` / `RYZEN_AI_INSTALLATION_PATH`（Ryzen AI 根）、`XILINX_XRT`、`GPU_MAX_HW_QUEUES=1`

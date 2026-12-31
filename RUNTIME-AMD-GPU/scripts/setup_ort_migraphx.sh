@@ -126,6 +126,7 @@ parts=(
     "${DEPS_DIR}/miopen/lib"
 )
 [[ -d "${DEPS_DIR}/rocm/lib/migraphx/lib" ]] && parts+=("${DEPS_DIR}/rocm/lib/migraphx/lib")
+if [[ -d /opt/rocm/lib ]]; then parts+=("/opt/rocm/lib"); fi
 if [[ -d "$GUFO_RUNTIME" ]]; then
     while IFS= read -r dir; do
         [[ -n "$dir" && -d "$dir/lib" ]] && parts+=("$dir/lib")
@@ -135,7 +136,6 @@ if [[ -d "$GUFO_RUNTIME" ]]; then
            -o -name '*gflags-*' -o -name '*-gcc-16.2.0-lib' \) 2>/dev/null | sort)
 fi
 joined="$(IFS=:; echo "${parts[*]}")"
-if [[ -n "${LD_LIBRARY_PATH:-}" ]]; then joined="${joined}:${LD_LIBRARY_PATH}"; fi
 cat > "$ENV_FILE" <<EOF
 export EASYAIOT_AMD_DEPS_DIR="${DEPS_DIR}"
 export LD_LIBRARY_PATH="${joined}"
@@ -153,7 +153,8 @@ if [[ ! -e "${DEPS_DIR}/rocm/lib/libmigraphx_c.so.3" &&
       ! -e "${DEPS_DIR}/rocm/lib/migraphx/lib/libmigraphx_c.so.3" ]]; then
     fail "依赖缺失: libmigraphx_c.so.3"
 fi
-if ! find "${parts[@]}" -maxdepth 1 -name 'libhipblaslt.so.1' 2>/dev/null | grep . >/dev/null; then
+if ! find "${parts[@]}" -maxdepth 1 -name 'libhipblaslt.so.1' 2>/dev/null | grep . >/dev/null &&
+   ! ldconfig -p 2>/dev/null | grep -F 'libhipblaslt.so.1 ' >/dev/null; then
     fail "未找到 libhipblaslt.so.1；请安装 ROCm hipBLASLt（gfx1151）或设置 EASYAIOT_AMD_GUFO_RUNTIME"
 fi
 log "依赖准备完成"

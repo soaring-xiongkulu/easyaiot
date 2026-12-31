@@ -40,6 +40,9 @@
         <Button type="primary" @click="handleSearch">查询</Button>
         <Button @click="handleSelectAll">{{ isAllSelected ? '取消全选' : '全选' }}</Button>
         <Button @click="handleRefresh">刷新</Button>
+        <Button @click="openBatchAnalysis">
+          批量分析{{ selectedRowKeys.length ? ` (${selectedRowKeys.length})` : '' }}
+        </Button>
         <Button
           type="primary"
           danger
@@ -58,7 +61,7 @@
         :loading="loading"
         :pagination="paginationProp"
         :row-selection="rowSelection"
-        :row-key="(record: SnapImage) => record.object_name"
+        row-key="id"
         size="middle"
         :scroll="{ y: 'calc(100vh - 360px)' }"
       >
@@ -90,6 +93,7 @@
           <template v-else-if="column.key === 'action'">
             <div class="row-actions">
               <Button type="link" size="small" @click="openPreview(record)">预览</Button>
+              <Button type="link" size="small" @click="openAnalysis(record)">分析</Button>
               <Button type="link" size="small" @click="handleDownload(record)">下载</Button>
               <Button type="link" size="small" danger @click="handleDelete(record)">删除</Button>
             </div>
@@ -122,6 +126,19 @@
         </div>
       </div>
     </BasicModal>
+
+    <SnapImageAnalysisModal
+      v-model:open="analysisOpen"
+      :image="analysisItem"
+      :image-url="analysisItem ? getImageUrl(analysisItem) : ''"
+    />
+
+    <SnapImageBatchAnalysisModal
+      v-model:open="batchOpen"
+      :space-id="spaceId"
+      :images="selectedImages"
+      @created="handleBatchCreated"
+    />
   </div>
 </template>
 
@@ -146,6 +163,8 @@ import {
   formatSnapImageSource,
   snapImageSourceColor,
 } from '@/views/camera/utils/snapImageSource';
+import SnapImageAnalysisModal from './SnapImageAnalysisModal.vue';
+import SnapImageBatchAnalysisModal from './SnapImageBatchAnalysisModal.vue';
 
 defineOptions({ name: 'SnapSpaceImageGallery' });
 
@@ -162,7 +181,7 @@ const columns: TableColumnsType<SnapImage> = [
   { title: '来源', key: 'source', width: 110 },
   { title: '大小', key: 'size', width: 100 },
   { title: '抓拍时间', key: 'time', width: 140 },
-  { title: '操作', key: 'action', width: 180, fixed: 'right' },
+  { title: '操作', key: 'action', width: 220, fixed: 'right' },
 ];
 
 const sourceOptions = SNAP_IMAGE_SOURCE_OPTIONS.map((item) => ({
@@ -185,12 +204,19 @@ const searchKeyword = ref('');
 const sourceFilter = ref<SnapImageSource | ''>('');
 const dateRange = ref<[string, string] | null>(null);
 const activeQuickDate = ref<QuickDateKey | ''>('');
-const selectedRowKeys = ref<string[]>([]);
+const selectedRowKeys = ref<number[]>([]);
 const page = ref(1);
 const pageSize = ref(20);
 const total = ref(0);
 const previewOpen = ref(false);
 const previewItem = ref<SnapImage | null>(null);
+const analysisOpen = ref(false);
+const analysisItem = ref<SnapImage | null>(null);
+const batchOpen = ref(false);
+
+const selectedImages = computed(() =>
+  imageList.value.filter((item) => selectedRowKeys.value.includes(item.id)),
+);
 
 const paginationProp = computed(() => {
   if (total.value === 0) return false;
@@ -210,7 +236,7 @@ const paginationProp = computed(() => {
 const rowSelection = computed(() => ({
   selectedRowKeys: selectedRowKeys.value,
   onChange: (keys: (string | number)[]) => {
-    selectedRowKeys.value = keys.map(String);
+    selectedRowKeys.value = keys.map(Number);
   },
 }));
 
@@ -276,6 +302,20 @@ function formatTime(timeStr?: string) {
 function openPreview(item: SnapImage) {
   previewItem.value = item;
   previewOpen.value = true;
+}
+
+function openAnalysis(item: SnapImage) {
+  analysisItem.value = item;
+  analysisOpen.value = true;
+}
+
+function openBatchAnalysis() {
+  batchOpen.value = true;
+}
+
+function handleBatchCreated() {
+  selectedRowKeys.value = [];
+  loadImageList();
 }
 
 async function loadImageList() {
@@ -344,7 +384,7 @@ const isAllSelected = computed(() => {
 function handleSelectAll() {
   selectedRowKeys.value = isAllSelected.value
     ? []
-    : imageList.value.map((item) => item.object_name);
+    : imageList.value.map((item) => item.id);
 }
 
 async function handleDownload(record: SnapImage) {
@@ -395,31 +435,31 @@ async function handleDownload(record: SnapImage) {
 }
 
 async function handleDelete(record: SnapImage) {
-  if (!props.spaceId) return;
-  try {
-    await deleteSnapImages(props.spaceId, [record.object_name]);
-    createMessage.success('删除成功');
-    if (previewItem.value?.object_name === record.object_name) {
-      previewOpen.value = false;
-      previewItem.value = null;
-    }
-    loadImageList();
-  } catch (error: unknown) {
-    console.error('删除失败', error);
-    createMessage.error('删除失败');
-  }
+  await deleteImages([record.id]);
 }
 
 async function handleBatchDelete() {
-  if (!props.spaceId || selectedRowKeys.value.length === 0) return;
+  await deleteImages(selectedRowKeys.value);
+}
+
+async function deleteImages(ids: number[]) {
+  if (!props.spaceId || ids.length === 0) return;
   try {
-    await deleteSnapImages(props.spaceId, selectedRowKeys.value);
-    createMessage.success(`成功删除 ${selectedRowKeys.value.length} 张图片`);
+    const result = await deleteSnapImages(props.spaceId, ids);
+    if (result.failed_count > 0) {
+      createMessage.warning(`成功删除 ${result.deleted_count} 张，${result.failed_count} 张删除失败`);
+    } else {
+      createMessage.success(`成功删除 ${result.deleted_count} 张图片`);
+    }
+    if (previewItem.value && ids.includes(previewItem.value.id)) {
+      previewOpen.value = false;
+      previewItem.value = null;
+    }
     selectedRowKeys.value = [];
-    loadImageList();
+    await loadImageList();
   } catch (error: unknown) {
-    console.error('批量删除失败', error);
-    createMessage.error('批量删除失败');
+    console.error('删除失败', error);
+    createMessage.error('删除失败');
   }
 }
 
