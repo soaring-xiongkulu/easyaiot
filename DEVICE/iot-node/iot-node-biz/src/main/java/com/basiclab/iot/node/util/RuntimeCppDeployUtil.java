@@ -261,6 +261,8 @@ public final class RuntimeCppDeployUtil {
                     "yolov8n-rk3576-int8.rknn", "rk3576_preflight.sh");
             case "rk3588" -> new HardwareRuntime("RUNTIME-RK3588", "rknn",
                     "yolov8n-rk3588-int8.rknn", "rk3588_preflight.sh");
+            case "sunrise5" -> new HardwareRuntime("RUNTIME-SUNRISE5", "bin",
+                    "yolov8_640x640_nv12.bin", "sunrise5_preflight.sh");
             case "bm1684" -> new HardwareRuntime("RUNTIME-BM1684", "bmodel",
                     "yolov8n-bm1684.bmodel", "bm1684_preflight.sh");
             case "bm1688" -> new HardwareRuntime("RUNTIME-BM1688", "bmodel",
@@ -294,6 +296,9 @@ public final class RuntimeCppDeployUtil {
                             cann="${bin%/*}/cann_env.sh"
                             if [ ! -r "$cann" ]; then cann="$root/scripts/cann_env.sh"; fi
                             source "$cann" && load_cann_env && "$bin" --check-device 0 >&2 || exit 1
+                            ;;
+                        RUNTIME-SUNRISE5)
+                            export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:/usr/hobot/lib"
                             ;;
                     esac
                 """);
