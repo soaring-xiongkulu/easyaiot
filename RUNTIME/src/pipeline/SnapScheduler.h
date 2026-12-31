@@ -40,6 +40,10 @@ private:
     bool cronDue(std::time_t now, std::string& slotKey);
     bool ensureCapture(size_t idx);
     bool grabFrame(size_t idx, cv::Mat& out);
+    /** ONVIF/HTTP 快照优先取帧，失败返回 false 由调用方回退 RTSP */
+    bool fetchSnapshot(size_t idx, cv::Mat& out);
+    /** 未启用 AI 时的落盘存证，返回图片路径（失败返回空） */
+    std::string saveEvidenceFrame(size_t idx, const cv::Mat& frame);
     void processDevice(size_t idx, const cv::Mat& frame);
 
     Config& config_;
@@ -50,6 +54,7 @@ private:
     std::string lastSlot_;
     std::time_t lastIntervalFire_{0};
     std::vector<cv::VideoCapture> caps_;
+    std::vector<int> snapshotFailures_;
     std::atomic<int> frameId_{0};
 };
 

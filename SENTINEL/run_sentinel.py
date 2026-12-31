@@ -246,6 +246,13 @@ def collect_metrics(level: Optional[str] = None) -> Dict[str, Any]:
     cluster_mode = False
     nfs_mount_root = ''
     nfs_mount_ready = False
+    # V1 带宽指标：容量/实发/应用层额度/补传积压（只读，取不到就留空，不影响心跳）
+    try:
+        from bandwidth_probe import collect_bandwidth
+        bandwidth = collect_bandwidth()
+    except Exception as e:
+        logger.debug('带宽指标采集跳过: %s', e)
+        bandwidth = {}
     metrics = {
         'cpuPercent': cpu,
         'memPercent': round(mem.percent, 2),
@@ -255,7 +262,9 @@ def collect_metrics(level: Optional[str] = None) -> Dict[str, Any]:
         'diskUsedBytes': disk.used,
         'diskTotalBytes': disk.total,
         'activeTasks': active_tasks,
-        'bandwidthMbps': 0,
+        'bandwidth': bandwidth,
+        # 兼容旧控制面字段（Mbps）：取实际发送速率，取不到则为 0
+        'bandwidthMbps': round((bandwidth.get('txKbps') or 0) / 1000.0, 3),
         'gpuInfo': get_gpu_info(),
         'workloads': workloads,
     }

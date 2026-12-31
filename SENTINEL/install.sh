@@ -18,6 +18,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INSTALL_DIR="${INSTALL_DIR:-/opt/easyaiot/sentinel-agent}"
 SERVICE_NAME="${SERVICE_NAME:-easyaiot-sentinel-agent}"
+# 抓拍采集 Agent（ONVIF 快照路径；全量/事件/抽样三类帧）
+SNAP_SERVICE_NAME="${SNAP_SERVICE_NAME:-easyaiot-snap-capture-agent}"
+SNAP_LISTEN_PORT="${SNAP_LISTEN_PORT:-9171}"
 PYTHON="${PYTHON:-python3}"
 if command -v "$PYTHON" >/dev/null 2>&1; then
   PYTHON="$(command -v "$PYTHON")"
@@ -47,6 +50,10 @@ service_unit_file() {
   echo "/etc/systemd/system/${SERVICE_NAME}.service"
 }
 
+snap_unit_file() {
+  echo "/etc/systemd/system/${SNAP_SERVICE_NAME}.service"
+}
+
 service_installed() {
   [ -f "$(service_unit_file)" ]
 }
@@ -71,6 +78,11 @@ cmd_start() {
     sudo systemctl status "${SERVICE_NAME}" --no-pager -l 2>&1 | head -20 >&2 || true
     exit 1
   fi
+  if [ -f "$(snap_unit_file)" ]; then
+    sudo systemctl enable "${SNAP_SERVICE_NAME}" >/dev/null 2>&1 || true
+    sudo systemctl start "${SNAP_SERVICE_NAME}" || true
+    echo "==> 抓拍采集 ${SNAP_SERVICE_NAME}: $(sudo systemctl is-active "${SNAP_SERVICE_NAME}" 2>/dev/null || true)"
+  fi
 }
 
 cmd_stop() {
@@ -80,6 +92,9 @@ cmd_stop() {
   fi
   echo "==> 停止 ${SERVICE_NAME}"
   sudo systemctl stop "${SERVICE_NAME}" 2>&1 || true
+  if [ -f "$(snap_unit_file)" ]; then
+    sudo systemctl stop "${SNAP_SERVICE_NAME}" 2>&1 || true
+  fi
   echo "SERVICE_OK: ${SERVICE_NAME} 已停止"
 }
 
@@ -95,6 +110,10 @@ cmd_restart() {
     echo "SERVICE_FAIL: ${SERVICE_NAME} 重启失败" >&2
     sudo systemctl status "${SERVICE_NAME}" --no-pager -l 2>&1 | head -20 >&2 || true
     exit 1
+  fi
+  if [ -f "$(snap_unit_file)" ]; then
+    sudo systemctl restart "${SNAP_SERVICE_NAME}" || true
+    echo "==> 抓拍采集 ${SNAP_SERVICE_NAME}: $(sudo systemctl is-active "${SNAP_SERVICE_NAME}" 2>/dev/null || true)"
   fi
 }
 
@@ -137,8 +156,13 @@ sync_agent_sources() {
     "$resolved_script_dir/camera_access.py" \
     "$resolved_script_dir/media_manager.py" "$resolved_script_dir/mqtt_manager.py" \
     "$resolved_script_dir/workload_manager.py" \
+    "$resolved_script_dir/snap_capture_agent.py" \
     "$resolved_script_dir/requirements.txt" "$resolved_script_dir/agent.env.example" \
     "$resolved_script_dir/install.sh" "$resolved_install_dir/"
+  if [ -d "$SCRIPT_DIR/snap_capture" ]; then
+    sudo rm -rf "$resolved_install_dir/snap_capture"
+    sudo cp -a "$SCRIPT_DIR/snap_capture" "$resolved_install_dir/"
+  fi
   if [ -d "$SCRIPT_DIR/sentinel" ]; then
     sudo rm -rf "$resolved_install_dir/sentinel"
     sudo cp -a "$SCRIPT_DIR/sentinel" "$resolved_install_dir/"
@@ -176,6 +200,13 @@ cmd_clean() {
     echo "==> systemd 单元已移除"
   else
     echo "==> systemd 单元不存在，跳过"
+  fi
+  if [ -f "$(snap_unit_file)" ]; then
+    sudo systemctl stop "${SNAP_SERVICE_NAME}" 2>&1 || true
+    sudo systemctl disable "${SNAP_SERVICE_NAME}" 2>&1 || true
+    sudo rm -f "$(snap_unit_file)"
+    sudo systemctl daemon-reload
+    echo "==> 抓拍采集单元已移除"
   fi
   if [ -d "$INSTALL_DIR" ]; then
     sudo rm -rf "$INSTALL_DIR"
@@ -436,6 +467,28 @@ UNIT
 
   sudo systemctl daemon-reload
   echo "==> systemd 单元已写入: $(service_unit_file)"
+
+  # 抓拍采集 Agent：ONVIF 快照取帧 + 单路一包 + 限速上传（仅标准库依赖）
+  cat <<UNIT | sudo tee "$(snap_unit_file)" > /dev/null
+[Unit]
+Description=EasyAIoT Snap Capture Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=${resolved_install_dir}/agent.env
+Environment=SNAP_CAPTURE_HOST=0.0.0.0
+Environment=SNAP_CAPTURE_PORT=${SNAP_LISTEN_PORT}
+ExecStart=${PYTHON} ${resolved_install_dir}/snap_capture_agent.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  sudo systemctl daemon-reload
+  echo "==> 抓拍采集单元已写入: $(snap_unit_file)"
 
   cmd_start
 

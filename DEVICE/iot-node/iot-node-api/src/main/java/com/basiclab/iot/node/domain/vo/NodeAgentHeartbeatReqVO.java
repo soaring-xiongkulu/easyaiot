@@ -48,6 +48,9 @@ public class NodeAgentHeartbeatReqVO {
     @Schema(description = "带宽 Mbps")
     private BigDecimal bandwidthMbps;
 
+    @Schema(description = "带宽结构化指标（容量/实发/应用层额度/补传积压）")
+    private Map<String, Object> bandwidth;
+
     @Schema(description = "活跃任务数")
     private Integer activeTasks;
 

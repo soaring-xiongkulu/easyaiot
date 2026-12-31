@@ -11,6 +11,8 @@ import com.basiclab.iot.node.domain.vo.NodeMediaRemoteDeployRespVO;
 import com.basiclab.iot.node.domain.vo.NodePortCheckRespVO;
 import com.basiclab.iot.node.domain.vo.NodeMetricTrendReqVO;
 import com.basiclab.iot.node.domain.vo.NodeMetricTrendRespVO;
+import com.basiclab.iot.node.domain.vo.NodeBandwidthTrendReqVO;
+import com.basiclab.iot.node.domain.vo.NodeBandwidthTrendRespVO;
 import com.basiclab.iot.common.core.aop.TenantIgnore;
 import com.basiclab.iot.node.domain.vo.PlatformAgentBootstrapRespVO;
 import com.basiclab.iot.node.domain.vo.PlatformHostRespVO;
@@ -92,6 +94,12 @@ public class ComputeNodeController {
     @Operation(summary = "获得节点指标趋势（按节点分序列）")
     public CommonResult<NodeMetricTrendRespVO> getMetricTrend(@Valid NodeMetricTrendReqVO reqVO) {
         return success(computeNodeService.getMetricTrend(reqVO));
+    }
+
+    @GetMapping("/bandwidth-trend")
+    @Operation(summary = "获得节点带宽负载曲线（容量/实发/档位/补传积压）")
+    public CommonResult<NodeBandwidthTrendRespVO> getBandwidthTrend(@Valid NodeBandwidthTrendReqVO reqVO) {
+        return success(computeNodeService.getBandwidthTrend(reqVO));
     }
 
     @PostMapping("/test-ssh")

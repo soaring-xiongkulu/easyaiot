@@ -305,6 +305,64 @@ export const getNodeMetricTrend = async (params?: {
   return { series: [] };
 };
 
+export interface NodeBandwidthTrendPointVO {
+  collectedAt?: number | string;
+  uplinkTotalKbps?: number;
+  txKbps?: number;
+  availableKbps?: number;
+  poolKbps?: number;
+  tier?: number;
+  tierName?: string;
+  p2MeanKbps?: number;
+  p3RateKbps?: number;
+  backfillBytes?: number;
+}
+
+export interface NodeBandwidthTrendVO {
+  nodeId?: number;
+  nodeName?: string;
+  host?: string;
+  uplinkDev?: string;
+  uplinkTotalKbps?: number;
+  txKbps?: number;
+  availableKbps?: number;
+  poolKbps?: number;
+  tier?: number;
+  tierName?: string;
+  p3RateKbps?: number;
+  backfillBytes?: number;
+  collectedAt?: number | string;
+  points: NodeBandwidthTrendPointVO[];
+}
+
+/** 节点带宽负载曲线（窄表 edge_bandwidth_metric，60 秒一个点） */
+export const getNodeBandwidthTrend = async (params: {
+  nodeId: number;
+  minutes?: number;
+  maxPoints?: number;
+}): Promise<NodeBandwidthTrendVO> => {
+  const res = await commonApi('get', Api.Node + '/bandwidth-trend', {
+    params: {
+      nodeId: params.nodeId,
+      minutes: params.minutes ?? 60,
+      maxPoints: params.maxPoints ?? 120,
+    },
+    errorMessageMode: 'none',
+  });
+  const empty: NodeBandwidthTrendVO = { points: [] };
+  if (res && typeof res === 'object') {
+    const r = res as Record<string, unknown>;
+    if (Array.isArray(r.points)) {
+      return r as unknown as NodeBandwidthTrendVO;
+    }
+    const wrapped = r.data as Record<string, unknown> | undefined;
+    if (wrapped && Array.isArray(wrapped.points)) {
+      return wrapped as unknown as NodeBandwidthTrendVO;
+    }
+  }
+  return empty;
+};
+
 export const testNodeSsh = (id: number) => {
   return commonApi('post', `${Api.Node}/test-ssh?id=${id}`);
 };

@@ -376,6 +376,33 @@ export const NODE_DETAIL = {
   tabSentinel: 'Sentinel 哨兵',
 } as const;
 
+/** 节点详情「带宽负载」区块 */
+export const NODE_BANDWIDTH = {
+  section: '带宽负载',
+  hint: '容量取自盒子上行整形配置（tc root rate），实发为网卡实际发送；档位与补传积压来自端侧整形运行态。',
+  capacity: '上行容量',
+  tx: '当前实发',
+  tier: '整形档位',
+  backfill: '补传积压',
+  capacityHint: (dev?: string) => (dev ? `网卡 ${dev}` : '未上报网卡'),
+  txHint: (percent?: number | null) =>
+    percent == null ? '占容量 —' : `占容量 ${percent.toFixed(1)}%`,
+  tierHint: (poolKbps?: number | null) =>
+    poolKbps == null ? '端侧整形未上报' : `总池 ${(poolKbps / 1000).toFixed(1)} Mbps`,
+  tierValue: (tier?: number | null, name?: string | null) => {
+    if (tier == null && !name) return '—';
+    if (name) return name;
+    return `档位 ${tier}`;
+  },
+  backfillHint: (rateKbps?: number | null) =>
+    rateKbps == null ? '补传未运行' : `补传速率 ${(rateKbps / 1000).toFixed(1)} Mbps`,
+  empty: '暂无带宽采样数据。节点 Agent 上线并启用上行整形后，每 60 秒上报一个采样点。',
+  seriesCapacity: '容量',
+  seriesTx: '实发',
+  seriesAvailable: '可用额度',
+  refreshHint: (time: string) => `最近采样 ${time}`,
+} as const;
+
 /** Sentinel 组件 / 可调度能力面板文案 */
 export const SENTINEL_TERM = {
   title: '节点组件哨兵（Sentinel）',
