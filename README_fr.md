@@ -86,12 +86,15 @@ La plateforme comprend notamment les modules <strong>WEB, APP, DEVICE, EDGE, SEN
 | **Rockchip RK3568** | `RUNTIME-RK3568` ; INT8 `.rknn` | NPU monocœur, décodage matériel MPP, prétraitement RGA, exécution autonome par manifeste local | Déploiements massifs à faible coût et faible consommation ; commerces, résidences, entrepôts — alertes locales même hors ligne |
 | **Rockchip RK3576** | `RUNTIME-RK3576` ; INT8 `.rknn` | NPU double cœur, décodage matériel MPP, prétraitement RGA, inférence parallèle sur deux cœurs | Équilibre performance/consommation pour l'analyse multi-flux sur un boîtier ; commerces, campus, lignes de production |
 | **Rockchip RK3588** | `RUNTIME-RK3588` ; INT8 `.rknn` | NPU triple cœur 6 TOPS, encodage/décodage 8K, double Ethernet et extension cellulaire | Boîtiers edge hautes performances ; campus, industrie, transport et sites mobiles avec boucle vidéo locale |
+| **D-Robotics RDK X5** (Sunrise 5) | `RUNTIME-SUNRISE5` ; INT8 `.bin` | Décodage matériel VPU (H.264/H.265), inférence BPU (`libdnn`, YOLOv8 NV12), encodage matériel VPU H.264, push RTMP | Détection locale en temps réel sur boîtiers edge RDK X5 ; robotique, éducation et scénarios visuels compacts à faible consommation, validé sur matériel réel |
 | **Sophgo BM1684** | `RUNTIME-BM1684` ; `.bmodel` | Décodage matériel Sophon VPU, prétraitement BMCV, inférence BMRuntime | Réutilisation des parc BM1684 existants ; analyse temps réel multi-flux à haut débit en salle serveur et sur campus |
 | **Sophgo BM1688 / CV186X** | `RUNTIME-BM1688` ; `.bmodel` compilé monocœur | VPU + VPSS/BMCV + TPU double cœur, zéro-copie prioritaire, mémoire bornée, multi-modèles | Boîtiers edge compacts à faible consommation ; exploitation sans surveillance prolongée en commerce, industrie et énergie |
 | **Ascend 310B** (310B1 / 310B4) | `RUNTIME-ASCEND-310B` ; `.om` | Décodage matériel DVPP, prétraitement VPC/AIPP, inférence AscendCL, plusieurs modèles par flux | Nœuds edge localisés à faible consommation ; analyse vidéo intelligente, résidences et campus — coût et contrôle maîtrisés |
 | **Ascend 310P1** | `RUNTIME-ASCEND-310P` ; `.om` | Décodage matériel DVPP, détection VDEC avec repli logiciel FFmpeg, plusieurs OM par flux | Cartes d'inférence et serveurs edge localisés ; analyse temps réel multi-flux en campus et industrie |
 | **Atlas 300V** (Ascend310P4) | `RUNTIME-ASCEND-310P` ; cible dédiée `ascend300v` + `.om` | Adapté au Phytium D2000 / Kylin V10 ARM64 ; runtime seul, plateforme sur un boîtier et cluster | Projets de localisation et de conformité ; administration, énergie, industrie, sites en réseau isolé ; validé sur matériel réel avec 984 images et zéro erreur |
 | **Atlas 300I Duo** (deux Ascend310P3) | `RUNTIME-ASCEND-300I-DUO` ; `.om` | Carte unique à deux puces, répartition par alternance, un processus par puce, réutilisation des OM Ascend310P3 | Exploite les deux puces d'une même carte ; déploiements haute densité en campus, usines, commerces et stations-service |
+| **HiSilicon Hi3519DV500** | `RUNTIME-HI3519DV500` ; SVP INT8 `.om` | Décodage matériel MPP (H.264/H.265), mise à l'échelle VPSS + AIPP, inférence NPU SVP, encodage matériel MPP VENC H.264, push RTMP | Analyse vidéo edge HiSilicon domestique ; sites de sécurité et d'industrie IPC/NVR, validé sur matériel réel sans erreur |
+| **HiSilicon Hi3516DV500** | `RUNTIME-HI3516DV500` ; SVP INT8 `.om` | Décodage matériel MPP (H.264/H.265), mise à l'échelle VPSS + AIPP, inférence NPU SVP, encodage matériel MPP VENC H.264, push RTMP | Boîtiers edge HiSilicon économiques ; partage la chaîne d'outils et de conversion avec le Hi3519DV500, validé sur matériel réel sans erreur |
 | **NVIDIA GPU** (RTX 2080 Ti / 3090 / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA` ; TensorRT `.engine` | Décodage matériel NVDEC, prétraitement CUDA fusionné, TensorRT + CUDA Graph | Mise à niveau de serveurs/postes GPU existants ; inférence multi-flux à haute puissance et haute précision, déploiement privé |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack ; `.engine` TensorRT construit sur le boîtier | Pipeline local `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` | Robotique, drones, inspection mobile et sites à réseau faible ; données confinées au boîtier, faible latence, tolérance aux coupures |
 | **AMD GPU** (Radeon / Ryzen AI iGPU) | `RUNTIME-AMD-GPU` ; ONNX (MIGraphX EP) | Décodage matériel VAAPI, prétraitement GPU HIP, inférence GPU MIGraphX, encodage matériel VAAPI, push RTMP | Analyse vidéo locale en temps réel sur iGPU/GPU AMD existants ; stations de travail Ryzen AI et nœuds edge AMD GPU |
@@ -147,7 +150,7 @@ Puis ouvrez <code>https://&lt;IP-serveur&gt;:8888</code> — compte par défaut 
 Tout vert ? C’est plié — plus simple que vous ne le craigniez. Allez prendre un café plus tôt.
 </p>
 
-### 🧩 edge : autonome / cluster × générique / RK3568 / RK3576 / RK3588 / BM1684 / BM1688 (CV186X) / Ascend 310B / 310P1 / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson / AMD GPU / AMD Ryzen AI NPU
+### 🧩 edge : autonome / cluster × générique / RK3568 / RK3576 / RK3588 / D-Robotics RDK X5 (Sunrise 5) / BM1684 / BM1688 (CV186X) / Ascend 310B / 310P1 / Atlas 300V / Atlas 300I DUO / HiSilicon Hi3519DV500 / Hi3516DV500 / NVIDIA / NVIDIA Jetson / AMD GPU / AMD Ryzen AI NPU
 
 ![Architecture cloud-edge et gestion des tâches](.image/iframe5.png)
 
@@ -1481,7 +1484,7 @@ EasyAIoT comprend notamment WEB, APP, DEVICE, EDGE, SENTINEL, VIDEO, RTC, AI, MO
 <tr>
 <td style="padding: 15px; border: 1px solid #e0e0e0; vertical-align: top;"><strong>Module MODEL-CONVERTER</strong></td>
 <td style="padding: 15px; border: 1px solid #e0e0e0; line-height: 1.8; color: #444;">
-  AI appelle la chaîne d’outils indépendante de la cible sélectionnée. Le module couvre RK3588, BM1684, BM1688, Ascend 310B, 310P1, Atlas 300V et Atlas 300I DUO, NVIDIA et OpenVINO. VIDEO sélectionne les poids enregistrés compatibles avec le runtime de la puce.
+  AI appelle la chaîne d’outils indépendante de la cible sélectionnée. Le module couvre RK3588, D-Robotics RDK X5 (Sunrise 5), BM1684, BM1688, Ascend 310B, 310P1, Atlas 300V et Atlas 300I DUO, HiSilicon Hi3519DV500/Hi3516DV500, NVIDIA et OpenVINO. VIDEO sélectionne les poids enregistrés compatibles avec le runtime de la puce.
 </td>
 </tr>
 <tr>

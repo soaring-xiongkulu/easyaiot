@@ -86,12 +86,15 @@ EasyAIoT 以统一数据与事件底座贯通现场设备、边缘执行、平�
 | **瑞芯微 RK3568** | `RUNTIME-RK3568`；INT8 `.rknn` | 单核 NPU、MPP 硬解、RGA 预处理，本地清单独立运行 | 低成本、低功耗海量布点；门店、社区、仓库等断网仍可本地告警 |
 | **瑞芯微 RK3576** | `RUNTIME-RK3576`；INT8 `.rknn` | 双核 NPU、MPP 硬解、RGA 预处理，支持双核并行推理 | 性能与功耗平衡，单盒多路分析；零售、园区、产线边缘升级 |
 | **瑞芯微 RK3588** | `RUNTIME-RK3588`；INT8 `.rknn` | 6 TOPS 三核 NPU、8K 编解码、双网口与蜂窝扩展 | 高性能边缘一体机；园区、工业、交通和移动点位，视频本地闭环 |
+| **地瓜机器人 RDK X5**（Sunrise 5） | `RUNTIME-SUNRISE5`；INT8 `.bin` | VPU 硬解（H.264/H.265）、BPU 推理（`libdnn`，NV12 YOLOv8）、VPU H.264 硬编、RTMP 推流 | 地瓜 RDK X5 边缘盒子本地实时检测；机器人、教育与小型低功耗视觉场景，已通过实机验证 |
 | **算能 BM1684** | `RUNTIME-BM1684`；`.bmodel` | Sophon VPU 硬解、BMCV 预处理、BMRuntime 推理 | 存量 BM1684 设备利旧，机房/园区多路高吞吐实时分析 |
 | **算能 BM1688 / CV186X** | `RUNTIME-BM1688`；单核编译 `.bmodel` | VPU + VPSS/BMCV + 双核 TPU，零拷贝优先、有界内存、多模型 | 低功耗高密度边缘盒子；门店、工业、能源等长期无人值守场景 |
 | **昇腾 310B**（310B1 / 310B4） | `RUNTIME-ASCEND-310B`；`.om` | DVPP 硬解、VPC/AIPP 预处理、AscendCL 推理，每路可挂多模型 | 国产化低功耗边缘节点；智能视频分析、社区/园区，兼顾成本与可控 |
 | **昇腾 310P1** | `RUNTIME-ASCEND-310P`；`.om` | DVPP 硬解、VDEC 探测与 FFmpeg 软解回退，每路支持多 OM | 国产化推理卡/边缘服务器；园区、制造多路实时分析 |
 | **Atlas 300V**（Ascend310P4） | `RUNTIME-ASCEND-310P`；`ascend300v` 独立目标 + `.om` | 适配飞腾 D2000 / 银河麒麟 V10 ARM64，支持单机运行时、单盒平台与集群 | 信创与国产化刚需场景；政企、能源、工业、隔离网络点位，实机验证 984 帧零错误 |
 | **Atlas 300I Duo**（双 Ascend310P3） | `RUNTIME-ASCEND-300I-DUO`；`.om` | 单卡双芯片轮询分配、每芯片独立进程、复用 310P3 OM | 充分利用单卡双芯算力；园区、工厂、门店、加油站等高密度部署 |
+| **海思 Hi3519DV500** | `RUNTIME-HI3519DV500`；SVP INT8 `.om` | MPP 硬解（H.264/H.265）、VPSS 等比缩放 + AIPP、SVP NPU 推理、MPP VENC H.264 硬编、RTMP 推流 | 国产海思边缘视频分析；安防与行业 IPC/NVR 点位，实机验证解码、推理、编码、推流零错误 |
+| **海思 Hi3516DV500** | `RUNTIME-HI3516DV500`；SVP INT8 `.om` | MPP 硬解（H.264/H.265）、VPSS 等比缩放 + AIPP、SVP NPU 推理、MPP VENC H.264 硬编、RTMP 推流 | 成本敏感的海思国产化边缘视觉盒子；与 Hi3519DV500 共用工具链与转换链路，实机验证零错误 |
 | **NVIDIA GPU**（RTX 2080 Ti / 3090 / 4090 D / 5060 Ti） | `RUNTIME-NVIDIA`；TensorRT `.engine` | NVDEC 硬解、CUDA 融合预处理、TensorRT + CUDA Graph | 存量 GPU 服务器/工作站升级；高算力、高精度多路推理与私有化部署 |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack；盒端构建 TensorRT `.engine` | `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` 本机流水线 | 机器人、无人机、移动巡检与弱网现场；数据不出盒、低时延、耐断网 |
 | **AMD GPU**（Ryzen AI Max+ 395 / Max 395 / Max 385，Radeon 8060S / 8050S） | `RUNTIME-AMD-GPU`；ONNX（MIGraphX EP） | VAAPI 硬解、HIP GPU 预处理、MIGraphX GPU 推理、VAAPI 硬编、RTMP 推流 | 利用 AMD iGPU/GPU 存量算力做本地实时视频分析；锐龙 AI 工作站与 AMD GPU 边缘节点 |
@@ -147,7 +150,7 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 绿灯齐了就收工——比你想的轻松，今天可以提前喝杯咖啡了。
 </p>
 
-### 🧩 edge：单体 / 集群 × 通用主机 / RK3568 / RK3576 / RK3588 / BM1684 / BM1688（CV186X）/ 昇腾 310B / 310P1 / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson / AMD GPU / AMD Ryzen AI NPU
+### 🧩 edge：单体 / 集群 × 通用主机 / RK3568 / RK3576 / RK3588 / 地瓜 RDK X5（Sunrise 5）/ BM1684 / BM1688（CV186X）/ 昇腾 310B / 310P1 / Atlas 300V / Atlas 300I DUO / 海思 Hi3519DV500 / Hi3516DV500 / NVIDIA / NVIDIA Jetson / AMD GPU / AMD Ryzen AI NPU
 
 ![云边端协同架构与任务管理方式](.image/iframe5.png)
 
@@ -1663,7 +1666,7 @@ EasyAIoT 由 WEB、APP、DEVICE、EDGE、SENTINEL、VIDEO、RTC、AI、MODEL-CON
 <tr>
 <td style="padding: 15px; border: 1px solid #e0e0e0; vertical-align: top;"><strong>MODEL-CONVERTER 模块</strong></td>
 <td style="padding: 15px; border: 1px solid #e0e0e0; line-height: 1.8; color: #444;">
-  AI 按导出目标调用独立工具链，覆盖 RK3568、RK3576、RK3588、BM1684、BM1688、昇腾 310B / 310P1 / Atlas 300V / Atlas 300I DUO、NVIDIA 和 OpenVINO。VIDEO 按芯片运行时选用匹配的已登记权重。
+  AI 按导出目标调用独立工具链，覆盖 RK3568、RK3576、RK3588、地瓜 RDK X5（Sunrise 5）、BM1684、BM1688、昇腾 310B / 310P1 / Atlas 300V / Atlas 300I DUO、海思 Hi3519DV500 / Hi3516DV500、NVIDIA 和 OpenVINO。VIDEO 按芯片运行时选用匹配的已登记权重。
 </td>
 </tr>
 <tr>

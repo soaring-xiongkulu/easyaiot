@@ -86,12 +86,15 @@ EasyAIoT는 통합 데이터·이벤트 기반 위에서 현장 장치, 엣지 �
 | **Rockchip RK3568** | `RUNTIME-RK3568`; INT8 `.rknn` | 단일 코어 NPU, MPP 하드웨어 디코딩, RGA 전처리, 로컬 매니페스트 독립 실행 | 저비용·저전력 대규모 배치; 매장·커뮤니티·창고 등 오프라인에서도 로컬 알림 |
 | **Rockchip RK3576** | `RUNTIME-RK3576`; INT8 `.rknn` | 듀얼 코어 NPU, MPP 하드웨어 디코딩, RGA 전처리, 듀얼 코어 병렬 추론 | 성능과 전력의 균형, 단일 박스 다중 스트림 분석; 리테일·캠퍼스·생산라인 엣지 업그레이드 |
 | **Rockchip RK3588** | `RUNTIME-RK3588`; INT8 `.rknn` | 6 TOPS 트리플 코어 NPU, 8K 인코딩/디코딩, 듀얼 이더넷과 셀룰러 확장 | 고성능 엣지 일체형 장비; 캠퍼스·산업·교통·이동 현장의 로컬 영상 폐쇄 루프 |
+| **D-Robotics RDK X5** (Sunrise 5) | `RUNTIME-SUNRISE5`; INT8 `.bin` | VPU 하드웨어 디코딩(H.264/H.265), BPU 추론(`libdnn`, NV12 YOLOv8), VPU H.264 하드웨어 인코딩, RTMP 푸시 | RDK X5 엣지 박스의 로컬 실시간 검출; 로봇·교육·소형 저전력 비전 시나리오, 실기기 검증 완료 |
 | **Sophgo BM1684** | `RUNTIME-BM1684`; `.bmodel` | Sophon VPU 하드웨어 디코딩, BMCV 전처리, BMRuntime 추론 | 기존 BM1684 장비 활용, 데이터룸/캠퍼스 다중 스트림 고처리량 실시간 분석 |
 | **Sophgo BM1688 / CV186X** | `RUNTIME-BM1688`; 단일 코어 컴파일 `.bmodel` | VPU + VPSS/BMCV + 듀얼 코어 TPU, 제로 카피 우선, 유계 메모리, 다중 모델 | 저전력 고밀도 엣지 박스; 매장·산업·에너지 등 장기 무인 운영 |
 | **Ascend 310B** (310B1 / 310B4) | `RUNTIME-ASCEND-310B`; `.om` | DVPP 하드웨어 디코딩, VPC/AIPP 전처리, AscendCL 추론, 스트림당 다중 모델 | 현지화 저전력 엣지 노드; 지능형 영상 분석, 커뮤니티·캠퍼스, 비용과 통제의 균형 |
 | **Ascend 310P1** | `RUNTIME-ASCEND-310P`; `.om` | DVPP 하드웨어 디코딩, VDEC 감지와 FFmpeg 소프트웨어 폴백, 스트림당 다중 OM | 현지화 추론 카드/엣지 서버; 캠퍼스·제조 다중 스트림 실시간 분석 |
 | **Atlas 300V** (Ascend310P4) | `RUNTIME-ASCEND-310P`; `ascend300v` 전용 대상 + `.om` | Phytium D2000 / Kylin V10 ARM64 지원, 런타임 전용·단일 박스 플랫폼·클러스터 | 현지화·컴플라이언스 필수 현장; 정부·에너지·산업·격리 네트워크, 실장비에서 984프레임 오류 0 검증 |
 | **Atlas 300I Duo** (듀얼 Ascend310P3) | `RUNTIME-ASCEND-300I-DUO`; `.om` | 단일 카드 듀얼 칩 순차 분배, 칩별 독립 프로세스, Ascend310P3 OM 재사용 | 단일 카드의 두 칩을 모두 활용; 캠퍼스·공장·매장·주유소 등 고밀도 배포 |
+| **HiSilicon Hi3519DV500** | `RUNTIME-HI3519DV500`; SVP INT8 `.om` | MPP 하드웨어 디코딩(H.264/H.265), VPSS 레터박스 + AIPP, SVP NPU 추론, MPP VENC H.264 하드웨어 인코딩, RTMP 푸시 | 국산 하이실리콘 엣지 영상 분석; 보안·산업 IPC/NVR 현장, 실기기에서 디코딩·추론·인코딩·푸시 오류 0 검증 |
+| **HiSilicon Hi3516DV500** | `RUNTIME-HI3516DV500`; SVP INT8 `.om` | MPP 하드웨어 디코딩(H.264/H.265), VPSS 레터박스 + AIPP, SVP NPU 추론, MPP VENC H.264 하드웨어 인코딩, RTMP 푸시 | 비용 민감한 하이실리콘 엣지 비전 박스; Hi3519DV500과 툴체인·변환 경로 공유, 실기기 오류 0 검증 |
 | **NVIDIA GPU** (RTX 2080 Ti / 3090 / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA`; TensorRT `.engine` | NVDEC 하드웨어 디코딩, CUDA 융합 전처리, TensorRT + CUDA Graph | 기존 GPU 서버/워크스테이션 업그레이드; 고성능·고정밀 다중 스트림 추론과 프라이빗 배포 |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack; 박스에서 TensorRT `.engine` 빌드 | `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` 로컬 파이프라인 | 로봇·드론·이동 점검·약한 네트워크 현장; 데이터는 박스 안에, 저지연, 단절 내성 |
 | **AMD GPU** (Radeon / Ryzen AI iGPU) | `RUNTIME-AMD-GPU`; ONNX(MIGraphX EP) | VAAPI 하드웨어 디코딩, HIP GPU 전처리, MIGraphX GPU 추론, VAAPI 하드웨어 인코딩, RTMP 푸시 | 기존 AMD iGPU/GPU에서 로컬 실시간 영상 분석; 라이젠 AI 워크스테이션과 AMD GPU 엣지 노드 |
@@ -147,7 +150,7 @@ sudo EASYAIOT_DEPLOY_PROFILE=edge bash .scripts/docker/install_linux.sh install
 초록불이 떴다면 퇴근입니다 — 생각보다 쉽죠. 오늘 커피는 일찍 마셔도 됩니다.
 </p>
 
-### 🧩 edge: 단독 / 클러스터 × 범용 / RK3568 / RK3576 / RK3588 / BM1684 / BM1688(CV186X) / Ascend 310B / 310P1 / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson / AMD GPU / AMD Ryzen AI NPU
+### 🧩 edge: 단독 / 클러스터 × 범용 / RK3568 / RK3576 / RK3588 / D-Robotics RDK X5 (Sunrise 5) / BM1684 / BM1688(CV186X) / Ascend 310B / 310P1 / Atlas 300V / Atlas 300I DUO / HiSilicon Hi3519DV500 / Hi3516DV500 / NVIDIA / NVIDIA Jetson / AMD GPU / AMD Ryzen AI NPU
 
 ![클라우드와 엣지의 연동 구조 및 작업 관리](.image/iframe5.png)
 
@@ -1481,7 +1484,7 @@ EasyAIoT는 WEB, APP, DEVICE, EDGE, SENTINEL, VIDEO, RTC, AI, MODEL-CONVERTER, R
 <tr>
 <td style="padding: 15px; border: 1px solid #e0e0e0; vertical-align: top;"><strong>MODEL-CONVERTER 모듈</strong></td>
 <td style="padding: 15px; border: 1px solid #e0e0e0; line-height: 1.8; color: #444;">
-  AI는 내보내기 대상에 맞는 독립 툴체인을 호출합니다. RK3588, BM1684, BM1688, Ascend 310B, 310P1, Atlas 300V 및 Atlas 300I DUO, NVIDIA, OpenVINO를 지원합니다. VIDEO는 칩 런타임에 맞는 등록된 가중치를 선택합니다.
+  AI는 내보내기 대상에 맞는 독립 툴체인을 호출합니다. RK3588, D-Robotics RDK X5 (Sunrise 5), BM1684, BM1688, Ascend 310B, 310P1, Atlas 300V 및 Atlas 300I DUO, HiSilicon Hi3519DV500/Hi3516DV500, NVIDIA, OpenVINO를 지원합니다. VIDEO는 칩 런타임에 맞는 등록된 가중치를 선택합니다.
 </td>
 </tr>
 <tr>

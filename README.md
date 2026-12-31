@@ -86,12 +86,15 @@ The platform comprises core modules including <strong>WEB, APP, DEVICE, EDGE, SE
 | **Rockchip RK3568** | `RUNTIME-RK3568`; INT8 `.rknn` | Single-core NPU, MPP hardware decode, RGA preprocessing, standalone local manifest | High-volume, low-cost, low-power deployments; stores, communities, warehouses—local alerts even when offline |
 | **Rockchip RK3576** | `RUNTIME-RK3576`; INT8 `.rknn` | Dual-core NPU, MPP hardware decode, RGA preprocessing, dual-core parallel inference | Balanced performance and power for multi-stream per-box analysis; retail, campus, and production-line upgrades |
 | **Rockchip RK3588** | `RUNTIME-RK3588`; INT8 `.rknn` | 6 TOPS triple-core NPU, 8K encode/decode, dual Ethernet and cellular expansion | High-performance edge appliances; campus, industrial, transport, and mobile sites with local video loop closure |
+| **D-Robotics RDK X5** (Sunrise 5) | `RUNTIME-SUNRISE5`; INT8 `.bin` | VPU hardware decode (H.264/H.265), BPU inference (`libdnn`, NV12 YOLOv8), VPU H.264 hardware encode, RTMP push | Local real-time detection on RDK X5 edge AI boxes; robotics, education, and compact low-power vision deployments, validated on real hardware |
 | **Sophgo BM1684** | `RUNTIME-BM1684`; `.bmodel` | Sophon VPU hardware decode, BMCV preprocessing, BMRuntime inference | Reuse existing BM1684 fleets; high-throughput multi-stream real-time analysis in data rooms and campuses |
 | **Sophgo BM1688 / CV186X** | `RUNTIME-BM1688`; single-core compiled `.bmodel` | VPU + VPSS/BMCV + dual-core TPU, zero-copy first, bounded memory, multi-model | Low-power, high-density edge boxes; long unattended operations in stores, industry, and energy |
 | **Ascend 310B** (310B1 / 310B4) | `RUNTIME-ASCEND-310B`; `.om` | DVPP hardware decode, VPC/AIPP preprocessing, AscendCL inference, multiple models per stream | Localized low-power edge nodes; intelligent video analytics, communities and campuses—balanced cost and control |
 | **Ascend 310P1** | `RUNTIME-ASCEND-310P`; `.om` | DVPP hardware decode, VDEC probing with FFmpeg software fallback, multiple OM per stream | Localized inference cards and edge servers; multi-stream real-time analysis in campuses and manufacturing |
 | **Atlas 300V** (Ascend310P4) | `RUNTIME-ASCEND-310P`; dedicated `ascend300v` target + `.om` | Adapts Phytium D2000 / Kylin V10 ARM64; runtime-only standalone, single-box platform, and cluster | Localization and compliance-driven projects; government, energy, industry, isolated-network sites; validated on real hardware with 984 frames and zero errors |
 | **Atlas 300I Duo** (dual Ascend310P3) | `RUNTIME-ASCEND-300I-DUO`; `.om` | Single card, dual chips with round-robin assignment; one process per chip; reuses Ascend310P3 OM | Uses both chips on one card; high-density deployments across campuses, factories, stores, and gas stations |
+| **HiSilicon Hi3519DV500** | `RUNTIME-HI3519DV500`; SVP INT8 `.om` | MPP hardware decode (H.264/H.265), VPSS letterbox + AIPP, SVP NPU inference, MPP VENC H.264 hardware encode, RTMP push | Domestic HiSilicon edge video analytics; security and industrial IPC/NVR sites, validated on real hardware with zero errors |
+| **HiSilicon Hi3516DV500** | `RUNTIME-HI3516DV500`; SVP INT8 `.om` | MPP hardware decode (H.264/H.265), VPSS letterbox + AIPP, SVP NPU inference, MPP VENC H.264 hardware encode, RTMP push | Cost-sensitive domestic HiSilicon edge vision boxes; shares the toolchain and model conversion path with Hi3519DV500, validated on real hardware with zero errors |
 | **NVIDIA GPU** (RTX 2080 Ti / 3090 / 4090 D / 5060 Ti) | `RUNTIME-NVIDIA`; TensorRT `.engine` | NVDEC hardware decode, fused CUDA preprocessing, TensorRT + CUDA Graph | Upgrade existing GPU servers/workstations; high-compute, high-accuracy multi-stream inference and on-premises deployment |
 | **NVIDIA Jetson AGX Orin** | ARM64 / JetPack; on-box TensorRT `.engine` | On-device `nvv4l2decoder → NVMM → nvvidconv/VIC → EGL` pipeline | Robotics, drones, mobile inspection, and weak-network sites; data stays on-box, low latency, network-resilient |
 | **AMD GPU** (Ryzen AI Max+ 395 / Max 395 / Max 385, Radeon 8060S / 8050S) | `RUNTIME-AMD-GPU`; ONNX (MIGraphX EP) | VAAPI hardware decode, HIP GPU preprocessing, MIGraphX GPU inference, VAAPI hardware encode, RTMP push | Local real-time video analytics on existing AMD iGPU/GPU compute; Ryzen AI workstations and AMD GPU edge nodes |
@@ -147,7 +150,7 @@ Then open <code>https://&lt;server-ip&gt;:8888</code> — default <code>admin</c
 All green? You’re done—easier than you feared. Go grab that coffee early.
 </p>
 
-### 🧩 edge: standalone / cluster × generic / RK3568 / RK3576 / RK3588 / BM1684 / BM1688 (CV186X) / Ascend 310B / 310P1 / Atlas 300V / Atlas 300I DUO / NVIDIA / NVIDIA Jetson / AMD GPU / AMD Ryzen AI NPU
+### 🧩 edge: standalone / cluster × generic / RK3568 / RK3576 / RK3588 / D-Robotics RDK X5 (Sunrise 5) / BM1684 / BM1688 (CV186X) / Ascend 310B / 310P1 / Atlas 300V / Atlas 300I DUO / HiSilicon Hi3519DV500 / Hi3516DV500 / NVIDIA / NVIDIA Jetson / AMD GPU / AMD Ryzen AI NPU
 
 ![Edge topology and task ownership](.image/iframe5.png)
 
@@ -1616,7 +1619,7 @@ EasyAIoT comprises core modules including WEB, APP, DEVICE, EDGE, SENTINEL, VIDE
 <tr>
 <td style="padding: 15px; border: 1px solid #e0e0e0; vertical-align: top;"><strong>MODEL-CONVERTER Module</strong></td>
 <td style="padding: 15px; border: 1px solid #e0e0e0; line-height: 1.8; color: #444;">
-  AI invokes the independent conversion toolchain for the selected export target. Export targets include RK3568, RK3576, RK3588, BM1684, BM1688, Ascend 310B, Ascend 310P1, Atlas 300V, Atlas 300I DUO, NVIDIA, and OpenVINO. VIDEO selects the registered weights that match the chip runtime.
+  AI invokes the independent conversion toolchain for the selected export target. Export targets include RK3568, RK3576, RK3588, D-Robotics RDK X5 (Sunrise 5), BM1684, BM1688, Ascend 310B, Ascend 310P1, Atlas 300V, Atlas 300I DUO, HiSilicon Hi3519DV500/Hi3516DV500, NVIDIA, and OpenVINO. VIDEO selects the registered weights that match the chip runtime.
 </td>
 </tr>
 <tr>
