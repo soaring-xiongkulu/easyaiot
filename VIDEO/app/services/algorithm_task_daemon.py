@@ -725,6 +725,7 @@ class AlgorithmTaskDaemon:
             ASCEND_RUNTIME_TARGETS,
             HARDWARE_RUNTIME_TARGETS,
             HISI_RUNTIME_TARGETS,
+            SUNRISE5_RUNTIME_TARGETS,
             resolve_runtime_target,
             runtime_bin_env_key,
             runtime_launch_command,
@@ -771,7 +772,7 @@ class AlgorithmTaskDaemon:
             env.update(self._extra_env)
         disable_post_for_http_alerts(env)
         # 非 CUDA 硬件运行时使用自己的 NPU/TPU。
-        if runtime_target in ('rk3568', 'rk3576', 'rk3588', 'bm1684', 'bm1688', *ASCEND_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS):
+        if runtime_target in ('rk3568', 'rk3576', 'rk3588', 'bm1684', 'bm1688', *ASCEND_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS, *SUNRISE5_RUNTIME_TARGETS):
             env['USE_GPU'] = 'false'
             env['RUNTIME_PREFER_GPU'] = 'false'
         else:
@@ -782,7 +783,7 @@ class AlgorithmTaskDaemon:
         # Ensure target-specific libs are visible
         try:
             lib_path = runtime_library_path_env(runtime_target)
-            if runtime_target in (*ASCEND_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS) or (lib_path and runtime_target in HARDWARE_RUNTIME_TARGETS):
+            if runtime_target in (*ASCEND_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS, *SUNRISE5_RUNTIME_TARGETS) or (lib_path and runtime_target in HARDWARE_RUNTIME_TARGETS):
                 env['LD_LIBRARY_PATH'] = lib_path
             elif lib_path:
                 existing = (env.get('LD_LIBRARY_PATH') or '').strip()

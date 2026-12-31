@@ -41,6 +41,7 @@ HARDWARE_MODELS = {
     'ascend300iduo': HardwareModel(('.om',), ('model_path',)),
     'hi3519dv500': HardwareModel(('.om',), ('model_path',)),
     'hi3516dv500': HardwareModel(('.om',), ('model_path',)),
+    'sunrise5': HardwareModel(('.bin',), ('model_path',)),
 }
 
 
@@ -372,6 +373,11 @@ def remote_runtime_command(runtime_bin, ini_paths, target, models=None):
             )
         elif target in config.HISI_RUNTIME_TARGETS:
             installed_env = f'/etc/easyaiot/runtime-{target}/runtime.env'
+            checks.append(
+                f'if [ -r {shlex.quote(installed_env)} ]; then set -a; source {shlex.quote(installed_env)}; set +a; fi'
+            )
+        elif target in config.SUNRISE5_RUNTIME_TARGETS:
+            installed_env = '/etc/easyaiot/runtime-sunrise5/runtime.env'
             checks.append(
                 f'if [ -r {shlex.quote(installed_env)} ]; then set -a; source {shlex.quote(installed_env)}; set +a; fi'
             )

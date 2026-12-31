@@ -60,6 +60,8 @@ class RuntimeTargetParsingTest(unittest.TestCase):
         self.assertEqual(rcs.parse_runtime_target('hi3516dv500'), 'hi3516dv500')
         self.assertEqual(rcs.parse_runtime_target('hi3516'), 'hi3516dv500')
         self.assertEqual(rcs.parse_runtime_target('hisilicon-hi3516dv500'), 'hi3516dv500')
+        for alias in ('sunrise5', 'runtime-sunrise5', 'rdk-x5', 'rdkx5', 'rdk_x5', 'sunrise-5', 'd-robotics-x5'):
+            self.assertEqual(rcs.parse_runtime_target(alias), 'sunrise5')
 
     def test_parse_unknown_target_fails_loudly(self):
         with self.assertRaises(ValueError):
@@ -90,6 +92,8 @@ class RuntimeTargetParsingTest(unittest.TestCase):
         ):
             self.assertEqual(rcs.runtime_module_name(target), module)
             self.assertEqual(rcs.runtime_bin_env_key(target), f'{prefix}_BIN')
+        self.assertEqual(rcs.runtime_module_name('sunrise5'), 'RUNTIME-SUNRISE5')
+        self.assertEqual(rcs.runtime_bin_env_key('sunrise5'), 'RUNTIME_SUNRISE5_BIN')
 
 
 class RuntimeTargetResolutionTest(unittest.TestCase):
@@ -216,6 +220,40 @@ class RuntimeTargetResolutionTest(unittest.TestCase):
                     self.assertEqual(rcs.resolve_runtime_target(None, 'auto'), chip)
             finally:
                 os.unlink(probe_path)
+
+    def test_auto_detects_sunrise5_from_device_tree(self):
+        for signature in (
+            b'D-Robotics X5 MD V1.2\x00',
+            b'model\x00Horizon Sunrise X5\x00',
+            b'Sunrise 5\x00',
+            b'rdk_x5\x00',
+        ):
+            with self.subTest(signature=signature), tempfile.NamedTemporaryFile('wb', delete=False) as fh:
+                fh.write(signature)
+                probe_path = fh.name
+            try:
+                with patch.dict(os.environ, {}, clear=True), patch.object(
+                    rcs, '_HOST_CHIP_PROBE_PATHS', (probe_path,)
+                ), patch.object(rcs, '_host_is_rockchip', return_value=False), \
+                        patch.object(rcs, '_host_is_rk3588', return_value=False), \
+                        patch.object(rcs, '_host_is_bm1684', return_value=False), \
+                        patch.object(rcs, '_host_is_bm1688', return_value=False), \
+                        patch.object(rcs, '_host_is_nvidia', return_value=False), \
+                        patch.object(rcs, '_host_is_amd', return_value=False):
+                    self.assertTrue(rcs._host_is_sunrise5())
+                    self.assertEqual(rcs.resolve_runtime_target(None, 'auto'), 'sunrise5')
+            finally:
+                os.unlink(probe_path)
+
+    def test_generic_arm64_and_other_sunrise_versions_are_not_sunrise5(self):
+        with tempfile.NamedTemporaryFile('wb', delete=False) as fh:
+            fh.write(b'aarch64\x00sunrise4\x00sunrise50\x00')
+            probe_path = fh.name
+        try:
+            with patch.object(rcs, '_HOST_CHIP_PROBE_PATHS', (probe_path,)):
+                self.assertFalse(rcs._host_is_sunrise5())
+        finally:
+            os.unlink(probe_path)
 
     def test_legacy_hisi_requires_an_unambiguous_chip(self):
         task = SimpleNamespace(runtime_target='hisi')
@@ -353,6 +391,14 @@ class RuntimeModelContractTest(unittest.TestCase):
         self.assertEqual(rcs.validate_runtime_model_contract('bm1688', [-2]), 'bm1688')
         with self.assertRaises(ValueError):
             rcs.validate_runtime_model_contract('bm1688', [-1])
+
+    def test_sunrise5_uses_strict_builtin_contract_and_rejects_duplicate_business_ids(self):
+        self.assertEqual(rcs.validate_runtime_model_contract('sunrise5', [-2]), 'sunrise5')
+        self.assertEqual(rcs.validate_runtime_model_contract('sunrise5', '[12, "13"]'), 'sunrise5')
+        for model_ids in (None, [], [-1], [-3], [0], [12, 12], [-2, -2]):
+            with self.subTest(model_ids=model_ids):
+                with self.assertRaises(ValueError):
+                    rcs.validate_runtime_model_contract('sunrise5', model_ids)
 
     def test_nvidia_uses_same_strict_builtin_contract(self):
         self.assertEqual(rcs.validate_runtime_model_contract('nvidia', [-2]), 'nvidia')
@@ -1027,6 +1073,114 @@ class HisiRuntimeIniTest(unittest.TestCase):
             rcs.generate_runtime_inis(task, log_path='', write_local=False)
 
 
+class Sunrise5RuntimeTest(unittest.TestCase):
+    def _task(self):
+        task = RknnRuntimeIniTest()._task()
+        task.runtime_target = 'sunrise5'
+        task.task_type = 'realtime'
+        task.model_ids = '[-2]'
+        task.model_names = 'x5'
+        task.extract_interval = 2
+        task.alert_event_enabled = True
+        task.alert_class_names = '["person"]'
+        task.devices[0].id = 'cam-x5'
+        task.devices[0].ai_rtmp_stream = None
+        return task
+
+    def test_placement_is_realtime_only_and_supports_local_and_node(self):
+        for policy in ('local', 'node'):
+            rcs.validate_runtime_task_policy('sunrise5', 'realtime', policy)
+        self.assertEqual(rcs.resolve_remote_runtime_target(
+            SimpleNamespace(runtime_target='sunrise5', schedule_policy='node')
+        ), 'sunrise5')
+        for task_type in ('snap', 'patrol'):
+            for policy in ('local', 'node'):
+                with self.subTest(task_type=task_type, policy=policy):
+                    with self.assertRaisesRegex(ValueError, '只开放实时'):
+                        rcs.validate_runtime_task_policy('sunrise5', task_type, policy)
+        with self.assertRaisesRegex(ValueError, '本机部署或指定节点'):
+            rcs.validate_runtime_task_policy('sunrise5', 'realtime', 'auto')
+
+    def test_ini_uses_sunrise5_target_bpu_bin_http_and_optional_rtmp(self):
+        task = self._task()
+        with tempfile.TemporaryDirectory() as tmp:
+            model_path = Path(tmp) / 'yolov8_640x640_nv12.bin'
+            model_path.write_bytes(b'\x08\x01\x10\x01' + b'\x00' * 64)
+            names_path = Path(tmp) / 'coco.names'
+            names_path.write_text('person\ncar\n', encoding='utf-8')
+            env = {
+                'RUNTIME_SUNRISE5_CONFIG_DIR': str(Path(tmp) / 'config'),
+                'RUNTIME_SUNRISE5_MODEL_PATH': str(model_path),
+                'RUNTIME_SUNRISE5_CLASSES_PATH': str(names_path),
+                'ALGO_BUS_TRANSPORT': 'mqtt',
+            }
+            with patch.dict(os.environ, env, clear=True), \
+                    patch('app.utils.service_urls.resolve_alert_hook_url', return_value='http://video/alert/hook'):
+                paths = rcs.generate_runtime_inis(
+                    task, log_path=str(Path(tmp) / 'log'),
+                    heartbeat_url='http://video:6000/video/algorithm/heartbeat/realtime',
+                )
+                config = configparser.ConfigParser()
+                config.read(paths[0], encoding='utf-8')
+                content = Path(paths[0]).read_text(encoding='utf-8')
+
+                task.devices[0].ai_rtmp_stream = 'rtmp://media.example/ai/cam-x5'
+                rtmp_paths = rcs.generate_runtime_inis(
+                    task, log_path=str(Path(tmp) / 'log'),
+                    heartbeat_url='http://video:6000/video/algorithm/heartbeat/realtime',
+                )
+                rtmp_config = configparser.ConfigParser()
+                rtmp_config.read(rtmp_paths[0], encoding='utf-8')
+
+            self.assertEqual(config['task']['target'], 'sunrise5')
+            self.assertEqual(config['ai']['model_path'], str(model_path))
+            self.assertEqual(config['ai']['classes_path'], str(names_path))
+            self.assertEqual(config['ai']['model_id'], '-2')
+            self.assertEqual(config['ai']['frame_skip'], '2')
+            self.assertEqual(config['video_task']['algo_bus_transport'], 'http',)
+            self.assertEqual(config['mqtt']['transport'], 'http')
+            self.assertEqual(
+                config['alarm']['alert_hook_url'],
+                'http://video:6000/video/alert/hook',
+            )
+            self.assertEqual(
+                config['video_task']['heartbeat_url'],
+                'http://video:6000/video/algorithm/heartbeat/realtime',
+            )
+            self.assertFalse(config['features'].getboolean('enable_rtmp'))
+            self.assertEqual(config['video'].get('rtmp_url', ''), '')
+            self.assertNotIn('[hisi]', content)
+            self.assertNotIn('[rk3588]', content)
+            self.assertNotIn('prefer_gpu=', content)
+            self.assertEqual(rtmp_config['video']['rtmp_url'], 'rtmp://media.example/ai/t901_cam-x5')
+            self.assertTrue(rtmp_config['features'].getboolean('enable_rtmp'))
+
+    def test_remote_runtime_paths_and_command_check_sunrise5_env_and_models(self):
+        from app.services import runtime_placement_service as placement
+
+        self.assertEqual(
+            rcs.remote_runtime_bin('sunrise5'),
+            '/opt/easyaiot/RUNTIME-SUNRISE5/bin/RUNTIME',
+        )
+        self.assertEqual(
+            rcs.remote_runtime_library_path('sunrise5'),
+            '/opt/easyaiot/RUNTIME-SUNRISE5/lib:/usr/hobot/lib:/usr/lib/aarch64-linux-gnu',
+        )
+        command = placement.remote_runtime_command(
+            '/opt/easyaiot/RUNTIME-SUNRISE5/bin/RUNTIME',
+            ['/opt/easyaiot/RUNTIME-SUNRISE5/config/task.ini'],
+            'sunrise5',
+            models=[(7, '/opt/easyaiot/VIDEO/data/models/7/model.bin',
+                     '/opt/easyaiot/VIDEO/data/models/7/model.names')],
+        )
+        shell = command[-1]
+        self.assertIn('/etc/easyaiot/runtime-sunrise5/runtime.env', shell)
+        self.assertIn('/opt/easyaiot/RUNTIME-SUNRISE5/env.sh', shell)
+        self.assertIn('test -r /opt/easyaiot/VIDEO/data/models/7/model.bin', shell)
+        self.assertIn('test -r /opt/easyaiot/VIDEO/data/models/7/model.names', shell)
+        self.assertIn('exec /opt/easyaiot/RUNTIME-SUNRISE5/bin/RUNTIME', shell)
+
+
 class AscendRuntimeTaskTest(unittest.TestCase):
     def test_detects_supported_socs_and_rejects_other_ascend_devices(self):
         for name, expected in (
@@ -1143,7 +1297,7 @@ class AscendRuntimeTaskTest(unittest.TestCase):
             self.assertEqual(config['alarm']['alert_class_names'], '["person"]')
             self.assertEqual(config['video_task']['heartbeat_url'], 'http://video/heartbeat')
             self.assertFalse(config['features'].getboolean('enable_rtmp'))
-            self.assertNotIn('rtmp_url', config['video'])
+            self.assertEqual(config['video'].get('rtmp_url', ''), '')
             self.assertNotIn('mqtt', config)
 
     def test_local_300v_ini_shares_310p_env_and_keeps_target(self):

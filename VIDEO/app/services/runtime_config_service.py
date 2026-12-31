@@ -75,15 +75,20 @@ _HISI_RUNTIME_IDENTITIES = {
     RUNTIME_TARGET_HI3516DV500: ('RUNTIME-HI3516DV500', 'RUNTIME_HI3516DV500'),
 }
 _LEGACY_HISI_TARGET = 'hisi'
+RUNTIME_TARGET_SUNRISE5 = 'sunrise5'
+SUNRISE5_RUNTIME_TARGETS = (RUNTIME_TARGET_SUNRISE5,)
 HARDWARE_RUNTIME_TARGETS = (
     *ROCKCHIP_RUNTIME_TARGETS, *SOPHON_RUNTIME_TARGETS, RUNTIME_TARGET_NVIDIA,
     *AMD_RUNTIME_TARGETS, *ASCEND_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS,
+    *SUNRISE5_RUNTIME_TARGETS,
 )
 REALTIME_ONLY_RUNTIME_TARGETS = (
     *SOPHON_RUNTIME_TARGETS, RUNTIME_TARGET_NVIDIA, *AMD_RUNTIME_TARGETS, *ASCEND_RUNTIME_TARGETS,
-    *HISI_RUNTIME_TARGETS,
+    *HISI_RUNTIME_TARGETS, *SUNRISE5_RUNTIME_TARGETS,
 )
-LABELLED_RUNTIME_TARGETS = (*ASCEND_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS)
+LABELLED_RUNTIME_TARGETS = (
+    *ASCEND_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS, *SUNRISE5_RUNTIME_TARGETS,
+)
 _ASCEND_SOC = re.compile(r'\b(?:ascend[\s_-]*)?(310[bp])[0-9]*\b', re.IGNORECASE)
 _ASCEND_ATLAS_300V = re.compile(r'\bAtlas\s*300V\b', re.IGNORECASE)
 _ASCEND_ATLAS_300I_DUO = re.compile(r'\bAtlas\s*300I\s*Duo\b', re.IGNORECASE)
@@ -177,6 +182,14 @@ _RUNTIME_TARGET_ALIASES = {
     'runtime-hi3516dv500': RUNTIME_TARGET_HI3516DV500,
     'hisi-hi3516dv500': RUNTIME_TARGET_HI3516DV500,
     'hisilicon-hi3516dv500': RUNTIME_TARGET_HI3516DV500,
+    'sunrise5': RUNTIME_TARGET_SUNRISE5,
+    'sunrise-5': RUNTIME_TARGET_SUNRISE5,
+    'runtime-sunrise5': RUNTIME_TARGET_SUNRISE5,
+    'runtime-sunrise-5': RUNTIME_TARGET_SUNRISE5,
+    'rdk-x5': RUNTIME_TARGET_SUNRISE5,
+    'rdkx5': RUNTIME_TARGET_SUNRISE5,
+    'rdk-x5-module': RUNTIME_TARGET_SUNRISE5,
+    'd-robotics-x5': RUNTIME_TARGET_SUNRISE5,
     'generic': RUNTIME_TARGET_GENERIC,
     'runtime': RUNTIME_TARGET_GENERIC,
     'onnx': RUNTIME_TARGET_GENERIC,
@@ -190,7 +203,7 @@ def _repo_root() -> Path:
     video_root = Path(__file__).resolve().parents[2]
     modules = (
         'RUNTIME', 'RUNTIME-AMD-GPU', 'RUNTIME-AMD-NPU',
-        'RUNTIME-HI3519DV500', 'RUNTIME-HI3516DV500',
+        'RUNTIME-HI3519DV500', 'RUNTIME-HI3516DV500', 'RUNTIME-SUNRISE5',
     )
     if any((video_root.parent / module).is_dir() for module in modules):
         return video_root.parent
@@ -301,6 +314,25 @@ def _host_hisi_targets() -> FrozenSet[str]:
     return frozenset(found)
 
 
+def _host_is_sunrise5() -> bool:
+    """识别地瓜 RDK X5 / Sunrise 5 设备树，不把普通 aarch64 当作 Sunrise 5。"""
+    probes = []
+    for path in _HOST_CHIP_PROBE_PATHS:
+        try:
+            probes.append(
+                Path(path).read_bytes().decode('utf-8', errors='ignore')
+                .replace('\x00', ' ')
+            )
+        except OSError:
+            continue
+    signature = '\n'.join(probes).lower()
+    return bool(
+        re.search(r'(?:d-robotics|horizon)[^\n]*\bx5\b', signature)
+        or re.search(r'\bsunrise[\s_-]*5\b', signature)
+        or re.search(r'\brdk[\s_-]*x5\b', signature)
+    )
+
+
 def _host_ascend_atlas_targets(smi: str) -> FrozenSet[str]:
     """300V(Ascend310P4) / 300I Duo(Ascend310P3) 同属 310P 系列，需按 NPU 产品类型区分，且 NPU ID 不一定是 0。"""
     try:
@@ -389,7 +421,7 @@ def parse_runtime_target(value) -> str:
     target = _runtime_target_alias(raw)
     if target is None:
         raise ValueError(
-            f'不支持的芯片算法运行时: {value}。可选: auto / rk3568 / rk3576 / rk3588 / bm1684 / bm1688 / nvidia / amd / amd-npu / ascend310b / ascend310p / ascend300v / ascend300iduo / hi3519dv500 / hi3516dv500 / generic'
+            f'不支持的芯片算法运行时: {value}。可选: auto / rk3568 / rk3576 / rk3588 / bm1684 / bm1688 / nvidia / amd / amd-npu / ascend310b / ascend310p / ascend300v / ascend300iduo / hi3519dv500 / hi3516dv500 / sunrise5 / generic'
         )
     return target
 
@@ -434,6 +466,8 @@ def resolve_runtime_target(task: Optional[AlgorithmTask] = None, requested: Opti
             if not (root / 'RUNTIME-AMD-GPU').is_dir() and (root / 'RUNTIME-AMD-NPU').is_dir():
                 return RUNTIME_TARGET_AMD_NPU
             return RUNTIME_TARGET_AMD
+        if _host_is_sunrise5():
+            return RUNTIME_TARGET_SUNRISE5
         hisi = _host_hisi_targets()
         if len(hisi) == 1:
             return next(iter(hisi))
@@ -500,6 +534,8 @@ def validate_runtime_model_contract(runtime_target, model_ids: Any) -> str:
         raise ValueError(
             f'{runtime_module_name(target)} 算法任务必须选择至少一个芯片模型'
         )
+    if target in SUNRISE5_RUNTIME_TARGETS and len(parsed) != len(set(parsed)):
+        raise ValueError('RUNTIME-SUNRISE5 任务业务模型 ID 不可重复')
     if target in ASCEND_RUNTIME_TARGETS and len(parsed) > 16:
         raise ValueError('昇腾任务最多支持 16 个模型，模型 ID 必须为已登记的 OM 模型或内置 yolov8n(-2)')
     unsupported = sorted({model_id for model_id in parsed if model_id < 0 and model_id != -2})
@@ -525,6 +561,8 @@ def runtime_module_name(target: Optional[str] = None) -> str:
         return _ASCEND_RUNTIME_IDENTITIES[resolved][0]
     if resolved in HISI_RUNTIME_TARGETS:
         return _HISI_RUNTIME_IDENTITIES[resolved][0]
+    if resolved in SUNRISE5_RUNTIME_TARGETS:
+        return 'RUNTIME-SUNRISE5'
     return 'RUNTIME'
 
 
@@ -606,6 +644,8 @@ def runtime_bin_env_key(target: Optional[str] = None) -> str:
         return f'{_ascend_env_prefix(resolved)}_BIN'
     if resolved in HISI_RUNTIME_TARGETS:
         return f'{_hisi_env_prefix(resolved)}_BIN'
+    if resolved in SUNRISE5_RUNTIME_TARGETS:
+        return 'RUNTIME_SUNRISE5_BIN'
     return 'RUNTIME_BIN'
 
 
@@ -636,6 +676,10 @@ def _remember_runtime_bin(target: str, bin_path: str) -> None:
     elif target in HISI_RUNTIME_TARGETS:
         shared = (os.environ.get('RUNTIME_BIN') or '').strip()
         if shared and runtime_module_name(target) in shared:
+            os.environ.setdefault(key, shared)
+    elif target in SUNRISE5_RUNTIME_TARGETS:
+        shared = (os.environ.get('RUNTIME_BIN') or '').strip()
+        if shared and 'RUNTIME-SUNRISE5' in shared:
             os.environ.setdefault(key, shared)
 
 
@@ -720,6 +764,11 @@ def remote_runtime_library_path(target: Optional[str] = None) -> str:
             '/opt/easyaiot/hisi-deps:/opt/easyaiot/hisi-deps/lib:'
             '/usr/lib/aarch64-linux-gnu'
         )
+    if resolved in SUNRISE5_RUNTIME_TARGETS:
+        return (
+            f'/opt/easyaiot/{runtime_module_name(resolved)}/lib:'
+            '/usr/hobot/lib:/usr/lib/aarch64-linux-gnu'
+        )
     return REMOTE_RUNTIME_LD_LIBRARY_PATH
 
 
@@ -742,7 +791,7 @@ def _hisi_container_paths_active(target: str) -> bool:
 def _container_paths_active(target: str) -> bool:
     if target in AMD_RUNTIME_TARGETS:
         return _amd_container_paths_active(target)
-    if target in HISI_RUNTIME_TARGETS:
+    if target in (*HISI_RUNTIME_TARGETS, *SUNRISE5_RUNTIME_TARGETS):
         return _hisi_container_paths_active(target)
     return False
 
@@ -772,7 +821,7 @@ def apply_runtime_deploy_env(target: Optional[str] = None) -> None:
             value = value.strip().strip('"').strip("'")
             if not key:
                 continue
-            if resolved in (*AMD_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS) and key in ('LD_LIBRARY_PATH', 'EASYAIOT_RUNTIME_TARGET'):
+            if resolved in (*AMD_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS, *SUNRISE5_RUNTIME_TARGETS) and key in ('LD_LIBRARY_PATH', 'EASYAIOT_RUNTIME_TARGET'):
                 # 每个任务单独选择推理库和目标。
                 continue
             if key in os.environ and str(os.environ.get(key) or '').strip():
@@ -824,6 +873,10 @@ def resolve_runtime_bin(task: Optional[AlgorithmTask] = None, *, runtime_target:
         shared_bin = (os.getenv('RUNTIME_BIN') or '').strip()
         if runtime_module_name(target) in shared_bin:
             env_bin = shared_bin
+    if not env_bin and target in SUNRISE5_RUNTIME_TARGETS:
+        shared_bin = (os.getenv('RUNTIME_BIN') or '').strip()
+        if 'RUNTIME-SUNRISE5' in shared_bin:
+            env_bin = shared_bin
     if env_bin and target in AMD_RUNTIME_TARGETS and not _matches_amd_module(env_bin, target):
         env_bin = ''
     if env_bin and os.path.isfile(env_bin) and os.access(env_bin, os.X_OK):
@@ -855,6 +908,11 @@ def resolve_runtime_bin(task: Optional[AlgorithmTask] = None, *, runtime_target:
         if prefix:
             candidates[0] = Path(prefix) / 'bin' / 'RUNTIME'
         candidates.append(root / module / 'bin' / 'RUNTIME')
+    if target in SUNRISE5_RUNTIME_TARGETS:
+        prefix = os.getenv('EASYAIOT_SUNRISE5_INSTALL_DIR')
+        if prefix:
+            candidates[0] = Path(prefix) / 'bin' / 'RUNTIME'
+        candidates.append(root / module / 'bin' / 'RUNTIME')
     for path in candidates:
         if path.is_file() and os.access(path, os.X_OK):
             return str(path)
@@ -862,7 +920,7 @@ def resolve_runtime_bin(task: Optional[AlgorithmTask] = None, *, runtime_target:
 
 
 def runtime_launch_command(runtime_bin: str, ini_path: str, target: str) -> List[str]:
-    if target in (*AMD_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS) and not _container_paths_active(target):
+    if target in (*AMD_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS, *SUNRISE5_RUNTIME_TARGETS) and not _container_paths_active(target):
         # 宿主机从安装目录或模块自己的 deps 加载依赖。
         module_dir = Path(runtime_bin).parent.parent
         env_file = module_dir / 'env.sh'
@@ -982,7 +1040,7 @@ def try_auto_build_runtime(*, reason: str = '', runtime_target: Optional[str] = 
 
         _remember_runtime_bin(target, ready)
         lib = runtime_library_path_env(target)
-        if lib and target not in (*AMD_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS):
+        if lib and target not in (*AMD_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS, *SUNRISE5_RUNTIME_TARGETS):
             os.environ['LD_LIBRARY_PATH'] = lib
         logger.info('%s 自动编译完成: %s', module, ready)
         print(f'[VIDEO] {module} 就绪: {ready}', flush=True)
@@ -998,7 +1056,7 @@ def ensure_runtime_on_video_startup() -> None:
     if existing:
         _remember_runtime_bin(target, existing)
         lib = runtime_library_path_env(target)
-        if lib and target not in (*AMD_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS):
+        if lib and target not in (*AMD_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS, *SUNRISE5_RUNTIME_TARGETS):
             os.environ['LD_LIBRARY_PATH'] = lib
         logger.info('%s 已就绪: %s', module, existing)
         return
@@ -2150,6 +2208,72 @@ def _resolve_hisi_models_with_ids(task: AlgorithmTask, target: str) -> List[Tupl
     return resolved
 
 
+def _resolve_sunrise5_model(
+    model_id: int, model_dir: Path, target: str = RUNTIME_TARGET_SUNRISE5,
+) -> Tuple[str, str]:
+    from app.services.runtime_placement_service import resolve_local_native_model
+
+    resolved = resolve_local_native_model(model_id, target, model_dir)
+    if resolved:
+        return resolved
+    raise ValueError(f'RDK X5 模型 {model_id} 不可用，请登记与 RDK X5 BPU 匹配的 .bin 模型和类别标签')
+
+
+def _resolve_sunrise5_models_with_ids(
+    task: AlgorithmTask, target: str = RUNTIME_TARGET_SUNRISE5,
+) -> List[Tuple[int, str, str]]:
+    raw = getattr(task, 'model_ids', None)
+    validate_runtime_model_contract(target, raw)
+    model_ids = json.loads(raw) if isinstance(raw, str) else raw
+    module_name = runtime_module_name(target)
+    module = _repo_root() / module_name
+    if not module.is_dir():
+        module = Path('/opt/easyaiot') / module_name
+    builtin_name = 'yolov8_640x640_nv12.bin'
+    env_model = (os.getenv('RUNTIME_SUNRISE5_MODEL_PATH') or '').strip()
+    env_names = (os.getenv('RUNTIME_SUNRISE5_CLASSES_PATH') or '').strip()
+    resolved = []
+    for value in model_ids:
+        model_id = int(value)
+        if model_id == -2:
+            if env_model:
+                model = Path(env_model)
+            else:
+                candidates = (
+                    module / 'models' / builtin_name,
+                    Path('/opt/easyaiot') / module_name / 'models' / builtin_name,
+                    Path('/opt/hobot/model/x5/basic') / builtin_name,
+                )
+                model = next((path for path in candidates if path.is_file()), candidates[0])
+            if env_names:
+                names = Path(env_names)
+            else:
+                names = next(
+                    (
+                        path for path in (
+                            module / 'models' / 'coco.names',
+                            Path('/opt/easyaiot') / module_name / 'models' / 'coco.names',
+                        )
+                        if path.is_file()
+                    ),
+                    module / 'models' / 'coco.names',
+                )
+            if model.suffix.lower() != '.bin' or not model.is_file() or not model.stat().st_size:
+                raise ValueError(
+                    f'请先在 RDK X5 上准备内置 {builtin_name}，或配置 RUNTIME_SUNRISE5_MODEL_PATH'
+                )
+            if not names.is_file() or not names.stat().st_size:
+                raise ValueError('内置 RDK X5 模型缺少类别文件，请检查 RUNTIME_SUNRISE5_CLASSES_PATH')
+            resolved.append((model_id, str(model.resolve()), str(names.resolve())))
+        else:
+            model_dir = _resolve_custom_model_dir(model_id, prefer_cluster=False)
+            if model_dir is None:
+                raise ValueError(f'无法定位 RDK X5 模型 {model_id} 的本地模型目录')
+            model_path, names_path = _resolve_sunrise5_model(model_id, model_dir, target)
+            resolved.append((model_id, str(Path(model_path).resolve()), str(Path(names_path).resolve())))
+    return resolved
+
+
 def _resolve_model_paths(task: AlgorithmTask, prefer_cluster: bool = False) -> List[Tuple[str, str]]:
     """兼容旧调用方，仅返回模型文件和类别文件；业务模型 ID 由生成器单独透传。"""
     return [
@@ -2215,6 +2339,12 @@ def runtime_config_dir(target: Optional[str] = None) -> Path:
         env_dir = (os.getenv(f'{_ascend_env_prefix(resolved)}_CONFIG_DIR') or '').strip()
     elif resolved in HISI_RUNTIME_TARGETS:
         env_dir = (os.getenv(f'{_hisi_env_prefix(resolved)}_CONFIG_DIR') or '').strip()
+        if not env_dir:
+            shared = (os.getenv('RUNTIME_CONFIG_DIR') or '').strip()
+            if shared and module in shared:
+                env_dir = shared
+    elif resolved in SUNRISE5_RUNTIME_TARGETS:
+        env_dir = (os.getenv('RUNTIME_SUNRISE5_CONFIG_DIR') or '').strip()
         if not env_dir:
             shared = (os.getenv('RUNTIME_CONFIG_DIR') or '').strip()
             if shared and module in shared:
@@ -2545,6 +2675,9 @@ encoder=h264_vaapi
 gop={amd_gop}
 draw_overlay=true
 """
+    elif runtime_target in SUNRISE5_RUNTIME_TARGETS:
+        ai_runtime_block = f"""frame_skip={frame_skip}"""
+        hardware_block = ''
     elif runtime_target in HISI_RUNTIME_TARGETS:
         hisi_infer_streams = _int_env('RUNTIME_HISI_INFER_STREAMS', 1)
         hisi_output_width = _int_env('RUNTIME_HISI_OUTPUT_WIDTH', 1280, 2, 8192) & ~1
@@ -2785,6 +2918,8 @@ def generate_runtime_inis(
             )
         elif runtime_target in HISI_RUNTIME_TARGETS:
             models = _resolve_hisi_models_with_ids(task, runtime_target)
+        elif runtime_target in SUNRISE5_RUNTIME_TARGETS:
+            models = _resolve_sunrise5_models_with_ids(task, runtime_target)
         else:
             models = _resolve_ascend_models_with_ids(task, runtime_target)
     else:
@@ -2827,7 +2962,7 @@ def generate_runtime_inis(
     mqtt_password = (os.getenv('MQTT_ALGO_PASSWORD') or '').strip()
     mqtt_tenant = (os.getenv('MQTT_ALGO_TENANT') or 'default').strip()
     algo_bus_transport = (os.getenv('ALGO_BUS_TRANSPORT') or 'mqtt').strip() or 'mqtt'
-    if runtime_target in ASCEND_RUNTIME_TARGETS:
+    if runtime_target in (*ASCEND_RUNTIME_TARGETS, *SUNRISE5_RUNTIME_TARGETS):
         algo_bus_transport = 'http'
     alert_hook_url = ''
     # RUNTIME 人脸/车牌链路桥：realtime + 启用人脸/车牌匹配 + 配置对应库 → C++ 需向 VIDEO hook
@@ -2871,8 +3006,8 @@ def generate_runtime_inis(
         resolve_video_service_base_url().rstrip('/'),
     )
 
-    if runtime_target in ASCEND_RUNTIME_TARGETS:
-        # Ascend 的告警通过 HTTP 上报。远程任务沿用心跳的中心入口与网关前缀。
+    if runtime_target in (*ASCEND_RUNTIME_TARGETS, *SUNRISE5_RUNTIME_TARGETS):
+        # 昇腾 / RDK X5 的告警通过 HTTP 上报。远程任务沿用心跳的中心入口与网关前缀。
         if heartbeat_url and '/algorithm/heartbeat/' in resolved_heartbeat_url:
             alert_hook_url = resolved_heartbeat_url.rsplit('/algorithm/heartbeat/', 1)[0] + '/alert/hook'
         elif not alert_hook_url:
@@ -2937,7 +3072,7 @@ def generate_runtime_inis(
         else:
             rtmp_out = _resolve_ai_rtmp_url(device, task)
             enable_rtmp = bool(rtmp_out)
-            if task_type == 'realtime' and not enable_rtmp:
+            if task_type == 'realtime' and not enable_rtmp and runtime_target not in SUNRISE5_RUNTIME_TARGETS:
                 raise ValueError(
                     f'realtime 任务 {task.id} 无法解析 AI 推流地址（ai_rtmp）。'
                     f'请为设备 {device.id} 配置 ai_rtmp_stream，或确保 SRS/媒体节点可用以便自动生成 rtmp://…/ai/{device.id}'
@@ -3289,7 +3424,7 @@ def _deploy_env_library_paths(target: Optional[str] = None) -> List[str]:
     resolved = resolve_runtime_target(None, target)
     module = _runtime_module_name(resolved)
     deploy_env = _repo_root() / module / 'deploy.env'
-    if not deploy_env.is_file() and resolved in (*AMD_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS):
+    if not deploy_env.is_file() and resolved in (*AMD_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS, *SUNRISE5_RUNTIME_TARGETS):
         deploy_env = _repo_root() / module / 'env.sh'
         if not deploy_env.is_file():
             deploy_env = Path(remote_runtime_work_dir(resolved)) / 'env.sh'
@@ -3350,7 +3485,10 @@ def runtime_library_path_env(target: Optional[str] = None) -> str:
     resolved = resolve_runtime_target(None, target)
     apply_runtime_deploy_env(resolved)
     parts: List[str] = []
-    if resolved in (*ROCKCHIP_RUNTIME_TARGETS, *SOPHON_RUNTIME_TARGETS, *ASCEND_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS):
+    if resolved in (
+        *ROCKCHIP_RUNTIME_TARGETS, *SOPHON_RUNTIME_TARGETS, *ASCEND_RUNTIME_TARGETS,
+        *HISI_RUNTIME_TARGETS, *SUNRISE5_RUNTIME_TARGETS,
+    ):
         parts.extend(_deploy_env_library_paths(resolved))
         module = _runtime_module_name(resolved)
         for lib_dir in (
@@ -3364,6 +3502,10 @@ def runtime_library_path_env(target: Optional[str] = None) -> str:
                 if not os.path.isdir(lib_dir):
                     continue
                 parts.append(lib_dir)
+        if resolved in SUNRISE5_RUNTIME_TARGETS:
+            for lib_dir in ('/usr/hobot/lib',):
+                if os.path.isdir(lib_dir):
+                    parts.append(lib_dir)
         existing = (os.getenv('LD_LIBRARY_PATH') or '').strip()
         for segment in existing.split(':'):
             segment = segment.strip()

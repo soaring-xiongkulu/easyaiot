@@ -9,6 +9,7 @@ from flask import Flask
 
 from app.blueprints.model import ModelService, model_bp
 from app.utils.rknn_validator import validate_rknn_model
+from app.utils.sunrise5_validator import validate_sunrise5_model
 from models import AiModel as Model, db
 
 
@@ -38,6 +39,39 @@ class RknnValidatorTest(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, '过小'):
             validate_rknn_model(path)
+
+
+
+class Sunrise5ValidatorTest(unittest.TestCase):
+    def _write_bin(self, content: bytes) -> str:
+        handle = tempfile.NamedTemporaryFile(delete=False, suffix='.bin')
+        handle.write(content)
+        handle.close()
+        self.addCleanup(os.unlink, handle.name)
+        return handle.name
+
+    def test_accepts_header_magic_within_first_64_bytes(self):
+        path = self._write_bin(b'BPU' * 4 + b'\x08\x01\x10\x01' + b'\x00' * 48)
+
+        result = validate_sunrise5_model(path)
+
+        self.assertEqual(result['format'], 'bin')
+        self.assertEqual(result['magic'], '08011001')
+        self.assertEqual(result['size'], 64)
+
+    def test_rejects_missing_magic_too_small_or_magic_past_header(self):
+        invalid = self._write_bin(b'NOT_SUNRISE5' + b'\x00' * 64)
+        too_small = self._write_bin(b'\x08\x01\x10\x01')
+        late_magic = self._write_bin(b'\x00' * 64 + b'\x08\x01\x10\x01')
+
+        for path, pattern in (
+            (invalid, '08 01 10 01'),
+            (too_small, '过小'),
+            (late_magic, '08 01 10 01'),
+        ):
+            with self.subTest(path=path):
+                with self.assertRaisesRegex(ValueError, pattern):
+                    validate_sunrise5_model(path)
 
 
 class RknnModelUploadTest(unittest.TestCase):
@@ -232,6 +266,130 @@ class RknnModelUploadTest(unittest.TestCase):
         detail_payload = self.client.get(f'/model/{model_id}').get_json()
         self.assertEqual(detail_payload['code'], 0)
         self.assertEqual(detail_payload['data']['rknn_model_path'], rknn_url)
+
+
+    def test_upload_sunrise5_bin_saves_to_model_path_and_bin_object(self):
+        with patch.object(ModelService, 'upload_to_minio', return_value=(True, '')) as upload, \
+                patch('app.blueprints.model.download_default_model_image', return_value=False):
+            response = self._upload(
+                b'\x00' * 8 + b'\x08\x01\x10\x01' + b'\x00' * 56,
+                'yolov8-x5.bin',
+                name='sunrise5-detector',
+                classNames='["person","car"]',
+            )
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        payload = response.get_json()['data']
+        self.assertEqual(payload['model_format'], 'bin')
+        self.assertEqual(payload['detection_method'], 'sunrise5_bpu_header')
+        self.assertEqual(payload['class_names'], ['person', 'car'])
+        self.assertTrue(upload.call_args.args[1].startswith('bin/'))
+        self.assertTrue(upload.call_args.args[1].endswith('.bin'))
+        with self.app.app_context():
+            model = Model.query.filter_by(name='sunrise5-detector').one()
+            self.assertEqual(model.model_path, payload['url'])
+            self.assertIsNone(model.onnx_model_path)
+            self.assertIsNone(model.rknn_model_path)
+            self.assertIsNone(model.tensorrt_model_path)
+
+    def test_upload_sunrise5_bin_accepts_class_file_and_defers_labels_for_create(self):
+        with patch.object(ModelService, 'upload_to_minio', return_value=(True, '')), \
+                patch('app.blueprints.model.download_default_model_image', return_value=False):
+            response = self.client.post(
+                '/model/upload',
+                data={
+                    'file': (io.BytesIO(b'\x08\x01\x10\x01' + b'\x00' * 64), 'x5.bin'),
+                    'classesFile': (io.BytesIO(b'person\ncar\n\n'), 'classes.txt'),
+                    'save_to_db': 'true',
+                    'name': 'sunrise5-labels-file',
+                },
+                content_type='multipart/form-data',
+            )
+            self.assertEqual(response.status_code, 200, response.get_json())
+            self.assertEqual(response.get_json()['data']['class_names'], ['person', 'car'])
+
+            deferred = self._upload(
+                b'\x08\x01\x10\x01' + b'\x00' * 64,
+                'x5-deferred.bin',
+                save_to_db='false',
+            )
+            self.assertEqual(deferred.status_code, 200, deferred.get_json())
+            self.assertEqual(deferred.get_json()['data']['class_names'], [])
+
+    def test_upload_sunrise5_bin_requires_labels_before_uploading(self):
+        with patch.object(ModelService, 'upload_to_minio', return_value=(True, '')) as upload:
+            response = self._upload(
+                b'\x08\x01\x10\x01' + b'\x00' * 64,
+                'yolov8-x5.bin',
+                name='sunrise5-no-labels',
+            )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('类别文件', response.get_json()['msg'])
+        upload.assert_not_called()
+        with self.app.app_context():
+            self.assertEqual(Model.query.count(), 0)
+
+    def test_upload_sunrise5_bin_rejects_invalid_header_without_uploading(self):
+        with patch.object(ModelService, 'upload_to_minio', return_value=(True, '')) as upload:
+            response = self._upload(
+                b'NOT_BPU_HEADER' + b'\x00' * 64,
+                'fake.bin',
+                name='sunrise5-invalid',
+                classNames='["person"]',
+            )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('08 01 10 01', response.get_json()['msg'])
+        upload.assert_not_called()
+        with self.app.app_context():
+            self.assertEqual(Model.query.count(), 0)
+
+    def test_create_and_update_sunrise5_bin_require_labels_and_normalize_prefix(self):
+        missing = self.client.post('/model/create', json={
+            'name': 'sunrise5-create-missing',
+            'version': '1.0.0',
+            'filePath': 'bin/created.bin',
+        })
+        self.assertEqual(missing.status_code, 400)
+        self.assertIn('类别文件', missing.get_json()['msg'])
+
+        created = self.client.post('/model/create', json={
+            'name': 'sunrise5-created',
+            'version': '1.0.0',
+            'filePath': 'bin/created.bin',
+            'classNames': ['person', 'car'],
+        })
+        self.assertEqual(created.status_code, 200, created.get_json())
+        self.assertEqual(created.get_json()['data']['filePath'], 'models/bin/created.bin')
+        with self.app.app_context():
+            model = Model.query.filter_by(name='sunrise5-created').one()
+            model_id = model.id
+            self.assertEqual(model.model_path, 'models/bin/created.bin')
+            self.assertIsNone(model.rknn_model_path)
+
+        pt_update = self.client.put(f'/model/{model_id}/update', json={
+            'filePath': '/api/v1/buckets/models/objects/download?prefix=yolo/best.pt',
+            'classNames': [],
+        })
+        self.assertEqual(pt_update.status_code, 200, pt_update.get_json())
+
+        missing_update = self.client.put(f'/model/{model_id}/update', json={
+            'filePath': 'bin/updated.bin',
+            'classNames': [],
+        })
+        self.assertEqual(missing_update.status_code, 400)
+        self.assertIn('类别文件', missing_update.get_json()['msg'])
+
+        updated = self.client.put(f'/model/{model_id}/update', json={
+            'filePath': 'bin/updated.bin',
+            'classNames': ['dog'],
+        })
+        self.assertEqual(updated.status_code, 200, updated.get_json())
+        with self.app.app_context():
+            model = db.session.get(Model, model_id)
+            self.assertEqual(model.model_path, 'models/bin/updated.bin')
+            self.assertEqual(model.class_names, '["dog"]')
 
 
 if __name__ == '__main__':

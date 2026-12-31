@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 _DEFAULT_MODEL_VERSION = '1.0.0'
 _TENSORRT_EXTENSIONS = ('.engine', '.plan')
-_UPLOAD_MODEL_EXTENSIONS = ('.pt', '.onnx', '.rknn', '.bmodel', '.om', *_TENSORRT_EXTENSIONS)
+_UPLOAD_MODEL_EXTENSIONS = ('.pt', '.onnx', '.rknn', '.bmodel', '.om', '.bin', *_TENSORRT_EXTENSIONS)
 
 
 def _normalize_model_version(version) -> str:
@@ -65,7 +65,7 @@ def _normalize_model_storage_path(path) -> str:
     if '/buckets/' in text or '://' in text or text.startswith('/'):
         return text
     first, sep, rest = text.partition('/')
-    if first in ('yolo', 'rknn', 'bmodel', 'om', 'engine', 'plan') and sep and rest:
+    if first in ('yolo', 'rknn', 'bmodel', 'om', 'bin', 'engine', 'plan') and sep and rest:
         return f'models/{text}'
     return text
 
@@ -150,6 +150,40 @@ def _apply_model_class_fields(model: Model, data: dict):
     if selected_class_names is not None:
         parsed_selected = parse_class_names_json(selected_class_names)
         model.selected_class_names = dump_class_names_json(parsed_selected)
+
+
+def _parse_uploaded_class_file() -> list:
+    """读取上传请求中的类别文件（txt/names，每行一个类别名）。"""
+    for field in ('classesFile', 'classes_file', 'labelsFile', 'labels_file'):
+        upload = request.files.get(field)
+        if upload is None or not getattr(upload, 'filename', ''):
+            continue
+        raw = upload.read(512 * 1024)
+        names = [
+            line.strip()
+            for line in raw.decode('utf-8', errors='replace').splitlines()
+            if line.strip()
+        ]
+        if names:
+            return names
+    return []
+
+
+def _upload_class_names() -> list:
+    raw = request.form.get('classNames') or request.form.get('class_names')
+    names = parse_class_names_json(raw)
+    if names:
+        return names
+    if raw:
+        return [line.strip() for line in str(raw).splitlines() if line.strip()]
+    return _parse_uploaded_class_file()
+
+
+def _validate_sunrise5_labels(model: Model) -> None:
+    if _model_file_suffix(_primary_model_file_path(model)) != '.bin':
+        return
+    if not parse_class_names_json(model.class_names):
+        raise ValueError('Sunrise 5 .bin 模型必须同时提供类别文件（classNames 或 classesFile）')
 
 @model_bp.route('/list', methods=['GET'])
 def models():
@@ -280,12 +314,13 @@ def upload_custom_model():
     上传用户自定义YOLO模型（支持 yolov8、yolov11 和 yolov26）
     
     请求参数:
-    - file: 模型文件（.pt、.onnx、.rknn、.bmodel 或 .om，multipart/form-data）
+    - file: 模型文件（.pt、.onnx、.rknn、.bmodel、.om 或 .bin，multipart/form-data）
     - name: 模型名称（可选，如果提供则保存到数据库）
     - description: 模型描述（可选）
     - version: 模型版本（可选，默认1.0.0）
     - save_to_db: 是否保存到数据库（可选，默认false）
-    - classNames: RKNN/BModel 类别名称（可选，JSON 数组字符串）
+    - classNames: RKNN/BModel/OM/Sunrise 5 .bin 类别名称（编译模型可选，.bin 保存模型时必填，JSON 数组字符串）
+    - classesFile: Sunrise 5 .bin 类别文件（每行一个类别名，与 classNames 二选一）
     """
     if 'file' not in request.files:
         return jsonify({'code': 400, 'msg': '未找到文件'}), 400
@@ -297,7 +332,7 @@ def upload_custom_model():
     # 检查文件扩展名
     ext = os.path.splitext(file.filename)[1].lower()
     if ext not in _UPLOAD_MODEL_EXTENSIONS:
-        return jsonify({'code': 400, 'msg': '只支持 .pt、.onnx、.rknn、.bmodel、.om、.engine 和 .plan 格式的模型文件'}), 400
+        return jsonify({'code': 400, 'msg': '只支持 .pt、.onnx、.rknn、.bmodel、.om、.bin、.engine 和 .plan 格式的模型文件'}), 400
 
     # 获取可选参数
     name = request.form.get('name', '').strip()
@@ -386,6 +421,25 @@ def upload_custom_model():
                 return jsonify({'code': 400, 'msg': 'BModel 文件过小或为空'}), 400
             detection_method = 'bmrt_load_bmodel_on_target'
             logger.info('BModel 已接收，等待目标芯片的 BMRuntime 加载校验: size=%s', size)
+        elif ext == '.bin':
+            # RDK X5 BPU 模型：校验前 64 字节是否包含 X5 编译产物标识，
+            # 张量与类别数契约由 RUNTIME-SUNRISE5 在目标板端加载时校验。
+            try:
+                from app.utils.sunrise5_validator import validate_sunrise5_model
+                sunrise5_info = validate_sunrise5_model(temp_path)
+                detection_method = 'sunrise5_bpu_header'
+                logger.info(
+                    'Sunrise 5 模型文件头验证成功: magic=%s size=%s',
+                    sunrise5_info['magic'],
+                    sunrise5_info['size'],
+                )
+            except Exception as e:
+                error_msg = str(e)
+                logger.error(f"Sunrise 5 模型验证失败: {error_msg}")
+                return jsonify({
+                    'code': 400,
+                    'msg': f'Sunrise 5 模型验证失败: {error_msg}'
+                }), 400
         else:
             # 验证YOLO模型版本（必须是 yolov8、yolov11 或 yolov26）
             try:
@@ -433,6 +487,17 @@ def upload_custom_model():
                         'msg': f'模型验证失败: {error_msg}'
                     }), 400
 
+        # 提取模型类别标签；编译产物无法从文件中反解类别，改由调用方传入
+        if ext in ('.rknn', '.bmodel', '.om', '.bin', *_TENSORRT_EXTENSIONS):
+            class_names = _upload_class_names()
+        else:
+            class_names = extract_class_names_from_model(temp_path)
+        if save_to_db and ext == '.bin' and not class_names:
+            return jsonify({
+                'code': 400,
+                'msg': 'Sunrise 5 .bin 模型必须同时提供类别文件（classNames 或 classesFile）'
+            }), 400
+
         # 上传到MinIO
         bucket_name = 'models'
         # 根据文件类型选择不同的存储路径
@@ -440,7 +505,7 @@ def upload_custom_model():
             object_key = f"yolo/{yolo_version}/onnx/{unique_filename}"
         elif ext == '.rknn':
             object_key = f"rknn/{unique_filename}"
-        elif ext in ('.bmodel', '.om', *_TENSORRT_EXTENSIONS):
+        elif ext in ('.bmodel', '.om', '.bin', *_TENSORRT_EXTENSIONS):
             object_key = f"{ext.lstrip('.')}/{unique_filename}"
         else:
             object_key = f"yolo/{yolo_version}/{unique_filename}"
@@ -454,13 +519,6 @@ def upload_custom_model():
         download_url = f"/api/v1/buckets/{bucket_name}/objects/download?prefix={object_key}"
         minio_path = f"{bucket_name}/{object_key}"
 
-        # 提取模型类别标签；RKNN 为编译后模型，无法从文件中反解类别，改由调用方传入
-        if ext in ('.rknn', '.bmodel', '.om', *_TENSORRT_EXTENSIONS):
-            class_names = parse_class_names_json(
-                request.form.get('classNames') or request.form.get('class_names')
-            )
-        else:
-            class_names = extract_class_names_from_model(temp_path)
         selected_class_names = request.form.get('selectedClassNames') or request.form.get('selected_class_names')
         if selected_class_names:
             parsed_selected = parse_class_names_json(selected_class_names)
@@ -507,6 +565,7 @@ def upload_custom_model():
                     'RKNN' if ext == '.rknn'
                     else 'BMODEL' if ext == '.bmodel'
                     else 'OM' if ext == '.om'
+                    else 'RDK X5' if ext == '.bin'
                     else 'TensorRT' if ext in _TENSORRT_EXTENSIONS
                     else (yolo_version or 'YOLO').upper()
                 )
@@ -568,7 +627,7 @@ def upload_custom_model():
                 model = Model(
                     name=name,
                     description=description,
-                    model_path=download_url if ext in ('.pt', '.bmodel', '.om') else None,
+                    model_path=download_url if ext in ('.pt', '.bmodel', '.om', '.bin') else None,
                     onnx_model_path=download_url if ext == '.onnx' else None,
                     rknn_model_path=download_url if ext == '.rknn' else None,
                     tensorrt_model_path=download_url if ext in _TENSORRT_EXTENSIONS else None,
@@ -661,6 +720,10 @@ def create_model():
         )
         file_path = _apply_model_file_path(model, file_path)
         _apply_model_class_fields(model, data)
+        try:
+            _validate_sunrise5_labels(model)
+        except ValueError as error:
+            return jsonify({'code': 400, 'msg': str(error)}), 400
         origin = (data.get('model_origin') or data.get('modelOrigin') or 'upload').strip() or 'upload'
         origin_ref = data.get('origin_ref') or data.get('originRef')
         _apply_model_provenance(model, origin, origin_ref)
@@ -745,6 +808,11 @@ def update_model(model_id):
                 pass
 
         _apply_model_class_fields(model, data)
+        try:
+            _validate_sunrise5_labels(model)
+        except ValueError as error:
+            db.session.rollback()
+            return jsonify({'code': 400, 'msg': str(error)}), 400
 
         db.session.commit()
 
@@ -1020,6 +1088,8 @@ def get_model_classes(model_id):
 
         if _model_file_suffix(model.model_path) == '.om':
             return jsonify({'code': 404, 'msg': 'OM 无法自动提取类别，请按训练索引顺序登记标签'}), 404
+        if _model_file_suffix(model.model_path) == '.bin':
+            return jsonify({'code': 404, 'msg': 'Sunrise 5 .bin 为编译后模型，无法自动提取类别，请提供类别文件'}), 404
 
         candidate_paths = list(_iter_model_storage_paths(model))
         if not candidate_paths:
