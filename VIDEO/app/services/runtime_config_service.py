@@ -2348,8 +2348,8 @@ decoder=h264_cuvid,hevc_cuvid,av1_cuvid
 """
     elif runtime_target in AMD_RUNTIME_TARGETS:
         amd_infer_streams = _int_env('RUNTIME_AMD_INFER_STREAMS', 1)
-        amd_output_width = _int_env('RUNTIME_AMD_OUTPUT_WIDTH', 1280, 2, 8192) & ~1
-        amd_output_height = _int_env('RUNTIME_AMD_OUTPUT_HEIGHT', 720, 2, 8192) & ~1
+        amd_output_width = _int_env('RUNTIME_AMD_OUTPUT_WIDTH', 1920, 2, 8192) & ~1
+        amd_output_height = _int_env('RUNTIME_AMD_OUTPUT_HEIGHT', 1080, 2, 8192) & ~1
         amd_bitrate_kbps = _int_env('RUNTIME_AMD_BITRATE_KBPS', 3500, 100, 100000)
         amd_gop = _int_env('RUNTIME_AMD_GOP', 50, 1, 1000)
         amd_vaapi_device = (os.getenv('RUNTIME_AMD_VAAPI_DEVICE') or '/dev/dri/renderD128').strip()

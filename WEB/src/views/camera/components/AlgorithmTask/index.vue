@@ -162,6 +162,14 @@
                     <div class="btn" @click="handleManageServices(item)" title="心跳信息">
                       <Icon icon="ant-design:heart-outlined" :size="15" color="#3B82F6" />
                     </div>
+                    <div
+                      class="btn task-stream-btn"
+                      :class="{ disabled: !canPlayTaskStream(item) }"
+                      @click="canPlayTaskStream(item) && handlePlayStream(item)"
+                      :title="taskStreamTooltip(item)"
+                    >
+                      <Icon icon="ant-design:video-camera-outlined" :size="15" color="#3B82F6" />
+                    </div>
                     <div 
                       v-if="item.task_type === 'snap'"
                       class="btn snap-space-btn" 
@@ -454,6 +462,16 @@ const hasCameras = (record: AlgorithmTask) => {
          (record.device_names && record.device_names.length > 0);
 };
 
+const canPlayTaskStream = (record: AlgorithmTask) =>
+  record.task_type === 'realtime' && !!record.is_enabled && hasCameras(record);
+
+const taskStreamTooltip = (record: AlgorithmTask) => {
+  if (record.task_type !== 'realtime') return '仅实时算法任务支持查看画框流';
+  if (!hasCameras(record)) return '请先配置摄像头列表';
+  if (!record.is_enabled) return '任务未运行，请先启动任务';
+  return '查看画框流';
+};
+
 const hasLlmPostProcess = (record: AlgorithmTask) => record.llm_post_process_enabled === true || Number(record.llm_post_process_enabled) === 1;
 
 const handleOpenLlmQueue = (record: AlgorithmTask) => {
@@ -525,6 +543,12 @@ const getTableActions = (record: AlgorithmTask) => {
       icon: 'ant-design:folder-outlined',
       tooltip: '心跳信息',
       onClick: () => handleManageServices(record),
+    },
+    {
+      icon: 'ant-design:video-camera-outlined',
+      tooltip: taskStreamTooltip(record),
+      disabled: !canPlayTaskStream(record),
+      onClick: () => handlePlayStream(record),
     },
   ];
 
@@ -921,63 +945,62 @@ const handleSuccess = async () => {
 
 // 播放推流
 const handlePlayStream = async (record: AlgorithmTask) => {
-  if (!record.is_enabled) {
-    createMessage.warning('任务未运行，无法播放推流');
+  if (record.task_type !== 'realtime') {
+    createMessage.warning('仅实时算法任务支持查看画框流');
     return;
   }
-  
+  if (!hasCameras(record)) {
+    createMessage.warning('该任务未关联摄像头');
+    return;
+  }
+  if (!record.is_enabled) {
+    createMessage.warning('任务未运行，无法查看画框流');
+    return;
+  }
+
   try {
-    // 获取推流地址列表
-    // 注意：由于 isTransformResponse: true，响应转换器会直接返回 data.data
-    // 所以 response 可能是数组，也可能是包含 code 的完整响应对象
     const response = await getTaskStreams(record.id);
-    console.log('获取推流地址响应:', response);
-    
-    // 处理响应：可能是数组，也可能是包含 code 的对象
     let streams: CameraStreamInfo[] = [];
     if (Array.isArray(response)) {
-      // 直接是数组
       streams = response;
-      console.log('响应是数组，摄像头数量:', streams.length);
     } else if (response && typeof response === 'object' && 'code' in response) {
-      // 完整响应对象
       if (response.code === 0 && response.data && Array.isArray(response.data)) {
         streams = response.data;
-        console.log('响应是对象，摄像头数量:', streams.length);
       } else {
-        console.warn('响应code不为0或data不是数组:', response);
         createMessage.warning(response.msg || '该任务未关联摄像头或暂无推流地址');
         return;
       }
     } else {
-      console.warn('响应格式不正确:', response);
       createMessage.warning('该任务未关联摄像头或暂无推流地址');
       return;
     }
-    
+
     if (streams.length === 0) {
       createMessage.warning('该任务未关联摄像头或暂无推流地址');
       return;
     }
-    
+
     cameraStreams.value = streams;
     currentTask.value = record;
-    
-    // 过滤出有推流地址的摄像头（优先检查AI HTTP流地址）
-    const availableStreams = cameraStreams.value.filter(s => 
-      s.ai_http_stream || s.pusher_rtmp_url || s.rtmp_stream || s.pusher_http_url || s.http_stream
+
+    // 优先保留带任务级画框流地址的摄像头
+    const availableStreams = streams.filter(
+      (s) =>
+        s.ai_http_stream ||
+        s.ai_rtmp_stream ||
+        s.pusher_rtmp_url ||
+        s.rtmp_stream ||
+        s.pusher_http_url ||
+        s.http_stream,
     );
-    
     if (availableStreams.length === 0) {
       createMessage.warning('该任务关联的摄像头暂无推流地址');
       return;
     }
-    
-    // 如果只有一个摄像头，直接播放
+
     if (availableStreams.length === 1) {
       playCameraStream(availableStreams[0]);
     } else {
-      // 多个摄像头，显示选择对话框
       cameraStreams.value = availableStreams;
       cameraSelectVisible.value = true;
     }

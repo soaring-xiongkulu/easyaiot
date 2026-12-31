@@ -90,6 +90,16 @@ class TestMultiAlgorithmTaskIsolation(unittest.TestCase):
         self.assertEqual(rtmp_url, 'rtmp://video.example:1935/ai/t202_CAM-001')
         self.assertEqual(http_url, 'http://video.example:8080/ai/t202_CAM-001.flv')
 
+    def test_task_stream_url_forces_ai_app_when_device_falls_back_to_live(self):
+        http_url = rewrite_task_stream_url(
+            'http://video.example:8080/live/CAM-001.flv',
+            202,
+            'CAM-001',
+            app_name='ai',
+        )
+
+        self.assertEqual(http_url, 'http://video.example:8080/ai/t202_CAM-001.flv')
+
     def test_special_device_id_generates_stable_safe_key(self):
         first = build_task_stream_key(202, '厂区入口/一号')
         second = build_task_stream_key(202, '厂区入口/一号')

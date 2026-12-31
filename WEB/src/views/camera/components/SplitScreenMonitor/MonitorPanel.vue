@@ -149,6 +149,15 @@
                 <span v-if="state.playCells[i - 1]!.url" class="cell-name" :title="state.playCells[i - 1]!.name">
                   {{ state.playCells[i - 1]!.name }}
                 </span>
+                <a-select
+                  v-if="enableAi && (state.playCells[i - 1]!.taskOptions?.length || 0) > 1"
+                  :value="state.playCells[i - 1]!.taskId ?? undefined"
+                  size="small"
+                  class="cell-task-select"
+                  :options="cellTaskOptions(i - 1)"
+                  @click.stop
+                  @change="handleCellTaskChange(i - 1, $event)"
+                />
                 <Button
                   type="text"
                   size="small"
@@ -181,6 +190,7 @@ import {
   RadioGroup as ARadioGroup,
   RadioButton as ARadioButton,
   Checkbox as ACheckbox,
+  Select as ASelect,
 } from 'ant-design-vue';
 import { BasicTree, type TreeItem } from '@/components/Tree';
 import { BasicArrow } from '@/components/Basic';
@@ -201,7 +211,9 @@ import {
   isGb28181LivePlaceholderStreamUrl,
   isGb28181PlaceholderStreamUrl,
   toMultiViewPlayUrl,
+  setPreferredAiTaskForDevice,
 } from '@/views/camera/utils/devicePlay';
+import type { CameraStreamInfo } from '@/api/device/algorithm_task';
 import {
   collectMonitorTreeExpandedKeys,
   findMonitorDeviceById,
@@ -304,6 +316,9 @@ interface PlayCell {
   fallbackUrl?: string | null;
   pendingRestore?: boolean;
   device?: MonitorTreeDeviceNode;
+  /** 同一摄像头可选的算法任务画框流 */
+  taskOptions?: CameraStreamInfo[];
+  taskId?: number | null;
 }
 
 const { createMessage, createConfirm } = useMessage();
@@ -467,11 +482,11 @@ async function playSavedSlot(index: number, saved: CameraMonitorLayoutSlot) {
     if (!gb) return;
     const synced =
       saved.device ?? findMonitorGbDeviceByChannel(treeData.value, gb.sipDeviceId, gb.channelId);
-    const { url, fallbackUrl, preferAi, pendingAiUrl } = await resolveGbChannelPlayUrls(
-      gb.sipDeviceId,
-      gb.channelId,
-      { enableAi: shouldEnableAiForPlay(), synced },
-    );
+    const { url, fallbackUrl, preferAi, pendingAiUrl, aiTask, aiTaskOptions } =
+      await resolveGbChannelPlayUrls(gb.sipDeviceId, gb.channelId, {
+        enableAi: shouldEnableAiForPlay(),
+        synced,
+      });
     if (!url) {
       createMessage.warn(`方案恢复失败：${saved.name}`);
       state.playCells[index] = null;
@@ -484,6 +499,8 @@ async function playSavedSlot(index: number, saved: CameraMonitorLayoutSlot) {
       fallbackUrl,
       preferAi,
       pendingAiUrl,
+      taskOptions: aiTaskOptions,
+      taskId: aiTask?.task_id ?? null,
     });
     return;
   }
@@ -495,7 +512,8 @@ async function playSavedSlot(index: number, saved: CameraMonitorLayoutSlot) {
     return;
   }
   await ensureDirectRtspPlayReady(dev.id);
-  const { url, fallbackUrl, preferAi, pendingAiUrl } = await resolveDirectPlayUrl(dev);
+  const { url, fallbackUrl, preferAi, pendingAiUrl, aiTask, aiTaskOptions } =
+    await resolveDirectPlayUrl(dev);
   if (!url) {
     createMessage.warn(`方案恢复失败：${saved.name}`);
     state.playCells[index] = null;
@@ -508,6 +526,8 @@ async function playSavedSlot(index: number, saved: CameraMonitorLayoutSlot) {
     fallbackUrl,
     preferAi,
     pendingAiUrl,
+    taskOptions: aiTaskOptions,
+    taskId: aiTask?.task_id ?? null,
   });
 }
 
@@ -632,11 +652,19 @@ function triggerAllCellFillResize() {
   });
 }
 
-async function resolveDirectPlayUrl(device: MonitorTreeDeviceNode) {
+async function resolveDirectPlayUrl(device: MonitorTreeDeviceNode, preferredTaskId?: number | null) {
   if (isGb28181Device(device.source, device.device_kind)) {
     return { url: null as string | null, fallbackUrl: null as string | null | undefined };
   }
-  return pickDirectPlayUrls(device, shouldEnableAiForPlay());
+  return pickDirectPlayUrls(device, shouldEnableAiForPlay(), preferredTaskId ?? undefined);
+}
+
+function cellTaskOptions(cellIdx: number) {
+  const cell = state.playCells[cellIdx];
+  return (cell?.taskOptions ?? []).map((task) => ({
+    value: task.task_id,
+    label: task.task_name || `任务 ${task.task_id}`,
+  }));
 }
 
 function clearAiFallbackTimer(cellIdx: number) {
@@ -696,6 +724,8 @@ async function startPlayAtCell(
     fallbackUrl?: string | null;
     preferAi?: boolean;
     pendingAiUrl?: string | null;
+    taskOptions?: CameraStreamInfo[];
+    taskId?: number | null;
   },
 ) {
   return enqueuePlayStart(async () => {
@@ -720,7 +750,10 @@ async function startPlayAtCell(
       deviceId: payload.deviceId,
       name: payload.name,
       url: primaryUrl,
-      fallbackUrl: hasFallback && allowAiUpgrade ? fallbackUrl : null};
+      fallbackUrl: hasFallback && allowAiUpgrade ? fallbackUrl : null,
+      taskOptions: payload.taskOptions ?? [],
+      taskId: payload.taskId ?? null,
+    };
 
     await nextTick();
 
@@ -788,11 +821,12 @@ async function reloadPlayCellAtIndex(cellIdx: number) {
     const gb = parseGbChannelKey(playId);
     if (gb) {
       const synced = findMonitorGbDeviceByChannel(treeData.value, gb.sipDeviceId, gb.channelId);
-      const { url, fallbackUrl, preferAi, pendingAiUrl } = await resolveGbChannelPlayUrls(
-        gb.sipDeviceId,
-        gb.channelId,
-        { enableAi: shouldEnableAiForPlay(), synced },
-      );
+      const { url, fallbackUrl, preferAi, pendingAiUrl, aiTask, aiTaskOptions } =
+        await resolveGbChannelPlayUrls(gb.sipDeviceId, gb.channelId, {
+          enableAi: shouldEnableAiForPlay(),
+          synced,
+          preferredTaskId: cell.taskId ?? undefined,
+        });
       if (url) {
         await startPlayAtCell(cellIdx, {
           deviceId: playId,
@@ -800,7 +834,10 @@ async function reloadPlayCellAtIndex(cellIdx: number) {
           url,
           fallbackUrl,
           preferAi,
-          pendingAiUrl});
+          pendingAiUrl,
+          taskOptions: aiTaskOptions ?? cell.taskOptions,
+          taskId: aiTask?.task_id ?? cell.taskId ?? null,
+        });
       }
     }
     return;
@@ -809,7 +846,8 @@ async function reloadPlayCellAtIndex(cellIdx: number) {
   const device = findMonitorDeviceById(treeData.value, playId);
   if (!device) return;
 
-  const { url, fallbackUrl, preferAi, pendingAiUrl } = await resolveDirectPlayUrl(device);
+  const { url, fallbackUrl, preferAi, pendingAiUrl, aiTask, aiTaskOptions } =
+    await resolveDirectPlayUrl(device, cell.taskId);
   if (!url) {
     createMessage.warn(shouldEnableAiForPlay() ? '该设备暂无 AI 流或原始流地址' : '该设备暂无播放地址');
     return;
@@ -820,7 +858,67 @@ async function reloadPlayCellAtIndex(cellIdx: number) {
     url,
     fallbackUrl,
     preferAi,
-    pendingAiUrl});
+    pendingAiUrl,
+    taskOptions: aiTaskOptions ?? cell.taskOptions,
+    taskId: aiTask?.task_id ?? cell.taskId ?? null,
+  });
+}
+
+async function handleCellTaskChange(cellIdx: number, rawTaskId: number | string) {
+  const taskId = Number(rawTaskId);
+  const cell = state.playCells[cellIdx];
+  if (!cell || !Number.isFinite(taskId)) return;
+
+  const playId = cell.deviceId;
+  if (!playId.startsWith('gb_ch_')) {
+    setPreferredAiTaskForDevice(playId, taskId);
+  }
+
+  if (playId.startsWith('gb_ch_')) {
+    const gb = parseGbChannelKey(playId);
+    if (!gb) return;
+    const synced = findMonitorGbDeviceByChannel(treeData.value, gb.sipDeviceId, gb.channelId);
+    const { url, fallbackUrl, preferAi, pendingAiUrl, aiTask, aiTaskOptions } =
+      await resolveGbChannelPlayUrls(gb.sipDeviceId, gb.channelId, {
+        enableAi: true,
+        synced,
+        preferredTaskId: taskId,
+      });
+    if (!url) {
+      createMessage.warn('该算法任务暂无画框流地址');
+      return;
+    }
+    await startPlayAtCell(cellIdx, {
+      deviceId: playId,
+      name: cell.name,
+      url,
+      fallbackUrl,
+      preferAi,
+      pendingAiUrl,
+      taskOptions: aiTaskOptions ?? cell.taskOptions,
+      taskId: aiTask?.task_id ?? taskId,
+    });
+    return;
+  }
+
+  const device = findMonitorDeviceById(treeData.value, playId);
+  if (!device) return;
+  const { url, fallbackUrl, preferAi, pendingAiUrl, aiTask, aiTaskOptions } =
+    await resolveDirectPlayUrl(device, taskId);
+  if (!url) {
+    createMessage.warn('该算法任务暂无画框流地址');
+    return;
+  }
+  await startPlayAtCell(cellIdx, {
+    deviceId: playId,
+    name: cell.name,
+    url,
+    fallbackUrl,
+    preferAi,
+    pendingAiUrl,
+    taskOptions: aiTaskOptions ?? cell.taskOptions,
+    taskId: aiTask?.task_id ?? taskId,
+  });
 }
 
 async function reloadAllPlayCellsForAiToggle() {
@@ -961,11 +1059,11 @@ async function playGbChannel(cellIdx: number, gb: GbChannelRef) {
     const synced =
       findMonitorGbDeviceByChannel(treeData.value, gb.sipDeviceId, gb.channelId) ??
       ((node as any)?.device as MonitorTreeDeviceNode | undefined);
-    const { url, fallbackUrl, preferAi, pendingAiUrl } = await resolveGbChannelPlayUrls(
-      gb.sipDeviceId,
-      gb.channelId,
-      { enableAi: shouldEnableAiForPlay(), synced },
-    );
+    const { url, fallbackUrl, preferAi, pendingAiUrl, aiTask, aiTaskOptions } =
+      await resolveGbChannelPlayUrls(gb.sipDeviceId, gb.channelId, {
+        enableAi: shouldEnableAiForPlay(),
+        synced,
+      });
     if (!url) {
       createMessage.warn(
         shouldEnableAiForPlay()
@@ -981,7 +1079,9 @@ async function playGbChannel(cellIdx: number, gb: GbChannelRef) {
       url,
       fallbackUrl,
       preferAi,
-      pendingAiUrl});
+      pendingAiUrl,
+      taskOptions: aiTaskOptions,
+      taskId: aiTask?.task_id ?? null});
   } catch (e) {
     console.error(e);
     createMessage.error('播放失败，请检查设备连接');
@@ -1055,7 +1155,8 @@ async function handleTreeSelect(keys: string[] | string) {
 
   try {
     await ensureDirectRtspPlayReady(device.id);
-    const { url, fallbackUrl, preferAi, pendingAiUrl } = await resolveDirectPlayUrl(device);
+    const { url, fallbackUrl, preferAi, pendingAiUrl, aiTask, aiTaskOptions } =
+      await resolveDirectPlayUrl(device);
     if (!url) {
       createMessage.warn(
         shouldEnableAiForPlay()
@@ -1070,7 +1171,9 @@ async function handleTreeSelect(keys: string[] | string) {
       url,
       fallbackUrl,
       preferAi,
-      pendingAiUrl});
+      pendingAiUrl,
+      taskOptions: aiTaskOptions,
+      taskId: aiTask?.task_id ?? null});
   } catch (e) {
     console.error(e);
     createMessage.error('播放失败，请检查设备连接');
@@ -1582,6 +1685,29 @@ defineExpose({ refresh: () => loadMonitorTree(), forceRefresh: handleRefresh });
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.cell-task-select {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  z-index: 12;
+  min-width: 120px;
+  max-width: calc(100% - 40px);
+
+  :deep(.ant-select-selector) {
+    background: rgba(0, 0, 0, 0.45) !important;
+    border-color: rgba(255, 255, 255, 0.25) !important;
+    color: #fff !important;
+  }
+
+  :deep(.ant-select-selection-item) {
+    color: #fff;
+  }
+
+  :deep(.ant-select-arrow) {
+    color: rgba(255, 255, 255, 0.65);
+  }
 }
 
 .cell-close-btn {
