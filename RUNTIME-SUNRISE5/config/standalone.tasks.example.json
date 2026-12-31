@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "runtime": {"frame_skip": 2},
+  "models": {
+    "person_vehicle": {
+      "path": "builtin:yolov8_640x640_nv12.bin",
+      "classes": "builtin:coco.names",
+      "model_id": -2
+    }
+  },
+  "tasks": [
+    {
+      "id": "north-gate",
+      "device_id": "camera-north-gate",
+      "device_name": "园区北门",
+      "rtsp_url": "rtsp://user:password@192.168.1.101/stream1",
+      "models": ["person_vehicle"],
+      "rtmp_url": "",
+      "control_port": 8201,
+      "alarm": {
+        "enabled": true,
+        "confidence_threshold": 0.45,
+        "alert_class_names": ["person", "car"],
+        "cooldown_time": 30,
+        "alert_hook_url": ""
+      }
+    }
+  ]
+}

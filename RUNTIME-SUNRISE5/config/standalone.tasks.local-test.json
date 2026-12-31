@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "runtime": {"frame_skip": 1},
+  "models": {
+    "coco": {
+      "path": "builtin:yolov8_640x640_nv12.bin",
+      "classes": "builtin:coco.names",
+      "model_id": -2
+    }
+  },
+  "tasks": [
+    {
+      "id": "x5-smoke",
+      "device_id": "local-kite",
+      "device_name": "X5 本机测试流",
+      "rtsp_url": "rtsp://127.0.0.1:18554/smoke",
+      "models": ["coco"],
+      "control_port": 8201,
+      "alarm": {"enabled": false, "confidence_threshold": 0.35}
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.22)
+project(SUNRISE5 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(DEPS REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil
+                  jsoncpp glib-2.0 libevent libcurl)
+find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
+# RDK images register /usr/hobot/lib with ldconfig. Avoid shadowing system libraries.
+set(CMAKE_SKIP_RPATH ON)
+find_library(MULTIMEDIA multimedia PATHS /usr/hobot/lib REQUIRED)
+find_library(DNN dnn REQUIRED)
+add_executable(RUNTIME src/main.cpp src/model.cpp src/decoder.cpp src/publisher.cpp)
+target_compile_options(RUNTIME PRIVATE -Wall -Wextra -Wpedantic)
+target_include_directories(RUNTIME PRIVATE ${OpenCV_INCLUDE_DIRS})
+target_link_libraries(RUNTIME PRIVATE PkgConfig::DEPS ${MULTIMEDIA} ${DNN} ${OpenCV_LIBS} pthread)
+install(TARGETS RUNTIME DESTINATION bin)

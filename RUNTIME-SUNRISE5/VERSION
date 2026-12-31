@@ -1,0 +1,4 @@
+version=1.0.0
+module=RUNTIME-SUNRISE5
+target=sunrise5
+arch=aarch64

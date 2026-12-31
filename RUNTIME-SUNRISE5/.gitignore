@@ -1,0 +1,6 @@
+/build/
+__pycache__/
+*.local.ini
+*.local.json
+models/*.bin
+*.log
