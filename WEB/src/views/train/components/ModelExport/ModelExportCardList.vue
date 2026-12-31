@@ -340,6 +340,11 @@ function handleDownload(record: object) {
     // OpenVINO 专业配色：深灰紫系
     background: linear-gradient(135deg, #3d3d3d 0%, #4a4a4a 50%, #3d3d3d 100%);
   }
+
+  &.format-sunrise5 {
+    // RDK X5 / Sunrise 5 配色
+    background: linear-gradient(135deg, #7a3e00 0%, #b35c00 50%, #7a3e00 100%);
+  }
 }
 
 .format-icon {

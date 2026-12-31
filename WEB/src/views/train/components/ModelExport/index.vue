@@ -139,7 +139,7 @@ const { createMessage } = useMessage();
 // 导出确认弹框
 const [registerExportModal, { openModal: openExportModal, closeModal: closeExportModal }] = useModal();
 
-const formatColors: Record<string, string> = { onnx: 'green', openvino: 'cyan' };
+const formatColors: Record<string, string> = { onnx: 'green', openvino: 'cyan', sunrise5: 'orange' };
 
 // 状态标签映射
 const statusLabels: Record<string, string> = {

@@ -12,6 +12,7 @@ export const exportFormats: Record<string, { label: string; extension: string }>
   ascend300iduo: { label: '昇腾 300I DUO · OM', extension: '.om' },
   hi3519dv500: { label: 'Hi3519DV500 · SVP OM', extension: '.om' },
   hi3516dv500: { label: 'Hi3516DV500 · SVP OM', extension: '.om' },
+  sunrise5: { label: '地瓜 RDK X5 · BPU', extension: '.bin' },
   nvidia: { label: 'NVIDIA · TensorRT', extension: '.engine' },
 };
 

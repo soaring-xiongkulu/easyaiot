@@ -186,7 +186,8 @@ const runtimeInfoTaskMode = ref<string>('realtime_cpp');
  */
 type AscendRuntime = 'ascend310b' | 'ascend310p' | 'ascend300v' | 'ascend300iduo';
 type HisiRuntime = 'hi3519dv500' | 'hi3516dv500';
-type RuntimeProfile = 'rk3568' | 'rk3576' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'amd' | 'amd-npu' | AscendRuntime | HisiRuntime | 'generic' | '';
+type Sunrise5Runtime = 'sunrise5';
+type RuntimeProfile = 'rk3568' | 'rk3576' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'amd' | 'amd-npu' | AscendRuntime | HisiRuntime | Sunrise5Runtime | 'generic' | '';
 const hostRuntimeTarget = ref<RuntimeProfile>('');
 function isRockchipRuntime(target: string): boolean {
   return target === 'rk3568' || target === 'rk3576' || target === 'rk3588';
@@ -201,11 +202,15 @@ function isAmdRuntime(target: string): boolean {
 }
 
 function isRealtimeOnlyRuntime(target: string): boolean {
-  return ['bm1684', 'bm1688', 'nvidia', 'amd', 'amd-npu'].includes(target) || isAscendRuntime(target) || isHisiRuntime(target) || target === 'ascend';
+  return ['bm1684', 'bm1688', 'nvidia', 'amd', 'amd-npu'].includes(target) || isAscendRuntime(target) || isHisiRuntime(target) || isSunrise5Runtime(target) || target === 'ascend';
 }
 
 function isHisiRuntime(target?: string): target is HisiRuntime {
   return target === 'hi3519dv500' || target === 'hi3516dv500';
+}
+
+function isSunrise5Runtime(target?: string): target is Sunrise5Runtime {
+  return target === 'sunrise5';
 }
 
 function isSophonRuntime(target: string): boolean {
@@ -219,6 +224,7 @@ function isAscendRuntime(target?: string): target is AscendRuntime {
 function hardwareRuntimeLabel(target: string): string {
   if (isAscendRuntime(target)) return ({ ascend310b: '昇腾 310B', ascend310p: '昇腾 310P', ascend300v: '昇腾 300V', ascend300iduo: '昇腾 300I DUO' } as Record<AscendRuntime, string>)[target];
   if (isHisiRuntime(target)) return ({ hi3519dv500: '海思 Hi3519DV500', hi3516dv500: '海思 Hi3516DV500' } as Record<HisiRuntime, string>)[target];
+  if (isSunrise5Runtime(target)) return '地瓜 RDK X5（Sunrise 5）';
   if (target === 'ascend') return '昇腾（历史任务）';
   if (isSophonRuntime(target)) return target.toUpperCase();
   if (target === 'nvidia') return 'NVIDIA';
@@ -250,6 +256,7 @@ const hardwareProfileNotice = computed(() => {
   const target = placementRuntimeTarget(formValues.value);
   const model = isSophonRuntime(target) ? 'BModel'
     : target === 'nvidia' ? 'TensorRT engine' : isAmdRuntime(target) ? 'ONNX'
+    : isSunrise5Runtime(target) ? 'BPU .bin'
     : (isAscendRuntime(target) || isHisiRuntime(target) || target === 'ascend') ? 'OM' : 'RKNN';
   return `请选择为 ${hardwareRuntimeLabel(target)} 编译的 ${model} 权重，并在实际执行节点安装对应运行时。`;
 });
@@ -409,6 +416,7 @@ const runtimeTargetOptions = [
   { label: 'AMD NPU · Ryzen AI + VAAPI + HIP + VitisAI', value: 'amd-npu' },
   { label: 'Hi3519DV500 · MPP + SVP NPU', value: 'hi3519dv500' },
   { label: 'Hi3516DV500 · MPP + SVP NPU', value: 'hi3516dv500' },
+  { label: '地瓜 RDK X5 · Sunrise 5 BPU', value: 'sunrise5' },
   ascend310bRuntimeOption,
   ascend310pRuntimeOption,
   ascend300vRuntimeOption,
@@ -469,6 +477,10 @@ function modelHasOmWeights(model: any): boolean {
   return modelFileSuffix(model?.model_path) === '.om';
 }
 
+function modelHasBinWeights(model: any): boolean {
+  return modelFileSuffix(model?.model_path) === '.bin';
+}
+
 function modelHasOnnxWeights(model: any): boolean {
   if (model?.onnx_model_path) return true;
   return [model?.model_path, model?.onnx_model_path]
@@ -506,14 +518,16 @@ function isModelCompatibleWithProfile(model: any, profile: string): boolean {
   const hasTensorRt = modelHasTensorRtWeights(model);
   const hasGeneric = modelHasGenericWeights(model);
   const hasOm = modelHasOmWeights(model);
+  const hasBin = modelHasBinWeights(model);
   if (isAscendRuntime(profile) || isHisiRuntime(profile)) return hasOm;
+  if (isSunrise5Runtime(profile)) return hasBin;
   // 模型元数据缺失时不做猜测，交给后端契约校验
-  if (!hasRknn && !hasBmodel && !hasTensorRt && !hasGeneric && !hasOm) return true;
+  if (!hasRknn && !hasBmodel && !hasTensorRt && !hasGeneric && !hasOm && !hasBin) return true;
   if (isRockchipRuntime(profile)) return hasRknn;
   if (isSophonRuntime(profile)) return hasBmodel;
   if (profile === 'nvidia') return hasTensorRt;
   if (isAmdRuntime(profile)) return modelHasAmdSource(model);
-  return (!hasRknn && !hasBmodel && !hasOm) || hasGeneric;
+  return (!hasRknn && !hasBmodel && !hasOm && !hasBin) || hasGeneric;
 }
 
 function modelOptionLabel(model: any, profile: string): string {
@@ -545,6 +559,9 @@ function modelOptionLabel(model: any, profile: string): string {
   }
   if ((isAscendRuntime(profile) || isHisiRuntime(profile)) && modelHasOmWeights(model)) {
     return `${base}（OM）`;
+  }
+  if (isSunrise5Runtime(profile) && modelHasBinWeights(model)) {
+    return `${base}（RDK X5 .bin）`;
   }
   if (profile && !isModelCompatibleWithProfile(model, profile)) {
     const profileLabel = isHardwareRuntimeTarget(profile) ? hardwareRuntimeLabel(profile) : '通用运行时';
@@ -579,6 +596,9 @@ function modelHelpForProfile(profile: RuntimeProfile): string {
   if (isHisiRuntime(profile)) {
     return '请选择与当前芯片匹配的 SVP ATC .om 权重（模型导出选择 Hi3519DV500 / Hi3516DV500）。使用内置 YOLOv8n 前需先生成该芯片的 OM 文件。';
   }
+  if (isSunrise5Runtime(profile)) {
+    return '请选择地瓜 RDK X5（Sunrise 5）编译的 .bin 权重并登记类别文件；内置 yolov8n 需节点存在 /opt/hobot/model/x5/basic/yolov8_640x640_nv12.bin 与类别文件。';
+  }
   return '选择要使用的模型列表，模型文件本地没有会自动下载';
 }
 
@@ -590,7 +610,7 @@ function activeModelProfile(target?: string): RuntimeProfile {
     ...formValues.value,
     runtime_target: target ?? formValues.value?.runtime_target,
   });
-  return ['rk3568', 'rk3576', 'rk3588', 'bm1684', 'bm1688', 'nvidia', 'amd', 'amd-npu', 'ascend310b', 'ascend310p', 'ascend300v', 'ascend300iduo', 'hi3519dv500', 'hi3516dv500', 'generic'].includes(effective)
+  return ['rk3568', 'rk3576', 'rk3588', 'bm1684', 'bm1688', 'nvidia', 'amd', 'amd-npu', 'ascend310b', 'ascend310p', 'ascend300v', 'ascend300iduo', 'hi3519dv500', 'hi3516dv500', 'sunrise5', 'generic'].includes(effective)
     ? effective as RuntimeProfile
     : '';
 }

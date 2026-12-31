@@ -406,6 +406,7 @@ function formatTaskTypeLabel(item: { task_type?: string; executor?: string; runt
     }
     if (target === 'hi3519dv500') return `${base}（低时延 · Hi3519DV500）`;
     if (target === 'hi3516dv500') return `${base}（低时延 · Hi3516DV500）`;
+    if (target === 'sunrise5') return `${base}（低时延 · RDK X5）`;
     return `${base}（低时延）`;
   }
   return `${base}（全功能）`;

@@ -55,7 +55,7 @@
               :action="state.modelUploadUrl"
               :headers="headers"
               :show-upload-list="false"
-              accept=".pt,.onnx,.rknn,.bmodel,.om,.engine,.plan"
+              accept=".pt,.onnx,.rknn,.bmodel,.om,.bin,.engine,.plan"
               :disabled="state.isView"
               @change="handleFileUpload"
             >
@@ -66,7 +66,7 @@
             <div v-if="modelRef.filePath" class="form-extra" :title="fileName">
               已上传：{{ fileName }}
             </div>
-            <div class="form-hint">支持 .pt、.onnx、.rknn、.bmodel、.om、.engine 和 .plan。请按执行节点的芯片选择编译权重。</div>
+            <div class="form-hint">支持 .pt、.onnx、.rknn、.bmodel、.om、.bin、.engine 和 .plan。请按执行节点的芯片选择编译权重；地瓜 RDK X5 请选择 .bin 并填写或导入类别文件。</div>
           </FormItem>
 
           <FormItem label="检测类别">
@@ -88,6 +88,14 @@
                 placeholder="请按模型输出索引顺序填写类别，每行一个"
                 @blur="syncRknnClassNames"
               />
+              <Upload
+                v-if="isCompiledChipModel && !state.isView"
+                accept=".txt,.names"
+                :show-upload-list="false"
+                :before-upload="handleClassFileImport"
+              >
+                <Button size="small">导入类别文件</Button>
+              </Upload>
             </div>
           </FormItem>
         </Form>
@@ -142,7 +150,7 @@ const fileName = computed(() => {
   if (!path) return '';
   return path.split('/').pop()?.split('?')[0] || path;
 });
-const isCompiledChipModel = computed(() => ['rknn', 'bmodel', 'om', 'engine', 'plan'].includes(state.modelFormat));
+const isCompiledChipModel = computed(() => ['rknn', 'bmodel', 'om', 'bin', 'engine', 'plan'].includes(state.modelFormat));
 
 const emits = defineEmits(['success', 'register']);
 
@@ -229,6 +237,17 @@ function syncRknnClassNames() {
   applyClassNames(parseClassNamesText(state.rknnClassNamesText));
 }
 
+function handleClassFileImport(file: File) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    applyClassNames(parseClassNamesText(String(reader.result || '')));
+    createMessage.success('类别文件已导入');
+  };
+  reader.onerror = () => createMessage.error('读取类别文件失败');
+  reader.readAsText(file);
+  return false;
+}
+
 function detectModelFormat(record: any): string {
   const path = String(
     record?.filePath ?? record?.model_path ?? record?.onnx_model_path ?? record?.rknn_model_path ?? record?.tensorrt_model_path ?? '',
@@ -236,6 +255,7 @@ function detectModelFormat(record: any): string {
   if (path.includes('.bmodel')) return 'bmodel';
   if (path.includes('.rknn')) return 'rknn';
   if (path.includes('.om')) return 'om';
+  if (path.includes('.bin')) return 'bin';
   if (path.includes('.engine')) return 'engine';
   if (path.includes('.plan')) return 'plan';
   if (path.includes('.onnx')) return 'onnx';
@@ -332,6 +352,10 @@ async function handleOk() {
       : state.classNames;
     if (state.modelFormat === 'om' && !classNames.length) {
       createMessage.warning('请按模型输出索引顺序填写 OM 模型的检测类别');
+      return;
+    }
+    if (state.modelFormat === 'bin' && !classNames.length) {
+      createMessage.warning('请填写或导入 Sunrise 5 .bin 模型的类别文件');
       return;
     }
     const payload = {
