@@ -1,5 +1,6 @@
 #include "RtmpEncoder.h"
 
+#include "BitmapFont.h"
 #include "HipPreprocess.h"
 
 extern "C" {
@@ -12,6 +13,7 @@ extern "C" {
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <iostream>
@@ -86,7 +88,16 @@ struct RtmpEncoder::Impl {
             hipFreeDevice(boxesDevice_);
             boxesDevice_ = nullptr;
         }
+        if (labelsDevice_) {
+            hipFreeDevice(labelsDevice_);
+            labelsDevice_ = nullptr;
+        }
+        if (fontDevice_) {
+            hipFreeDevice(fontDevice_);
+            fontDevice_ = nullptr;
+        }
         boxes_.clear();
+        labels_.clear();
         opened_ = false;
     }
 
@@ -169,6 +180,19 @@ struct RtmpEncoder::Impl {
         boxes_.resize(kMaxOverlayBoxes);
         boxesDevice_ = hipAllocDevice(boxes_.size() * sizeof(GpuBox));
         allocatedBytes_ += boxes_.size() * sizeof(GpuBox);
+        labels_.resize(kMaxOverlayBoxes);
+        labelsDevice_ = hipAllocDevice(labels_.size() * sizeof(GpuLabel));
+        allocatedBytes_ += labels_.size() * sizeof(GpuLabel);
+        useLargeFont_ = outputHeight >= 1080;
+        glyphWidth_ = useLargeFont_ ? kFontLargeWidth : kFontSmallWidth;
+        glyphHeight_ = useLargeFont_ ? kFontLargeHeight : kFontSmallHeight;
+        const void* fontData = useLargeFont_ ? static_cast<const void*>(kFontLargeGlyphs)
+                                             : static_cast<const void*>(kFontSmallGlyphs);
+        const std::size_t fontBytes =
+            useLargeFont_ ? sizeof(kFontLargeGlyphs) : sizeof(kFontSmallGlyphs);
+        fontDevice_ = hipAllocDevice(fontBytes);
+        hipCopyToDevice(fontDevice_, fontData, fontBytes);
+        allocatedBytes_ += fontBytes;
         opened_ = true;
     }
 
@@ -226,21 +250,101 @@ struct RtmpEncoder::Impl {
         hipUploadNv12(sourceDevice_, frame.y, frame.yPitch, frame.uv, frame.uvPitch,
                       frame.width, frame.height);
         int boxCount = 0;
+        int labelCount = 0;
         if (drawOverlay && !detections.empty()) {
             const float scaleX = static_cast<float>(outputWidth) / frame.width;
             const float scaleY = static_cast<float>(outputHeight) / frame.height;
             boxCount = static_cast<int>(std::min<std::size_t>(detections.size(), boxes_.size()));
             for (int index = 0; index < boxCount; ++index) {
                 const auto& detection = detections[static_cast<std::size_t>(index)];
-                boxes_[static_cast<std::size_t>(index)] =
+                const GpuBox box =
                     makeBox(detection, scaleX, scaleY, outputWidth, outputHeight, detection.classId);
+                boxes_[static_cast<std::size_t>(index)] = box;
+                GpuLabel& label = labels_[static_cast<std::size_t>(labelCount)];
+                std::string text = detection.className.empty()
+                    ? "class " + std::to_string(detection.classId)
+                    : detection.className;
+                char score[16]{};
+                std::snprintf(score, sizeof(score), " %.2f", detection.score);
+                text += score;
+                if (text.size() > static_cast<std::size_t>(kMaxLabelChars)) {
+                    text.resize(static_cast<std::size_t>(kMaxLabelChars));
+                }
+                for (char& character : text) {
+                    const auto code = static_cast<unsigned char>(character);
+                    if (code < 32 || code > 126) character = '?';
+                }
+                label.textLength = static_cast<int>(text.size());
+                std::memcpy(label.text, text.data(), text.size());
+                label.y = box.y;
+                label.u = box.u;
+                label.v = box.v;
+                const int backgroundWidth = 2 + 4 + label.textLength * glyphWidth_ + 4;
+                const int backgroundHeight = glyphHeight_ + 4;
+                const int maxX = std::max(0, outputWidth - backgroundWidth);
+                const int maxY = std::max(0, outputHeight - backgroundHeight);
+                const int boxX1 = static_cast<int>(std::lround(box.x1));
+                const int boxY1 = static_cast<int>(std::lround(box.y1));
+                const int boxY2 = static_cast<int>(std::lround(box.y2));
+                const int labelX = std::clamp(boxX1, 0, maxX);
+                auto overlapCount = [&](int candidateY) {
+                    const int x2 = std::min(outputWidth, labelX + backgroundWidth);
+                    const int y2 = std::min(outputHeight, candidateY + backgroundHeight);
+                    int count = 0;
+                    for (int placedIndex = 0; placedIndex < labelCount; ++placedIndex) {
+                        const GpuLabel& placed = labels_[static_cast<std::size_t>(placedIndex)];
+                        if (labelX < placed.x2 && x2 > placed.x1 &&
+                            candidateY < placed.y2 && y2 > placed.y1) {
+                            ++count;
+                        }
+                    }
+                    return count;
+                };
+                int candidates[3]{};
+                int candidateCount = 0;
+                const int aboveY = boxY1 - backgroundHeight;
+                if (aboveY >= 0) candidates[candidateCount++] = aboveY;
+                const int belowY = boxY2;
+                if (belowY + backgroundHeight <= outputHeight) candidates[candidateCount++] = belowY;
+                const int insideTopY = boxY1;
+                if (insideTopY >= 0 && insideTopY + backgroundHeight <= outputHeight) {
+                    candidates[candidateCount++] = insideTopY;
+                }
+                int backgroundY = std::clamp(aboveY, 0, maxY);
+                int bestOverlap = -1;
+                for (int candidateIndex = 0; candidateIndex < candidateCount; ++candidateIndex) {
+                    const int candidateY = candidates[candidateIndex];
+                    const int overlaps = overlapCount(candidateY);
+                    if (overlaps == 0) {
+                        backgroundY = candidateY;
+                        bestOverlap = 0;
+                        break;
+                    }
+                    if (bestOverlap < 0 || overlaps < bestOverlap) {
+                        bestOverlap = overlaps;
+                        backgroundY = candidateY;
+                    }
+                }
+                label.x1 = labelX;
+                label.y1 = backgroundY;
+                label.x2 = std::min(outputWidth, labelX + backgroundWidth);
+                label.y2 = std::min(outputHeight, backgroundY + backgroundHeight);
+                label.textX = labelX + 2 + 4;
+                label.textY = backgroundY + 2;
+                ++labelCount;
             }
             hipCopyToDevice(boxesDevice_, boxes_.data(),
                             static_cast<std::size_t>(boxCount) * sizeof(GpuBox));
+            if (labelCount > 0) {
+                hipCopyToDevice(labelsDevice_, labels_.data(),
+                                static_cast<std::size_t>(labelCount) * sizeof(GpuLabel));
+            }
         }
         launchNv12ScaleOverlay(sourceDevice_, frame.width, frame.height,
                                destinationDevice_, outputWidth, outputHeight,
-                               boxCount > 0 ? boxesDevice_ : nullptr, boxCount);
+                               boxCount > 0 ? boxesDevice_ : nullptr, boxCount,
+                               labelCount > 0 ? labelsDevice_ : nullptr, labelCount,
+                               fontDevice_, glyphWidth_, glyphHeight_);
         hipSynchronize();
         hipDownloadNv12(hostFrame_->data[0], hostFrame_->linesize[0],
                         hostFrame_->data[1], hostFrame_->linesize[1],
@@ -285,7 +389,13 @@ struct RtmpEncoder::Impl {
     void* destinationDevice_{nullptr};
     std::size_t destinationBytes_{0};
     void* boxesDevice_{nullptr};
+    void* labelsDevice_{nullptr};
+    void* fontDevice_{nullptr};
+    bool useLargeFont_{false};
+    int glyphWidth_{0};
+    int glyphHeight_{0};
     std::vector<GpuBox> boxes_;
+    std::vector<GpuLabel> labels_;
     std::int64_t frameCounter_{0};
     std::size_t allocatedBytes_{0};
 };
