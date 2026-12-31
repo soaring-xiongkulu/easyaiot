@@ -252,7 +252,7 @@ export function isSchedulableComputeNode(node?: FunctionBearer): boolean {
  * - 显存：GPU VRAM，不以「GPU」单独指代显存占用
  * - 磁盘：本地文件系统根分区，与对象存储（MinIO）区分
  * - 使用率：百分比占用指标的统一后缀
- * - 利用率：仅用于 GPU 算力（compute util）
+ * - 利用率：仅用于 GPU 算力（DCGM sm__throughput，降级为 nvidia-smi utilization）
  */
 export const NODE_METRIC = {
   cpu: 'CPU',
@@ -261,7 +261,7 @@ export const NODE_METRIC = {
   memUsage: '内存使用率',
   vram: '显存',
   vramUsage: '显存使用率',
-  gpuUtil: 'GPU 利用率',
+  gpuUtil: 'GPU SM 吞吐',
   disk: '磁盘',
   diskUsage: '磁盘使用率',
   runningTasks: '运行任务',
@@ -337,6 +337,8 @@ export const NODE_DASHBOARD = {
   noComputeNodes: '暂无计算节点数据',
   noVramData: '暂无在线节点的显存数据。请确认已安装 NVIDIA 驱动，且监测代理心跳正常上报。',
   noDiskData: '暂无磁盘使用数据。请确认监测代理已上线并正常上报心跳。',
+  staleTag: '已过期',
+  staleHint: '数据超过 5 分钟未更新',
 } as const;
 
 /** 节点详情抽屉 */
@@ -359,7 +361,8 @@ export const NODE_DETAIL = {
   sectionAgent: NODE_TERM.agent,
   sectionVerify: NODE_TERM.verifyOnline,
   gpuSection: 'GPU 算力与显存',
-  gpuSectionHint: 'GPU 利用率与显存使用率分开展示',
+  gpuSectionHint: 'GPU SM 吞吐与显存使用率分开展示',
+  staleAlert: (time: string) => `数据已过期：最后上报 ${time}，已超过 5 分钟未收到心跳。`,
   noMetrics: '暂无资源数据。节点上线且监测代理心跳正常后将自动上报。',
   pendingAlert: `节点待纳管，请前往「${NODE_TERM.clusterEnvMedia}」或「${NODE_TERM.clusterEnvAgent}」完成组件部署。`,
   offlineAlert: `节点离线，请检查${NODE_TERM.agent}、网络连通性或维护模式设置。`,
@@ -706,6 +709,9 @@ export interface GpuInfoItem {
   id?: number;
   name?: string;
   util?: number;
+  /** DCGM sm__throughput（%）；监测代理不可用 DCGM 时由 nvidia-smi utilization 降级填充 */
+  sm?: number;
+  sm_src?: 'dcgm' | 'smi' | string;
   mem_used_mb?: number;
   mem_total_mb?: number;
 }

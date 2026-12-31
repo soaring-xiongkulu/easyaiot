@@ -49,5 +49,8 @@ public class NodeSentinelSnapshotDO extends BaseDO {
     @TableField(typeHandler = JacksonTypeHandler.class)
     private Map<String, Object> remediation;
 
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private Map<String, Object> mediaStack;
+
     private LocalDateTime lastProbeAt;
 }

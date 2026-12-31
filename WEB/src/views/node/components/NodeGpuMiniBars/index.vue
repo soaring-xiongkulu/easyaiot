@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { computed, nextTick, onMounted, ref } from 'vue';
-import { formatMemMb, formatPercent, getProgressColor } from '../../utils/clusterMetrics';
-import { NODE_METRIC, parseGpuInfo, type GpuInfoItem } from '../../utils/constants';
+import { formatMemMb, formatPercent, getProgressColor, gpuUtilValue } from '../../utils/clusterMetrics';
+import { NODE_METRIC, NODE_DASHBOARD, parseGpuInfo, type GpuInfoItem } from '../../utils/constants';
 
 defineOptions({ name: 'NodeGpuMiniBars' });
 
@@ -11,11 +11,14 @@ const props = withDefaults(
     metric?: 'util' | 'vram';
     compact?: boolean;
     showLabel?: boolean;
+    /** 数据超过 5 分钟未更新：灰标展示 */
+    stale?: boolean;
   }>(),
   {
     metric: 'vram',
     compact: false,
     showLabel: true,
+    stale: false,
   },
 );
 
@@ -30,7 +33,7 @@ onMounted(() => {
 
 function getPercent(gpu: GpuInfoItem): number {
   if (props.metric === 'util') {
-    return Math.min(Math.max(Number(gpu.util ?? 0), 0), 100);
+    return Math.min(Math.max(gpuUtilValue(gpu), 0), 100);
   }
   const total = Number(gpu.mem_total_mb ?? 0);
   const used = Number(gpu.mem_used_mb ?? 0);
@@ -41,10 +44,12 @@ function getPercent(gpu: GpuInfoItem): number {
 function getTooltip(gpu: GpuInfoItem): string {
   const id = gpu.id ?? 0;
   const name = gpu.name || `GPU ${id}`;
+  const suffix = props.stale ? `（${NODE_DASHBOARD.staleTag}）` : '';
   if (props.metric === 'util') {
-    return `${name} · ${NODE_METRIC.gpuUtil} ${getPercent(gpu)}%`;
+    const src = gpu.sm_src === 'dcgm' ? 'dcgm sm__throughput' : 'nvidia-smi';
+    return `${name} · ${NODE_METRIC.gpuUtil} ${getPercent(gpu)}% · ${src}${suffix}`;
   }
-  return `${name} · ${NODE_METRIC.vram} ${formatMemMb(Number(gpu.mem_used_mb ?? 0))} / ${formatMemMb(Number(gpu.mem_total_mb ?? 0))} (${getPercent(gpu)}%)`;
+  return `${name} · ${NODE_METRIC.vram} ${formatMemMb(Number(gpu.mem_used_mb ?? 0))} / ${formatMemMb(Number(gpu.mem_total_mb ?? 0))} (${getPercent(gpu)}%)${suffix}`;
 }
 
 function getValueText(gpu: GpuInfoItem): string {
@@ -55,7 +60,7 @@ function getValueText(gpu: GpuInfoItem): string {
 </script>
 
 <template>
-  <div class="gpu-mini-bars" :class="{ 'gpu-mini-bars--compact': compact }">
+  <div class="gpu-mini-bars" :class="{ 'gpu-mini-bars--compact': compact, 'gpu-mini-bars--stale': stale }">
     <span v-if="!items.length" class="gpu-mini-bars__empty">—</span>
     <div v-for="gpu in items" :key="gpu.id ?? 0" class="gpu-mini-bar-row">
       <span v-if="showLabel && !compact" class="gpu-mini-bar-row__label">GPU{{ gpu.id ?? 0 }}</span>
@@ -65,11 +70,11 @@ function getValueText(gpu: GpuInfoItem): string {
           :class="{ 'gpu-mini-bar-row__fill--animated': animated }"
           :style="{
             width: `${getPercent(gpu)}%`,
-            backgroundColor: getProgressColor(getPercent(gpu)),
+            backgroundColor: stale ? '#d9d9d9' : getProgressColor(getPercent(gpu)),
           }"
         />
       </div>
-      <span class="gpu-mini-bar-row__value">{{ getValueText(gpu) }}</span>
+      <span class="gpu-mini-bar-row__value" :class="{ 'gpu-mini-bar-row__value--stale': stale }">{{ getValueText(gpu) }}</span>
     </div>
   </div>
 </template>
@@ -143,5 +148,14 @@ function getValueText(gpu: GpuInfoItem): string {
   min-width: 36px;
   text-align: right;
   font-weight: 500;
+}
+
+.gpu-mini-bars--stale .gpu-mini-bar-row__label,
+.gpu-mini-bars--stale .gpu-mini-bar-row__track {
+  opacity: 0.55;
+}
+
+.gpu-mini-bar-row__value--stale {
+  color: #bfbfbf;
 }
 </style>

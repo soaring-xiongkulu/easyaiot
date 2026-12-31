@@ -10,6 +10,7 @@ import com.basiclab.iot.node.dal.pgsql.ComputeNodeMapper;
 import com.basiclab.iot.node.dal.pgsql.NodeMetricSnapshotMapper;
 import com.basiclab.iot.node.dal.pgsql.NodeSentinelRemediateLogMapper;
 import com.basiclab.iot.node.dal.pgsql.NodeSentinelSnapshotMapper;
+import com.basiclab.iot.node.domain.vo.NodeMediaStackHistoryVO;
 import com.basiclab.iot.node.domain.vo.NodeSentinelProbeReqVO;
 import com.basiclab.iot.node.domain.vo.NodeSentinelRemediateLogRespVO;
 import com.basiclab.iot.node.domain.vo.NodeSentinelRemediateReportReqVO;
@@ -117,6 +118,53 @@ public class NodeSentinelServiceImpl implements NodeSentinelService {
     }
 
     @Override
+    public void ingestMediaStack(Long nodeId, Map<String, Object> mediaStack) {
+        if (nodeId == null || mediaStack == null || mediaStack.isEmpty()) {
+            return;
+        }
+        try {
+            NodeSentinelSnapshotDO existing = nodeSentinelSnapshotMapper.selectById(nodeId);
+            NodeSentinelSnapshotDO snapshot = existing != null ? existing : new NodeSentinelSnapshotDO();
+            snapshot.setNodeId(nodeId);
+            snapshot.setMediaStack(mediaStack);
+            if (existing == null) {
+                nodeSentinelSnapshotMapper.insert(snapshot);
+            } else {
+                nodeSentinelSnapshotMapper.updateById(snapshot);
+            }
+            cacheSnapshot(nodeId, snapshot);
+        } catch (Exception e) {
+            log.warn("媒体栈快照写入失败 nodeId={}: {}", nodeId, e.getMessage());
+        }
+    }
+
+    @Override
+    public List<NodeMediaStackHistoryVO> listMediaStackHistory(Long nodeId, Integer limit) {
+        if (nodeId == null) {
+            return Collections.emptyList();
+        }
+        int size = limit != null && limit > 0 ? limit : 50;
+        return nodeMetricSnapshotMapper.selectRecentByNodeId(nodeId, size).stream()
+                .map(row -> {
+                    Map<String, Object> stack = row.getMediaStack();
+                    NodeMediaStackHistoryVO vo = new NodeMediaStackHistoryVO();
+                    vo.setCollectedAt(row.getCollectedAt());
+                    vo.setMediaStack(stack);
+                    if (stack != null && !stack.isEmpty()) {
+                        vo.setVersion(asString(stack.get("version"), null));
+                        vo.setExpectedVersion(asString(stack.get("expectedVersion"), null));
+                        vo.setVersionMismatch(Boolean.TRUE.equals(stack.get("versionMismatch")));
+                        vo.setStatusOk(Boolean.TRUE.equals(stack.get("statusOk")));
+                        vo.setVerifyOk(Boolean.TRUE.equals(stack.get("verifyOk")));
+                        vo.setCheckedAt(stack.get("checkedAt") instanceof Number n ? n.longValue() : null);
+                        vo.setDetail(asString(stack.get("detail"), null));
+                    }
+                    return vo;
+                })
+                .toList();
+    }
+
+    @Override
     public NodeSentinelRespVO getSnapshot(Long nodeId) {
         NodeSentinelSnapshotDO snapshot = loadSnapshot(nodeId);
         if (snapshot == null) {
@@ -128,6 +176,7 @@ public class NodeSentinelServiceImpl implements NodeSentinelService {
             empty.setSchedulableCapabilities(Collections.emptyMap());
             empty.setSummary(Collections.emptyMap());
             empty.setEnvironmentProfile(Collections.emptyMap());
+            empty.setMediaStack(Collections.emptyMap());
             empty.setDeclaredCapabilities(loadDeclaredFromNode(nodeId));
             empty.setRemediateLogs(listRemediateLogs(nodeId));
             return empty;
@@ -137,6 +186,9 @@ public class NodeSentinelServiceImpl implements NodeSentinelService {
         resp.setFresh(isFresh(snapshot.getLastProbeAt()));
         if (resp.getDeclaredCapabilities() == null || resp.getDeclaredCapabilities().isEmpty()) {
             resp.setDeclaredCapabilities(loadDeclaredFromNode(nodeId));
+        }
+        if (resp.getMediaStack() == null) {
+            resp.setMediaStack(Collections.emptyMap());
         }
         resp.setRemediateLogs(listRemediateLogs(nodeId));
         return resp;

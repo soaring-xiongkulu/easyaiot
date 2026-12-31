@@ -39,27 +39,32 @@ function renderStatusTag(status?: string) {
         <span>{{ NODE_METRIC.disk }}</span>
       </div>
       <div v-for="node in nodes" :key="node.id" class="table-row">
-        <span class="node-name">{{ node.name }}</span>
+        <span class="node-name">
+          {{ node.name }}
+          <span v-if="node.stale" class="node-stale" :title="NODE_DASHBOARD.staleHint">
+            {{ NODE_DASHBOARD.staleTag }}
+          </span>
+        </span>
         <span class="node-host">{{ node.host }}</span>
         <span>
         <component :is="renderStatusTag(node.status)" />
         </span>
         <div class="metric-cell">
-          <span class="metric-cell__pct">{{ formatCpuQuantity(node.cpu) }}</span>
+          <span class="metric-cell__pct" :class="{ 'metric-cell__pct--stale': node.stale }">{{ formatCpuQuantity(node.cpu) }}</span>
           <MetricBar
             :percent="Math.min(node.cpu, 100)"
-            :stroke-color="getProgressColor(Math.min(node.cpu, 100))"
+            :stroke-color="node.stale ? '#d9d9d9' : getProgressColor(Math.min(node.cpu, 100))"
           />
         </div>
         <div class="metric-cell">
           <div class="metric-cell__head">
-            <span class="metric-cell__pct">{{ formatPercent(node.mem) }}</span>
+            <span class="metric-cell__pct" :class="{ 'metric-cell__pct--stale': node.stale }">{{ formatPercent(node.mem) }}</span>
             <span v-if="node.memTotalBytes" class="metric-cell__sep">·</span>
             <span v-if="node.memTotalBytes" class="metric-cell__size">
               {{ formatStorageRange(node.memUsedBytes, node.memTotalBytes) }}
             </span>
           </div>
-          <MetricBar :percent="node.mem" :stroke-color="getProgressColor(node.mem)" />
+          <MetricBar :percent="node.mem" :stroke-color="node.stale ? '#d9d9d9' : getProgressColor(node.mem)" />
         </div>
         <div class="gpu-cell">
           <NodeGpuMiniBars
@@ -68,18 +73,19 @@ function renderStatusTag(status?: string) {
             metric="vram"
             compact
             :show-label="false"
+            :stale="node.stale"
           />
           <span v-else class="gpu-cell__empty">—</span>
         </div>
         <div class="metric-cell">
           <div class="metric-cell__head">
-            <span class="metric-cell__pct">{{ formatPercent(node.disk) }}</span>
+            <span class="metric-cell__pct" :class="{ 'metric-cell__pct--stale': node.stale }">{{ formatPercent(node.disk) }}</span>
             <span v-if="node.diskTotalBytes" class="metric-cell__sep">·</span>
             <span v-if="node.diskTotalBytes" class="metric-cell__size">
               {{ formatStorageRange(node.diskUsedBytes, node.diskTotalBytes) }}
             </span>
           </div>
-          <MetricBar :percent="node.disk" :stroke-color="getProgressColor(node.disk)" />
+          <MetricBar :percent="node.disk" :stroke-color="node.stale ? '#d9d9d9' : getProgressColor(node.disk)" />
         </div>
       </div>
     </template>
@@ -136,6 +142,23 @@ function renderStatusTag(status?: string) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.node-stale {
+  margin-left: 6px;
+  padding: 0 5px;
+  font-size: 11px;
+  font-weight: normal;
+  color: #8c8c8c;
+  background: #f0f0f0;
+  border: 1px solid #d9d9d9;
+  border-radius: 3px;
+  vertical-align: 1px;
+}
+
+.metric-cell__pct--stale {
+  color: #bfbfbf;
+  font-weight: normal;
 }
 
 .node-host {

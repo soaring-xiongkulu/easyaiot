@@ -135,12 +135,15 @@ public class NodeAgentServiceImpl implements NodeAgentService {
                 .bandwidth(reqVO.getBandwidth())
                 .activeTasks(reqVO.getActiveTasks())
                 .gpuInfo(reqVO.getGpuInfo())
+                .mediaStack(reqVO.getMediaStack())
                 .collectedAt(LocalDateTime.now())
                 .build();
         nodeMetricSnapshotMapper.insert(snapshot);
         sampleBandwidthIfDue(node.getId(), reqVO.getBandwidth());
         touchHeartbeat(node.getId());
         nodeSentinelService.ingestHeartbeat(node.getId(), reqVO.getSentinel());
+        // 媒体栈版本与自检结果：与 sentinel 快照同表落库，供节点详情展示与巡检
+        nodeSentinelService.ingestMediaStack(node.getId(), reqVO.getMediaStack());
         nodeClusterMetricsBroadcaster.broadcastNodeUpdate(node, snapshot);
     }
 

@@ -21,6 +21,9 @@ SERVICE_NAME="${SERVICE_NAME:-easyaiot-sentinel-agent}"
 # 抓拍采集 Agent（ONVIF 快照路径；全量/事件/抽样三类帧）
 SNAP_SERVICE_NAME="${SNAP_SERVICE_NAME:-easyaiot-snap-capture-agent}"
 SNAP_LISTEN_PORT="${SNAP_LISTEN_PORT:-9171}"
+# 只读资产服务：向管理端暴露节点上的 *.engine / *.names 清单
+ASSETS_SERVICE_NAME="${ASSETS_SERVICE_NAME:-easyaiot-assets-agent}"
+ASSETS_LISTEN_PORT="${ASSETS_LISTEN_PORT:-9170}"
 PYTHON="${PYTHON:-python3}"
 if command -v "$PYTHON" >/dev/null 2>&1; then
   PYTHON="$(command -v "$PYTHON")"
@@ -54,6 +57,10 @@ snap_unit_file() {
   echo "/etc/systemd/system/${SNAP_SERVICE_NAME}.service"
 }
 
+assets_unit_file() {
+  echo "/etc/systemd/system/${ASSETS_SERVICE_NAME}.service"
+}
+
 service_installed() {
   [ -f "$(service_unit_file)" ]
 }
@@ -83,6 +90,11 @@ cmd_start() {
     sudo systemctl start "${SNAP_SERVICE_NAME}" || true
     echo "==> 抓拍采集 ${SNAP_SERVICE_NAME}: $(sudo systemctl is-active "${SNAP_SERVICE_NAME}" 2>/dev/null || true)"
   fi
+  if [ -f "$(assets_unit_file)" ]; then
+    sudo systemctl enable "${ASSETS_SERVICE_NAME}" >/dev/null 2>&1 || true
+    sudo systemctl start "${ASSETS_SERVICE_NAME}" || true
+    echo "==> 资产服务 ${ASSETS_SERVICE_NAME}: $(sudo systemctl is-active "${ASSETS_SERVICE_NAME}" 2>/dev/null || true)"
+  fi
 }
 
 cmd_stop() {
@@ -94,6 +106,9 @@ cmd_stop() {
   sudo systemctl stop "${SERVICE_NAME}" 2>&1 || true
   if [ -f "$(snap_unit_file)" ]; then
     sudo systemctl stop "${SNAP_SERVICE_NAME}" 2>&1 || true
+  fi
+  if [ -f "$(assets_unit_file)" ]; then
+    sudo systemctl stop "${ASSETS_SERVICE_NAME}" 2>&1 || true
   fi
   echo "SERVICE_OK: ${SERVICE_NAME} 已停止"
 }
@@ -114,6 +129,10 @@ cmd_restart() {
   if [ -f "$(snap_unit_file)" ]; then
     sudo systemctl restart "${SNAP_SERVICE_NAME}" || true
     echo "==> 抓拍采集 ${SNAP_SERVICE_NAME}: $(sudo systemctl is-active "${SNAP_SERVICE_NAME}" 2>/dev/null || true)"
+  fi
+  if [ -f "$(assets_unit_file)" ]; then
+    sudo systemctl restart "${ASSETS_SERVICE_NAME}" || true
+    echo "==> 资产服务 ${ASSETS_SERVICE_NAME}: $(sudo systemctl is-active "${ASSETS_SERVICE_NAME}" 2>/dev/null || true)"
   fi
 }
 
@@ -153,6 +172,7 @@ sync_agent_sources() {
   echo "==> 同步 Sentinel 源码: ${resolved_script_dir} -> ${resolved_install_dir}"
   sudo cp "$resolved_script_dir/run_sentinel.py" "$resolved_script_dir/run_agent.py" \
     "$resolved_script_dir/agent_server.py" \
+    "$resolved_script_dir/assets_server.py" \
     "$resolved_script_dir/camera_access.py" \
     "$resolved_script_dir/media_manager.py" "$resolved_script_dir/mqtt_manager.py" \
     "$resolved_script_dir/workload_manager.py" \
@@ -207,6 +227,13 @@ cmd_clean() {
     sudo rm -f "$(snap_unit_file)"
     sudo systemctl daemon-reload
     echo "==> 抓拍采集单元已移除"
+  fi
+  if [ -f "$(assets_unit_file)" ]; then
+    sudo systemctl stop "${ASSETS_SERVICE_NAME}" 2>&1 || true
+    sudo systemctl disable "${ASSETS_SERVICE_NAME}" 2>&1 || true
+    sudo rm -f "$(assets_unit_file)"
+    sudo systemctl daemon-reload
+    echo "==> 资产服务单元已移除"
   fi
   if [ -d "$INSTALL_DIR" ]; then
     sudo rm -rf "$INSTALL_DIR"
@@ -489,6 +516,27 @@ WantedBy=multi-user.target
 UNIT
   sudo systemctl daemon-reload
   echo "==> 抓拍采集单元已写入: $(snap_unit_file)"
+
+  # 只读资产服务：管理端据此自动发现节点上的引擎/类别文件（仅 GET，白名单 /opt/easyaiot）
+  cat <<UNIT | sudo tee "$(assets_unit_file)" > /dev/null
+[Unit]
+Description=EasyAIoT Node Assets Agent (read-only)
+After=network.target
+
+[Service]
+Type=simple
+Environment=ASSETS_LISTEN_HOST=0.0.0.0
+Environment=ASSETS_LISTEN_PORT=${ASSETS_LISTEN_PORT}
+Environment=ASSETS_SCAN_ROOT=/opt/easyaiot
+ExecStart=${PYTHON} ${resolved_install_dir}/assets_server.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  sudo systemctl daemon-reload
+  echo "==> 资产服务单元已写入: $(assets_unit_file)"
 
   cmd_start
 

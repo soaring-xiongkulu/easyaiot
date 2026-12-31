@@ -78,4 +78,7 @@ public class NodeAgentHeartbeatReqVO {
     @Schema(description = "Sentinel 组件探测与可调度能力快照")
     private Map<String, Object> sentinel;
 
+    @Schema(description = "媒体栈版本与自检快照")
+    private Map<String, Object> mediaStack;
+
 }

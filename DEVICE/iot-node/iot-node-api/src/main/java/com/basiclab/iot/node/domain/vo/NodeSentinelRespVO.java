@@ -47,6 +47,9 @@ public class NodeSentinelRespVO {
     @Schema(description = "自愈打标与次数摘要")
     private Map<String, Object> remediation;
 
+    @Schema(description = "媒体栈（方案 A）版本与自检快照")
+    private Map<String, Object> mediaStack;
+
     @Schema(description = "最近探测时间")
     private LocalDateTime lastProbeAt;
 

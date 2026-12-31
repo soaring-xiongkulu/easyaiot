@@ -83,6 +83,8 @@ export interface GpuCardMetric {
   memUsedMb: number;
   memTotalMb: number;
   memPercent: number;
+  /** 数据超过 5 分钟未更新 */
+  stale: boolean;
 }
 
 export interface ClusterSnapshot {
@@ -129,6 +131,7 @@ export interface NodeGpuGroup {
   gpus: GpuCardMetric[];
   avgUtil: number;
   avgVram: number;
+  stale: boolean;
 }
 
 export interface NodeLoadItem {
@@ -149,6 +152,9 @@ export interface NodeLoadItem {
   avgGpuUtil: number;
   avgVram: number;
   gpuInfo?: string;
+  /** 数据超过 5 分钟未更新 */
+  stale: boolean;
+  lastHeartbeatAt?: string;
 }
 
 function avg(values: number[]): number {
@@ -159,6 +165,29 @@ function avg(values: number[]): number {
 function num(val?: number | null): number {
   if (val == null || Number.isNaN(Number(val))) return 0;
   return Number(val);
+}
+
+/** 指标过期阈值：节点最后一次心跳超过 5 分钟即判定数据已过期 */
+export const METRIC_STALE_MS = 5 * 60 * 1000;
+
+export function isMetricStale(lastHeartbeatAt?: string | null, now: number = Date.now()): boolean {
+  if (!lastHeartbeatAt) return false;
+  const ts = new Date(lastHeartbeatAt).getTime();
+  if (Number.isNaN(ts)) return false;
+  return now - ts > METRIC_STALE_MS;
+}
+
+export function formatStaleTime(lastHeartbeatAt?: string | null): string {
+  if (!lastHeartbeatAt) return '-';
+  const date = new Date(lastHeartbeatAt);
+  if (Number.isNaN(date.getTime())) return '-';
+  const pad = (v: number) => String(v).padStart(2, '0');
+  return `${date.getMonth() + 1}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** GPU 算力指标：优先 DCGM sm__throughput（sm），缺失时降级到 nvidia-smi utilization */
+export function gpuUtilValue(gpu: GpuInfoItem): number {
+  return num(gpu.sm ?? gpu.util);
 }
 
 export function isComputeNode(node: ComputeNodeVO): boolean {
@@ -173,10 +202,11 @@ export function isOnlineComputeNode(node: ComputeNodeVO): boolean {
   return node.status === 'online' && isComputeNode(node);
 }
 
-export function collectGpuCards(nodes: ComputeNodeVO[]): GpuCardMetric[] {
+export function collectGpuCards(nodes: ComputeNodeVO[], now: number = Date.now()): GpuCardMetric[] {
   const cards: GpuCardMetric[] = [];
   nodes.filter(isOnlineComputeNode).forEach((node) => {
     const parsed = parseGpuInfo(node.gpuInfo);
+    const stale = isMetricStale(node.lastHeartbeatAt, now);
     if (parsed.length) {
       parsed.forEach((gpu) => {
         const memTotal = num(gpu.mem_total_mb);
@@ -188,10 +218,11 @@ export function collectGpuCards(nodes: ComputeNodeVO[]): GpuCardMetric[] {
           nodeName: node.name,
           gpuId: gpu.id ?? 0,
           name: gpu.name || `GPU ${gpu.id ?? 0}`,
-          util: num(gpu.util),
+          util: gpuUtilValue(gpu),
           memUsedMb: memUsed,
           memTotalMb: memTotal,
           memPercent,
+          stale,
         });
       });
       return;
@@ -209,15 +240,16 @@ export function collectGpuCards(nodes: ComputeNodeVO[]): GpuCardMetric[] {
         memUsedMb: 0,
         memTotalMb: 0,
         memPercent: 0,
+        stale,
       });
     }
   });
   return cards.sort((a, b) => b.util - a.util || b.memPercent - a.memPercent);
 }
 
-export function groupGpusByNode(nodes: ComputeNodeVO[]): NodeGpuGroup[] {
+export function groupGpusByNode(nodes: ComputeNodeVO[], now: number = Date.now()): NodeGpuGroup[] {
   const map = new Map<number, NodeGpuGroup>();
-  collectGpuCards(nodes).forEach((card) => {
+  collectGpuCards(nodes, now).forEach((card) => {
     let group = map.get(card.nodeId);
     if (!group) {
       const node = nodes.find((n) => n.id === card.nodeId);
@@ -229,6 +261,7 @@ export function groupGpusByNode(nodes: ComputeNodeVO[]): NodeGpuGroup[] {
         gpus: [],
         avgUtil: 0,
         avgVram: 0,
+        stale: card.stale,
       };
       map.set(card.nodeId, group);
     }
@@ -244,7 +277,7 @@ export function groupGpusByNode(nodes: ComputeNodeVO[]): NodeGpuGroup[] {
     .sort((a, b) => b.avgVram - a.avgVram || b.avgUtil - a.avgUtil);
 }
 
-export function buildNodeLoadList(nodes: ComputeNodeVO[]): NodeLoadItem[] {
+export function buildNodeLoadList(nodes: ComputeNodeVO[], now: number = Date.now()): NodeLoadItem[] {
   return nodes
     .filter(isComputeNode)
     .map((node) => {
@@ -275,7 +308,7 @@ export function buildNodeLoadList(nodes: ComputeNodeVO[]): NodeLoadItem[] {
         diskTotalBytes: num(node.diskTotalBytes) || undefined,
         activeTasks: num(node.activeTasks),
         gpuCount: Math.max(gpus.length, Math.floor(num(node.maxGpuCount))),
-        avgGpuUtil: avg(gpus.map((g) => num(g.util))),
+        avgGpuUtil: avg(gpus.map((g) => gpuUtilValue(g))),
         avgVram: avg(
           gpus.map((g) => {
             const total = num(g.mem_total_mb);
@@ -284,6 +317,8 @@ export function buildNodeLoadList(nodes: ComputeNodeVO[]): NodeLoadItem[] {
           }),
         ),
         gpuInfo: gpuInfoStr,
+        stale: isMetricStale(node.lastHeartbeatAt, now),
+        lastHeartbeatAt: node.lastHeartbeatAt,
       };
     })
     .sort((a, b) => b.cpu - a.cpu || b.activeTasks - a.activeTasks);
@@ -399,7 +434,7 @@ export function buildNodeTrendPointFromNode(node: ComputeNodeVO, at = new Date()
     cpu: num(node.cpuPercent),
     mem: num(node.memPercent),
     disk: num(node.diskPercent),
-    gpuUtil: avg(gpus.map((g) => num(g.util))),
+    gpuUtil: avg(gpus.map((g) => gpuUtilValue(g))),
     gpuMem: avg(
       gpus.map((g) => {
         const total = num(g.mem_total_mb);
@@ -889,8 +924,9 @@ export function buildAttentionNodes(nodes: ComputeNodeVO[]): AttentionNode[] {
       }
       const gpus = parseGpuInfo(node.gpuInfo);
       gpus.forEach((g) => {
-        if (num(g.util) >= 85) {
-          reasons.push(`GPU${g.id ?? 0} ${NODE_METRIC.gpuUtil} ${num(g.util)}%`);
+        const gpuUtil = gpuUtilValue(g);
+        if (gpuUtil >= 85) {
+          reasons.push(`GPU${g.id ?? 0} ${NODE_METRIC.gpuUtil} ${gpuUtil}%`);
         }
         const total = num(g.mem_total_mb);
         const used = num(g.mem_used_mb);

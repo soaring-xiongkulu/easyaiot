@@ -45,6 +45,10 @@ public class NodeMetricSnapshotDO extends BaseDO {
     @TableField(typeHandler = JacksonTypeHandler.class)
     private List<Map<String, Object>> gpuInfo;
 
+    /** 媒体栈版本与自检快照，随心跳留存用于历史趋势 */
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private Map<String, Object> mediaStack;
+
     private Integer activeTasks;
 
     private BigDecimal bandwidthMbps;
