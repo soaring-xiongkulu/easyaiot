@@ -49,6 +49,10 @@ public class NodeMetricSnapshotDO extends BaseDO {
 
     private BigDecimal bandwidthMbps;
 
+    /** 带宽结构化指标（容量/实发/应用层整形额度/补传积压），随心跳留存用于负载监控 */
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private Map<String, Object> bandwidth;
+
     private LocalDateTime collectedAt;
 
 }

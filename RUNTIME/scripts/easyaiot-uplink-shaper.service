@@ -1,0 +1,22 @@
+[Unit]
+Description=EasyAIoT uplink shaper (P0-P3 HTB on eth0, 规范10 §10)
+Documentation=file:/opt/easyaiot/uplink-shaper/uplink_shaper_tc.sh
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# 系统内核在 JetPack 5.10.104-tegra 上无 sch_fq_codel/sch_cake，脚本自动回退 pfifo
+Environment=PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=UPLINK_DEV=eth0
+Environment=SNAP_DST=192.168.0.240:9000
+Environment=SIGNAL_DST=192.168.0.240:6000,192.168.0.240:48080
+EnvironmentFile=-/etc/easyaiot/uplink-shaper.env
+# 队列长度压到 128：避免应用层 pacing 被内核缓冲吸收（规范10 §10.4）
+ExecStartPre=/sbin/ip link set eth0 txqueuelen 128
+ExecStart=/bin/sh /opt/easyaiot/uplink-shaper/uplink_shaper_tc.sh apply
+ExecStop=/bin/sh /opt/easyaiot/uplink-shaper/uplink_shaper_tc.sh clear
+
+[Install]
+WantedBy=multi-user.target

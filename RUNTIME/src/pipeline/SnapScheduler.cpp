@@ -3,8 +3,12 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <glog/logging.h>
-#include <opencv2/geometry.hpp>
+#include <httplib.h>
+#if __has_include(<opencv2/geometry.hpp>)
+#include <opencv2/geometry.hpp>  // OpenCV5 才有；JetPack5 的 OpenCV4.5 需跳过
+#endif
 #include <sstream>
 
 #include "AlgoMqttBus.h"
@@ -13,6 +17,52 @@
 namespace runtime {
 
 namespace {
+
+// 快照取帧超时（毫秒）与连续失败阈值：超过阈值后本进程内不再尝试快照，直接走 RTSP
+constexpr int kSnapshotTimeoutMs = 1500;
+constexpr int kMaxSnapshotFailures = 3;
+
+struct ParsedHttpUrl {
+    std::string host;
+    int port{80};
+    std::string path{"/"};
+    std::string user;
+    std::string pass;
+    bool ok{false};
+};
+
+/** 解析 http://[user:pass@]host[:port]/path，仅支持 http（https 需证书，暂不支持） */
+ParsedHttpUrl parseHttpUrl(const std::string& url) {
+    ParsedHttpUrl out;
+    const std::string prefix = "http://";
+    if (url.rfind(prefix, 0) != 0) {
+        return out;
+    }
+    std::string rest = url.substr(prefix.size());
+    const size_t slash = rest.find('/');
+    std::string authority = (slash == std::string::npos) ? rest : rest.substr(0, slash);
+    out.path = (slash == std::string::npos) ? "/" : rest.substr(slash);
+    const size_t at = authority.rfind('@');
+    if (at != std::string::npos) {
+        const std::string userinfo = authority.substr(0, at);
+        authority = authority.substr(at + 1);
+        const size_t colon = userinfo.find(':');
+        out.user = userinfo.substr(0, colon);
+        out.pass = (colon == std::string::npos) ? "" : userinfo.substr(colon + 1);
+    }
+    const size_t portPos = authority.rfind(':');
+    if (portPos != std::string::npos) {
+        out.host = authority.substr(0, portPos);
+        out.port = std::atoi(authority.substr(portPos + 1).c_str());
+        if (out.port <= 0) {
+            out.port = 80;
+        }
+    } else {
+        out.host = authority;
+    }
+    out.ok = !out.host.empty();
+    return out;
+}
 
 bool looksNormalized(const std::vector<cv::Point>& polygon) {
     if (polygon.empty()) {
@@ -107,6 +157,7 @@ void SnapScheduler::start() {
         return;
     }
     caps_.resize(config_.devices.size());
+    snapshotFailures_.assign(config_.devices.size(), 0);
     LOG(INFO) << "[抓拍] 正在启动调度器，共 " << config_.devices.size() << " 个设备"
               << " cron=\"" << config_.cronExpression << "\""
               << " frameSkip=" << config_.frameSkip << "s";
@@ -154,8 +205,12 @@ bool SnapScheduler::ensureCapture(size_t idx) {
         return true;
     }
     const auto& device = config_.devices[idx];
-    LOG(INFO) << "[抓拍] 正在打开视频流，设备=" << device.deviceId << " 地址=" << device.rtspUrl;
-    if (!cap.open(device.rtspUrl, cv::CAP_FFMPEG)) {
+    // 抓拍任务优先使用子码流，避免多路 1080p 主码流软解把 CPU 打满
+    const std::string& openUrl = device.rtspSubUrl.empty() ? device.rtspUrl : device.rtspSubUrl;
+    LOG(INFO) << "[抓拍] 正在打开视频流，设备=" << device.deviceId
+              << " 码流=" << (device.rtspSubUrl.empty() ? "主码流" : "子码流")
+              << " 地址=" << openUrl;
+    if (!cap.open(openUrl, cv::CAP_FFMPEG)) {
         LOG(WARNING) << "[抓拍] 打开失败，设备=" << device.deviceId;
         return false;
     }
@@ -163,7 +218,89 @@ bool SnapScheduler::ensureCapture(size_t idx) {
     return true;
 }
 
+bool SnapScheduler::fetchSnapshot(size_t idx, cv::Mat& out) {
+    if (idx >= config_.devices.size() || idx >= snapshotFailures_.size()) {
+        return false;
+    }
+    const auto& device = config_.devices[idx];
+    if (device.snapshotUrl.empty() || snapshotFailures_[idx] >= kMaxSnapshotFailures) {
+        return false;
+    }
+    ParsedHttpUrl url = parseHttpUrl(device.snapshotUrl);
+    if (!url.ok) {
+        ++snapshotFailures_[idx];
+        LOG(WARNING) << "[抓拍] 快照地址不支持（仅 http），设备=" << device.deviceId
+                     << " 地址=" << device.snapshotUrl;
+        return false;
+    }
+    httplib::Client cli(url.host, url.port);
+    cli.set_connection_timeout(0, kSnapshotTimeoutMs * 1000);
+    cli.set_read_timeout(kSnapshotTimeoutMs / 1000 + 1, 0);
+    if (!url.user.empty()) {
+        cli.set_basic_auth(url.user, url.pass);
+    } else if (!device.snapshotUser.empty()) {
+        cli.set_basic_auth(device.snapshotUser, device.snapshotPass);
+    }
+    auto res = cli.Get(url.path.c_str());
+    if (!res || res->status != 200 || res->body.empty()) {
+        if (++snapshotFailures_[idx] == 1 || snapshotFailures_[idx] == kMaxSnapshotFailures) {
+            LOG(WARNING) << "[抓拍] 快照取帧失败，设备=" << device.deviceId
+                         << " status=" << (res ? res->status : -1)
+                         << " 连续失败=" << snapshotFailures_[idx]
+                         << (snapshotFailures_[idx] >= kMaxSnapshotFailures ? "（后续改用 RTSP）" : "");
+        }
+        return false;
+    }
+    std::vector<uchar> data(res->body.begin(), res->body.end());
+    cv::Mat img = cv::imdecode(data, cv::IMREAD_COLOR);
+    if (img.empty()) {
+        ++snapshotFailures_[idx];
+        LOG(WARNING) << "[抓拍] 快照内容无法解码，设备=" << device.deviceId;
+        return false;
+    }
+    snapshotFailures_[idx] = 0;
+    out = img;
+    return true;
+}
+
+std::string SnapScheduler::saveEvidenceFrame(size_t idx, const cv::Mat& frame) {
+    if (frame.empty() || idx >= config_.devices.size()) {
+        return "";
+    }
+    const auto& device = config_.devices[idx];
+    try {
+        std::filesystem::path dir = config_.alertImageDir.empty()
+                                        ? std::filesystem::path("alerts")
+                                        : std::filesystem::path(config_.alertImageDir);
+        dir /= "snap";
+        std::filesystem::create_directories(dir);
+        auto now = std::chrono::system_clock::now();
+        auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
+        std::ostringstream name;
+        name << dir.string() << "/snap_" << (device.deviceId.empty() ? "device" : device.deviceId)
+             << "_" << ms << ".jpg";
+        cv::Mat out = frame;
+        if (config_.alertImageMaxWidth > 0 && out.cols > config_.alertImageMaxWidth) {
+            double scale = static_cast<double>(config_.alertImageMaxWidth) / out.cols;
+            cv::resize(frame, out, cv::Size(), scale, scale);
+        }
+        std::vector<int> params{cv::IMWRITE_JPEG_QUALITY, config_.alertImageJpegQuality};
+        if (!cv::imwrite(name.str(), out, params)) {
+            LOG(WARNING) << "[抓拍] 存证落盘失败，设备=" << device.deviceId;
+            return "";
+        }
+        return name.str();
+    } catch (const std::exception& e) {
+        LOG(WARNING) << "[抓拍] 存证落盘异常，设备=" << device.deviceId << " 错误=" << e.what();
+        return "";
+    }
+}
+
 bool SnapScheduler::grabFrame(size_t idx, cv::Mat& out) {
+    // 优先 ONVIF/HTTP 快照：无需解码，避免多路 1080p 软解；失败自动回退 RTSP/子码流
+    if (fetchSnapshot(idx, out)) {
+        return true;
+    }
     if (!ensureCapture(idx)) {
         return false;
     }
@@ -184,10 +321,16 @@ bool SnapScheduler::grabFrame(size_t idx, cv::Mat& out) {
 }
 
 void SnapScheduler::processDevice(size_t idx, const cv::Mat& frame) {
+    const auto& device = config_.devices[idx];
+    // 未启用 AI（enableAI=false 或模型池未就绪）时仍落盘存证：抓拍任务不能只触发不留证
     if (!pool_ || !config_.enableAI) {
+        std::string path = saveEvidenceFrame(idx, frame);
+        if (!path.empty()) {
+            LOG(INFO) << "[抓拍] 未启用 AI，已落盘存证，设备=" << device.deviceId
+                      << " 文件=" << path;
+        }
         return;
     }
-    const auto& device = config_.devices[idx];
     int fid = frameId_.fetch_add(1, std::memory_order_relaxed);
     int inputId = static_cast<int>(idx);
 

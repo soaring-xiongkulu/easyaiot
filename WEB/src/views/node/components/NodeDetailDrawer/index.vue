@@ -15,6 +15,7 @@ import NodeMetaBadge from '../NodeMetaBadge/index.vue';
 import { isPlatformNode } from '../../utils/platformNode';
 import SetupOverviewPanel from '../SetupOverviewPanel/index.vue';
 import NodeDetailResourcePanel from '../NodeDetailResourcePanel/index.vue';
+import NodeBandwidthPanel from '../NodeBandwidthPanel/index.vue';
 import NodeSentinelPanel from '../NodeSentinelPanel/index.vue';
 
 defineOptions({ name: 'NodeDetailDrawer' });
@@ -253,6 +254,7 @@ defineExpose({
           <div class="detail-tab-pane">
             <p class="detail-tab-hint">{{ NODE_DETAIL.sectionResourceHint }}</p>
             <NodeDetailResourcePanel :node="node" :loading="metricsLoading" />
+            <NodeBandwidthPanel :node-id="node.id" />
           </div>
         </Tabs.TabPane>
 
