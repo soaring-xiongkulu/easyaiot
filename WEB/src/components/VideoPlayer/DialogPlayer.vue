@@ -214,6 +214,7 @@ const state = reactive({
 });
 
 let aiFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+let taskOptionsRequestSeq = 0;
 
 function clearAiFallbackTimer() {
   if (aiFallbackTimer != null) {
@@ -376,8 +377,10 @@ async function loadTaskOptionsForRecord(record: Record<string, any>) {
   if (!record?._taskId) return;
   const deviceId = String(record.id ?? '').trim();
   if (!deviceId) return;
+  const requestSeq = ++taskOptionsRequestSeq;
   try {
     const response = await getDeviceTaskStreams(deviceId);
+    if (requestSeq !== taskOptionsRequestSeq || state.record !== record) return;
     const list = Array.isArray(response) ? response : ((response as any)?.data ?? []);
     if (Array.isArray(list) && list.length) {
       state.taskOptions = list;
@@ -691,6 +694,7 @@ async function handleModalOpen(record: Record<string, any>) {
     isVodPlaybackUrl(String(record._resolvedUrl ?? record.http_stream ?? ''));
   skipEnableAiWatch = true;
   enableAi.value = record._enableAi !== false;
+  taskOptionsRequestSeq += 1;
   state.record = record;
   state.taskOptions = Array.isArray(record._taskOptions) ? record._taskOptions : [];
   state.taskId = record._taskId ? Number(record._taskId) : null;
@@ -866,6 +870,7 @@ async function handlePresetDelete(id: string | number) {
 
 function handleCancel() {
   clearAiFallbackTimer();
+  taskOptionsRequestSeq += 1;
   handleStopTalk();
   state.currentUrl = '';
   state.fallbackUrl = null;

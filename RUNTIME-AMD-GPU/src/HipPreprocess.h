@@ -63,6 +63,8 @@ void launchNv12ScaleOverlay(const void* sourceNv12, int sourceWidth, int sourceH
                             void* destinationNv12, int destinationWidth, int destinationHeight,
                             const void* deviceBoxes, int boxCount,
                             const void* deviceLabels, int labelCount,
+                            int labelRegionX1, int labelRegionY1,
+                            int labelRegionX2, int labelRegionY2,
                             const void* deviceFont, int glyphWidth, int glyphHeight);
 
 }  // namespace easyaiot::amd

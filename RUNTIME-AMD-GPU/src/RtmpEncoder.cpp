@@ -228,10 +228,13 @@ struct RtmpEncoder::Impl {
     }
 
     void push(const DecodedFrame& frame, const std::vector<Detection>& detections) {
-        if (opened_ &&
-            (frame.width != outputWidth || frame.height != outputHeight ||
-             (frame.fpsNum > 0 && frame.fpsDen > 0 &&
-              (frame.fpsNum != fpsNum || frame.fpsDen != fpsDen)))) {
+        const bool geometryChanged =
+            frame.width != outputWidth || frame.height != outputHeight ||
+            (frame.fpsNum > 0 && frame.fpsDen > 0 &&
+             (frame.fpsNum != fpsNum || frame.fpsDen != fpsDen));
+        const bool bitrateChanged =
+            frame.bitrateReady && frame.bitrateKbps > 0 && frame.bitrateKbps != bitrateKbps;
+        if (opened_ && (geometryChanged || bitrateChanged)) {
             close();
             skippedFrames_ = 0;
         }
@@ -251,6 +254,10 @@ struct RtmpEncoder::Impl {
                       frame.width, frame.height);
         int boxCount = 0;
         int labelCount = 0;
+        int labelRegionX1 = outputWidth;
+        int labelRegionY1 = outputHeight;
+        int labelRegionX2 = 0;
+        int labelRegionY2 = 0;
         if (drawOverlay && !detections.empty()) {
             const float scaleX = static_cast<float>(outputWidth) / frame.width;
             const float scaleY = static_cast<float>(outputHeight) / frame.height;
@@ -331,6 +338,10 @@ struct RtmpEncoder::Impl {
                 label.y2 = std::min(outputHeight, backgroundY + backgroundHeight);
                 label.textX = labelX + 2 + 4;
                 label.textY = backgroundY + 2;
+                labelRegionX1 = std::min(labelRegionX1, label.x1);
+                labelRegionY1 = std::min(labelRegionY1, label.y1);
+                labelRegionX2 = std::max(labelRegionX2, label.x2);
+                labelRegionY2 = std::max(labelRegionY2, label.y2);
                 ++labelCount;
             }
             hipCopyToDevice(boxesDevice_, boxes_.data(),
@@ -344,6 +355,7 @@ struct RtmpEncoder::Impl {
                                destinationDevice_, outputWidth, outputHeight,
                                boxCount > 0 ? boxesDevice_ : nullptr, boxCount,
                                labelCount > 0 ? labelsDevice_ : nullptr, labelCount,
+                               labelRegionX1, labelRegionY1, labelRegionX2, labelRegionY2,
                                fontDevice_, glyphWidth_, glyphHeight_);
         hipSynchronize();
         hipDownloadNv12(hostFrame_->data[0], hostFrame_->linesize[0],

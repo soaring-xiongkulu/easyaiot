@@ -794,9 +794,6 @@ class AmdRuntimeIniTest(unittest.TestCase):
                 {
                     'RUNTIME_AMD_CONFIG_DIR': tmp,
                     'RUNTIME_AMD_INFER_STREAMS': '1',
-                    'RUNTIME_AMD_OUTPUT_WIDTH': '1280',
-                    'RUNTIME_AMD_OUTPUT_HEIGHT': '721',
-                    'RUNTIME_AMD_BITRATE_KBPS': '3500',
                     'RUNTIME_AMD_GOP': '50',
                 },
                 clear=True,
@@ -819,9 +816,12 @@ class AmdRuntimeIniTest(unittest.TestCase):
         self.assertNotIn('require_npu=', content)
         self.assertIn('require_vaapi_encode=true', content)
         self.assertIn('encoder=h264_vaapi', content)
-        self.assertIn('output_width=1280', content)
-        self.assertIn('output_height=720', content)
-        self.assertIn('bitrate_kbps=3500', content)
+        self.assertNotIn('output_width=', content)
+        self.assertNotIn('output_height=', content)
+        self.assertNotIn('bitrate_kbps=', content)
+        self.assertNotIn('width=1920', content)
+        self.assertNotIn('height=1080', content)
+        self.assertNotIn('fps=25', content)
         self.assertIn('gop=50', content)
         self.assertIn('enable_rtmp=true', content)
         self.assertNotIn('prefer_gpu=', content)
@@ -843,8 +843,6 @@ class AmdRuntimeIniTest(unittest.TestCase):
                 {
                     'RUNTIME_AMD_NPU_CONFIG_DIR': tmp,
                     'RUNTIME_AMD_INFER_STREAMS': '1',
-                    'RUNTIME_AMD_OUTPUT_WIDTH': '1280',
-                    'RUNTIME_AMD_OUTPUT_HEIGHT': '720',
                 },
                 clear=True,
             ), patch.object(
@@ -866,6 +864,9 @@ class AmdRuntimeIniTest(unittest.TestCase):
         self.assertIn('require_vaapi=true', content)
         self.assertIn('require_rocm=true', content)
         self.assertIn('encoder=h264_vaapi', content)
+        self.assertNotIn('output_width=', content)
+        self.assertNotIn('output_height=', content)
+        self.assertNotIn('bitrate_kbps=', content)
 
     def test_amd_rejects_snapshot_contract_instead_of_falling_back(self):
         task = RknnRuntimeIniTest()._task()

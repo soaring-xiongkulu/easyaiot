@@ -2290,6 +2290,10 @@ def _build_runtime_ini_text(
         )
     except (TypeError, ValueError):
         nvidia_infer_streams = 2
+    video_geometry_block = """width=1920
+height=1080
+fps=25
+"""
     if runtime_target in ROCKCHIP_RUNTIME_TARGETS:
         workers = {RUNTIME_TARGET_RK3568: 1, RUNTIME_TARGET_RK3576: 2, RUNTIME_TARGET_RK3588: 3}[runtime_target]
         ai_runtime_block = f"""threads={workers}
@@ -2347,10 +2351,8 @@ require_nvenc=false
 decoder=h264_cuvid,hevc_cuvid,av1_cuvid
 """
     elif runtime_target in AMD_RUNTIME_TARGETS:
+        video_geometry_block = ''
         amd_infer_streams = _int_env('RUNTIME_AMD_INFER_STREAMS', 1)
-        amd_output_width = _int_env('RUNTIME_AMD_OUTPUT_WIDTH', 1920, 2, 8192) & ~1
-        amd_output_height = _int_env('RUNTIME_AMD_OUTPUT_HEIGHT', 1080, 2, 8192) & ~1
-        amd_bitrate_kbps = _int_env('RUNTIME_AMD_BITRATE_KBPS', 3500, 100, 100000)
         amd_gop = _int_env('RUNTIME_AMD_GOP', 50, 1, 1000)
         amd_vaapi_device = (os.getenv('RUNTIME_AMD_VAAPI_DEVICE') or '/dev/dri/renderD128').strip()
         npu_block = ''
@@ -2387,9 +2389,6 @@ require_vaapi=true
 require_rocm=true
 require_vaapi_encode=true
 encoder=h264_vaapi
-output_width={amd_output_width}
-output_height={amd_output_height}
-bitrate_kbps={amd_bitrate_kbps}
 gop={amd_gop}
 draw_overlay=true
 """
@@ -2408,10 +2407,7 @@ nvenc_preset={(os.getenv('RUNTIME_NVENC_PRESET') or os.getenv('REALTIME_NVENC_PR
 [video]
 rtsp_url={rtsp_url}
 rtmp_url={rtmp_out}
-width=1920
-height=1080
-fps=25
-
+{video_geometry_block}
 [ai]
 enable=true
 {ai_model_block}
