@@ -100,6 +100,17 @@ EasyAIoT는 통합 데이터·이벤트 기반 위에서 현장 장치, 엣지 �
 | **AMD GPU** (Radeon / Ryzen AI iGPU) | `RUNTIME-AMD-GPU`; ONNX(MIGraphX EP) | VAAPI 하드웨어 디코딩, HIP GPU 전처리, MIGraphX GPU 추론, VAAPI 하드웨어 인코딩, RTMP 푸시 | 기존 AMD iGPU/GPU에서 로컬 실시간 영상 분석; 라이젠 AI 워크스테이션과 AMD GPU 엣지 노드 |
 | **AMD Ryzen AI NPU** (XDNA) | `RUNTIME-AMD-NPU`; ONNX(VitisAI NPU EP) | VAAPI 하드웨어 디코딩, HIP GPU 전처리, VitisAI NPU 추론, VAAPI 하드웨어 인코딩, RTMP 푸시, 컴파일된 모델 로컬 캐시 | 저전력 고효율 엣지 실시간 분석; 라이젠 AI 장치에서 추론을 NPU로 오프로드하고 iGPU가 디코딩/전처리/인코딩 담당 |
 
+<details>
+<summary>RDK X5, HiSilicon 및 AMD GPU / NPU 추론 아키텍처</summary>
+
+![RDK X5 · Sunrise 5](.image/sunrise5/sunrise5-architecture.png)
+
+![HiSilicon Hi3519DV500 / Hi3516DV500](.image/hisi/hisi-architecture.png)
+
+![AMD Radeon GPU / Ryzen AI NPU](.image/amd/amd-architecture.png)
+
+</details>
+
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
 <strong>플랫폼 차원의 비즈니스 가치:</strong> 하나의 WEB/VIDEO/DEVICE 업무 기반과 하나의 모델 내보내기·작업 오케스트레이션 흐름이 칩별 SDK, 디코딩, 추론 차이를 추상화합니다. 새 현장은 비용·전력·컴퓨팅·컴플라이언스 요구에 따라 칩을 선택하고, 이후 확장이나 하드웨어 교체 시에도 업무 시스템을 다시 만들 필요가 없습니다. 모델을 한 번 내보내고 대상 칩에 맞춰 변환하며, 작업을 통합 스케줄링하고 알림을 한곳에 모아 멀티 칩 혼합 배포의 통합·운영·마이그레이션 비용을 크게 절감합니다.
 </p>

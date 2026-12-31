@@ -100,6 +100,17 @@ EasyAIoT 以统一数据与事件底座贯通现场设备、边缘执行、平�
 | **AMD GPU**（Ryzen AI Max+ 395 / Max 395 / Max 385，Radeon 8060S / 8050S） | `RUNTIME-AMD-GPU`；ONNX（MIGraphX EP） | VAAPI 硬解、HIP GPU 预处理、MIGraphX GPU 推理、VAAPI 硬编、RTMP 推流 | 利用 AMD iGPU/GPU 存量算力做本地实时视频分析；锐龙 AI 工作站与 AMD GPU 边缘节点 |
 | **AMD Ryzen AI NPU**（XDNA2，aie2p，50 TOPS） | `RUNTIME-AMD-NPU`；ONNX（VitisAI NPU EP） | VAAPI 硬解、HIP GPU 预处理、VitisAI NPU 推理、VAAPI 硬编、RTMP 推流，NPU 编译结果本地缓存 | 高能效边缘实时分析；锐龙 AI 设备将推理卸载到 NPU，iGPU 负责解码/预处理/编码 |
 
+<details>
+<summary>地瓜 RDK X5、海思与 AMD GPU / NPU 推理架构图</summary>
+
+![RDK X5 · Sunrise 5](.image/sunrise5/sunrise5-architecture.png)
+
+![HiSilicon Hi3519DV500 / Hi3516DV500](.image/hisi/hisi-architecture.png)
+
+![AMD Radeon GPU / Ryzen AI NPU](.image/amd/amd-architecture.png)
+
+</details>
+
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
 <strong>平台级业务价值：</strong>一套 WEB/VIDEO/DEVICE 业务底座 + 一套模型导出与任务编排流程，屏蔽不同芯片的 SDK、解码与推理差异；新点位可按成本、功耗、算力和合规要求选芯片，后续扩容或替换硬件时无需重做业务系统。模型一次导出、按目标芯片转换，任务统一调度，告警统一汇聚，显著降低多芯片混合部署的集成、运维与迁移成本。
 </p>

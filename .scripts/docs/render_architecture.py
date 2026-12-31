@@ -167,23 +167,28 @@ class Diagram:
     def hardware_key(self):
         """Keep the platform list readable at the same scale as the process labels."""
         y = self.image.height // S - 10
-        self.image = self.image.crop((0, 0, self.width * S, (y + 184) * S))
+        rows = [
+            ([290, 380, 380, 505], [CPU, "  ·  ".join(ROCKCHIP), SOPHON, ASCEND_B]),
+            ([226, 282, 459, 588], [ASCEND_P + " 系列", ASCEND_P1, ATLAS_V, ATLAS_DUO]),
+            ([1100, 455], ["NVIDIA GPU    " + "  ·  ".join(RTX), JETSON]),
+            ([690, 865], [X5, "海思   ·   " + "   /   ".join(HISI)]),
+            ([1040, 515], ["AMD GPU   ·   " + RYZEN + "   ·   " + RADEON, AMD_NPU]),
+        ]
+        height = 50 * len(rows)
+        self.image = self.image.crop((0, 0, self.width * S, (y + height + 34) * S))
         self.draw = ImageDraw.Draw(self.image)
-        self.rect(0, y, self.width, 184, PAPER)
-        self.rect(44, y, self.width - 88, 150, WHITE, BORDER)
-        self.rect(44, y, 157, 150, HEAD, BORDER)
-        self.rect(44, y, 5, 150, BLUE)
-        self.text(122, y + 53, "EasyAIoT", 22, True, 141, "center")
-        self.text(122, y + 97, "推理平台", 23, True, 141, "center")
-        for offset, widths, items in [
-            (25, [290, 380, 380, 505], [CPU, "  ·  ".join(ROCKCHIP), SOPHON, ASCEND_B]),
-            (75, [226, 282, 459, 588], [ASCEND_P + " 系列", ASCEND_P1, ATLAS_V, ATLAS_DUO]),
-            (125, [1100, 455], ["NVIDIA GPU    " + "  ·  ".join(RTX), JETSON]),
-        ]:
-            if offset > 25:
+        self.rect(0, y, self.width, height + 34, PAPER)
+        self.rect(44, y, self.width - 88, height, WHITE, BORDER)
+        self.rect(44, y, 157, height, HEAD, BORDER)
+        self.rect(44, y, 5, height, BLUE)
+        self.text(122, y + height // 2 - 22, "EasyAIoT", 22, True, 141, "center")
+        self.text(122, y + height // 2 + 22, "推理平台", 23, True, 141, "center")
+        for row_index, (widths, items) in enumerate(rows):
+            offset = 25 + 50 * row_index
+            if row_index:
                 self.line([(201, y + offset - 25), (self.width - 44, y + offset - 25)], BORDER, 1)
-            if offset == 75:
-                self.rect(201, y + 51, widths[0], 48, HEAD)
+            if items[0] == ASCEND_P + " 系列":
+                self.rect(201, y + offset - 24, widths[0], 48, HEAD)
             x = 201
             for i, (width, label) in enumerate(zip(widths, items)):
                 if i:
@@ -198,6 +203,12 @@ class Diagram:
         required = [
             CPU,
             *ROCKCHIP,
+            X5,
+            *HISI,
+            "AMD GPU",
+            RYZEN,
+            RADEON,
+            AMD_NPU,
             "BM1684",
             "BM1688",
             "CV186X",
@@ -217,6 +228,7 @@ class Diagram:
             raise ValueError(f"{filename} missing devices: {missing}")
 
         path = OUT / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
         if path.suffix == ".jpg":
             self.image.save(path, quality=94, subsampling=0, optimize=True)
         else:
@@ -225,6 +237,11 @@ class Diagram:
 
 CPU = "通用 x86/ARM 处理器"
 ROCKCHIP = ("RK3568", "RK3576", "RK3588")
+X5 = "地瓜机器人 RDK X5（Sunrise 5）"
+HISI = ("Hi3519DV500", "Hi3516DV500")
+RYZEN = "Ryzen AI Max+ 395 / Max 395 / Max 385"
+RADEON = "Radeon 8060S / 8050S"
+AMD_NPU = "AMD Ryzen AI NPU（XDNA2）"
 SOPHON = "BM1684  ·  BM1688（CV186X）"
 ASCEND_B = "昇腾 310B（310B1 / 310B4）"
 ASCEND_P = "昇腾 310P"
@@ -242,14 +259,18 @@ CHIPS = [
     ("瑞芯微", ROCKCHIP[0], "rk3568", "RUNTIME-RK3568", ".rknn", "MPP → RGA → 单核 NPU"),
     ("瑞芯微", ROCKCHIP[1], "rk3576", "RUNTIME-RK3576", ".rknn", "MPP → RGA → 双核 NPU"),
     ("瑞芯微", ROCKCHIP[2], "rk3588", "RUNTIME-RK3588", ".rknn", "MPP → RGA → 三核 NPU"),
+    ("地瓜机器人", X5, "sunrise5", "RUNTIME-SUNRISE5", ".bin", "VPU → NV12 → BPU · libdnn"),
     ("算能", "BM1684", "bm1684", "RUNTIME-BM1684", ".bmodel", "VPU → BMCV → BMRuntime"),
     ("算能", "BM1688（CV186X）", "bm1688", "RUNTIME-BM1688", ".bmodel", "VPSS / BMCV → 双核 TPU"),
     ("昇腾 310B", "310B1 / 310B4", "ascend310b", "RUNTIME-ASCEND-310B", ".om", "DVPP → VPC → AscendCL"),
     (ASCEND_P, ASCEND_P1, "ascend310p", "RUNTIME-ASCEND-310P", ".om", "按 Ascend310P1 编译 OM"),
     (ASCEND_P, ATLAS_V, "ascend300v", "RUNTIME-ASCEND-310P", ".om", "复用 310P 模块 · 独立 OM"),
     (ASCEND_P, ATLAS_DUO, "ascend300iduo", "RUNTIME-ASCEND-300I-DUO", ".om", "按视频流轮询 device_id 0 / 1"),
+    *(("海思", name, name.lower(), "RUNTIME-" + name.upper(), ".om", "MPP → VPSS → SVP ACL") for name in HISI),
     *(("NVIDIA GPU", name, "nvidia", "RUNTIME-NVIDIA", ".engine", "NVDEC → CUDA → TensorRT") for name in RTX),
     ("NVIDIA Jetson", JETSON, "nvidia", "RUNTIME-NVIDIA", ".engine", "NVMM → VIC → EGL"),
+    ("AMD GPU", RADEON, "amd", "RUNTIME-AMD-GPU", ".onnx", "VAAPI → HIP → MIGraphX"),
+    ("AMD NPU", AMD_NPU, "amd-npu", "RUNTIME-AMD-NPU", ".onnx", "VAAPI → HIP → VitisAI"),
 ]
 
 
@@ -258,7 +279,42 @@ ASCEND_ROWS = [row for row in CHIPS if row[0] in ("昇腾 310B", ASCEND_P)]
 
 
 def platform():
-    c = Diagram(1876, "EasyAIoT 总体架构", "设备按芯片选择运行时和模型。算力服务器可由中心调度，边缘盒子可在现场独立运行。", 1960)
+    runtime_rows = [
+        ("通用主机", CPU, "ONNX Runtime", "RUNTIME", ".onnx · CPU / CUDA"),
+        (
+            "瑞芯微",
+            " / ".join(ROCKCHIP),
+            "MPP / RGA / RKNN",
+            "RUNTIME-RK3568 / RK3576 / RK3588",
+            ".rknn · 按板型编译",
+        ),
+        ("地瓜机器人", X5, "VPU / BPU / libdnn", "RUNTIME-SUNRISE5", ".bin · NV12 输入"),
+        (
+            "算能",
+            SOPHON,
+            "VPU / BMCV / BMRuntime",
+            "RUNTIME-BM1684 / RUNTIME-BM1688",
+            ".bmodel · 按芯片编译",
+        ),
+        ("昇腾 310B", "310B1 / 310B4", "DVPP / AscendCL", "RUNTIME-ASCEND-310B", ".om · 按 SoC 编译"),
+        (ASCEND_P, ASCEND_P1, "DVPP / AscendCL", "RUNTIME-ASCEND-310P", ".om · ascend310p"),
+        (ASCEND_P, ATLAS_V, "DVPP / AscendCL", "RUNTIME-ASCEND-310P", ".om · ascend300v"),
+        (ASCEND_P, ATLAS_DUO, "双芯片按视频流轮询", "RUNTIME-ASCEND-300I-DUO", ".om · ascend300iduo"),
+        *(("海思", name, "MPP / VPSS / SVP ACL", "RUNTIME-" + name.upper(), ".om · 按型号编译") for name in HISI),
+        (
+            "NVIDIA GPU",
+            " / ".join(RTX),
+            "NVDEC / CUDA / TensorRT",
+            "RUNTIME-NVIDIA",
+            ".engine · 目标机构建",
+        ),
+        ("NVIDIA Jetson", JETSON, "NVMM / VIC / EGL / CUDA", "RUNTIME-NVIDIA", ".engine · 盒端构建"),
+        ("AMD GPU", RYZEN + " · " + RADEON, "VAAPI / HIP / MIGraphX", "RUNTIME-AMD-GPU", ".onnx · GPU 推理"),
+        ("AMD NPU", AMD_NPU, "VAAPI / HIP / VitisAI", "RUNTIME-AMD-NPU", ".onnx · 静态输入"),
+    ]
+    row_height = 36
+    edge_bottom = 1208 + 40 + row_height * len(runtime_rows) + 26
+    c = Diagram(edge_bottom + 278, "EasyAIoT 总体架构", "设备按芯片选择运行时和模型。算力服务器可由中心调度，边缘盒子可在现场独立运行。", 1960)
     c.legend()
     c.rect(44, 150, 1420, 126, WHITE, BORDER)
     c.text(64, 177, "客户端与业务应用", 25, True)
@@ -298,20 +354,22 @@ def platform():
     c.text(922, 608, "编排后处理任务", 19, align="center")
     c.rect(65, 640, 1378, 143, WHITE, BORDER)
     c.text(80, 667, "MODEL-CONVERTER  模型转换与导出", 24, True)
-    c.text(1425, 667, "AI 按型号登记产物，VIDEO 按任务目标取用", 20, align="right")
-    for i, (name, model) in enumerate(
-        [
-            ("瑞芯微", "RKNN Toolkit2 · .rknn"),
-            ("算能", "TPU-MLIR · .bmodel"),
-            ("昇腾 310B / 310P", "CANN / ATC · .om"),
-            ("NVIDIA GPU 与 Jetson", "TensorRT · .engine"),
-            ("通用处理器", "ONNX / OpenVINO IR"),
-        ]
-    ):
-        x = 65 + i * 276
-        c.rect(x, 690, 274, 39, HEAD)
-        c.text(x + 12, 710, name, 21, True, 252)
-        c.text(x + 12, 755, model, 19, limit=252)
+    c.text(1425, 667, "AI 按型号登记产物，VIDEO 按目标取用。AMD GPU 与 NPU 均使用 ONNX", 20, align="right")
+    converters = [
+        ("瑞芯微", "RKNN Toolkit2 · .rknn"),
+        ("算能", "TPU-MLIR · .bmodel"),
+        ("昇腾 310B / 310P", "CANN / ATC · .om"),
+        ("NVIDIA / Jetson", "TensorRT · .engine"),
+        ("地瓜 RDK X5", "hb_mapper · .bin"),
+        ("海思", "SVP ATC · .om"),
+        ("通用处理器", "ONNX / OpenVINO IR"),
+    ]
+    for i, (name, model) in enumerate(converters):
+        x = 65 + i * 1378 // len(converters)
+        width = 65 + (i + 1) * 1378 // len(converters) - x
+        c.rect(x, 690, width - 1, 39, HEAD)
+        c.text(x + 9, 710, name, 21, True, width - 18)
+        c.text(x + 9, 755, model, 19, limit=width - 14)
         if i:
             c.line([(x, 689), (x, 782)], BORDER, 1)
     c.node(65, 797, 677, 70, "HARNESS  ·  平台智能助手与大模型辅助标注")
@@ -357,7 +415,7 @@ def platform():
         c.arrow(platform_edge[::-1] if upstream else platform_edge, dashed=upstream)
         c.text(x + 24, 917, title, 24, True, 330)
         c.text(x + 24, 954, detail, 20, limit=330)
-    c.rect(44, 987, 1872, 611, BODY, BORDER)
+    c.rect(44, 987, 1872, edge_bottom - 987, BODY, BORDER)
     c.text(65, 1017, "边缘执行与设备接入", 27, True)
     for i, node in enumerate(
         [
@@ -367,51 +425,23 @@ def platform():
         ]
     ):
         c.node(65 + 615 * i, 1049, 600, 90, *node)
-    c.panel(65, 1157, 1830, 418, "RUNTIME  原生视频执行", "每台设备只安装与本机芯片匹配的模块和模型")
+    c.panel(65, 1157, 1830, edge_bottom - 1180, "RUNTIME  原生视频执行", "每台设备只安装与本机芯片匹配的模块和模型")
     c.device_grid(
         66,
         1208,
-        [220, 580, 322, 422, 284],
+        [171, 630, 322, 422, 283],
         ["芯片系列", "执行设备 / SoC", "推理后端", "运行时模块", "模型与约束"],
-        [
-            ("通用主机", CPU, "ONNX Runtime", "RUNTIME", ".onnx · CPU / CUDA"),
-            (
-                "瑞芯微",
-                " / ".join(ROCKCHIP),
-                "MPP / RGA / RKNN",
-                "RUNTIME-RK3568 / RK3576 / RK3588",
-                ".rknn · 按板型编译",
-            ),
-            (
-                "算能",
-                SOPHON,
-                "VPU / BMCV / BMRuntime",
-                "RUNTIME-BM1684 / RUNTIME-BM1688",
-                ".bmodel · 按芯片编译",
-            ),
-            ("昇腾 310B", "310B1 / 310B4", "DVPP / AscendCL", "RUNTIME-ASCEND-310B", ".om · 按 SoC 编译"),
-            (ASCEND_P, ASCEND_P1, "DVPP / AscendCL", "RUNTIME-ASCEND-310P", ".om · ascend310p"),
-            (ASCEND_P, ATLAS_V, "DVPP / AscendCL", "RUNTIME-ASCEND-310P", ".om · ascend300v"),
-            (ASCEND_P, ATLAS_DUO, "双芯片按视频流轮询", "RUNTIME-ASCEND-300I-DUO", ".om · ascend300iduo"),
-            (
-                "NVIDIA GPU",
-                " / ".join(RTX),
-                "NVDEC / CUDA / TensorRT",
-                "RUNTIME-NVIDIA",
-                ".engine · 目标机构建",
-            ),
-            ("NVIDIA Jetson", JETSON, "NVMM / VIC / EGL / CUDA", "RUNTIME-NVIDIA", ".engine · 盒端构建"),
-        ],
+        runtime_rows,
         40,
-        36,
+        row_height,
         focus=0,
     )
-    c.arrow([(341, 1649), (341, 1598)], dashed=True)
-    c.text(360, 1624, "现场视频与设备数据", 20)
-    c.panel(44, 1649, 1872, 131, "现场设备与外部系统")
+    c.arrow([(341, edge_bottom + 51), (341, edge_bottom)], dashed=True)
+    c.text(360, edge_bottom + 26, "现场视频与设备数据", 20)
+    c.panel(44, edge_bottom + 51, 1872, 131, "现场设备与外部系统")
     c.strip(
         45,
-        1700,
+        edge_bottom + 102,
         1870,
         79,
         [
@@ -423,17 +453,17 @@ def platform():
         ],
     )
     c.footer(
-        1803,
+        edge_bottom + 205,
         "部署形态      edge  单机分析       /       mini  站点管理       /       standard  中心调度       /       full  完整业务与外部联动",
     )
     c.save("easyaiot-platform-architecture.png", integrated=True)
 
 
 def delivery():
-    c = Diagram(1106, "多芯片模型交付架构", "从一次导出到按目标登记权重，再由 VIDEO 匹配执行节点")
-    c.panel(44, 151, 398, 852, "平台导出入口")
-    c.panel(488, 151, 775, 852, "按目标独立部署的编译环境")
-    c.panel(1309, 151, 447, 852, "产物登记与任务部署")
+    c = Diagram(1326, "多芯片模型交付架构", "从一次导出到按目标登记权重，再由 VIDEO 匹配执行节点")
+    c.panel(44, 151, 398, 1072, "平台导出入口")
+    c.panel(488, 151, 775, 1072, "模型工具链与交付格式")
+    c.panel(1309, 151, 447, 1072, "产物登记与任务部署")
     c.node(62, 223, 362, 145, "WEB / 已登记模型", "选择 PT 或 ONNX 与类别文件", "指定芯片和校准样本")
     c.arrow([(243, 368), (243, 427)])
     c.node(
@@ -449,8 +479,8 @@ def delivery():
     c.arrow([(243, 595), (243, 710)], dashed=True)
     c.text(258, 652, "进度与错误", 20)
     c.node(62, 710, 362, 143, "导出记录", "查看任务状态与失败原因", "按记录下载已生成的模型")
-    c.arrow([(424, 508), (505, 508)])
-    c.text(508, 233, "MODEL-CONVERTER", 29, True)
+    c.arrow([(424, 508), (488, 508)])
+    c.text(508, 233, "MODEL-CONVERTER 与 AI 导出", 29, True)
     c.text(508, 278, "瑞芯微按板型做 INT8 校准，BM1688 按单核目标编译。", 22)
     c.device_grid(
         506,
@@ -459,18 +489,22 @@ def delivery():
         ["芯片系列", "产品 / 编译目标", "工具链", "产物"],
         [
             ("瑞芯微", " / ".join(ROCKCHIP), "RKNN Toolkit2", ".rknn"),
+            ("地瓜机器人", X5, "hb_mapper", ".bin"),
             ("算能", "BM1684", "TPU-MLIR", ".bmodel"),
             ("算能", "BM1688（CV186X）", "TPU-MLIR", ".bmodel"),
             *((family, device, "CANN / ATC", suffix) for family, device, _, _, suffix, _ in ASCEND_ROWS),
+            *(("海思", name, "SVP ATC", ".om") for name in HISI),
             *(("NVIDIA GPU", name, "TensorRT", ".engine") for name in RTX),
             ("Jetson", JETSON, "TensorRT", ".engine"),
+            ("AMD GPU", RADEON, "ONNX", ".onnx"),
+            ("AMD NPU", AMD_NPU, "ONNX", ".onnx"),
             ("通用主机", CPU, "ONNX", ".onnx"),
             ("通用主机", CPU, "OpenVINO", "IR 包"),
         ],
         49,
         44,
     )
-    c.arrow([(1263, 296), (1327, 296)])
+    c.arrow([(1263, 296), (1309, 296)])
     c.node(
         1327, 223, 411, 145, "AI 模型与导出记录", "以原模型和芯片目标登记产物", "保存文件位置、类别与模型版本"
     )
@@ -482,8 +516,16 @@ def delivery():
     c.node(
         1327, 710, 411, 143, "目标节点 RUNTIME", "加载匹配芯片的模型并启动推理", "结果、心跳和告警回传平台"
     )
+    c.node(
+        62, 898, 362, 138, "INT8 校准", "RDK X5 与海思使用现场样本校准", "为每个目标 SoC 单独生成模型"
+    )
+    c.node(
+        62, 1054, 362, 140, "TensorRT 引擎", "按 GPU 和 TensorRT 版本匹配", "可在目标节点构建并登记引擎"
+    )
+    c.node(1327, 898, 411, 138, "amd  ·  Radeon GPU", RYZEN, "ONNX Runtime 加载 MIGraphX EP")
+    c.node(1327, 1054, 411, 140, "amd-npu  ·  Ryzen AI NPU", "VitisAI EP 加载静态 ONNX", "首次编译后缓存结果")
     c.footer(
-        1029,
+        1249,
         "昇腾 310P 系列按设备分别登记 OM。Ascend310P1 对应 ascend310p，Atlas 300V 对应 ascend300v，Atlas 300I DUO 对应 ascend300iduo。",
     )
     c.save("easyaiot-model-delivery-architecture.png", integrated=True)
@@ -523,14 +565,14 @@ def mapping():
     )
     c.footer(
         table_bottom + 32,
-        "Ascend310P1 和 Atlas 300V 共用运行时，模型分开登记。Atlas 300I DUO 使用专用模块。NVIDIA GPU 与 Jetson 在各自目标设备上构建 TensorRT 引擎。",
+        "Atlas 300V 复用 310P 模块，300I DUO 使用独立模块。海思按 SoC 匹配 OM。NVIDIA 在目标机构建引擎。AMD GPU 覆盖 " + RYZEN + "。",
     )
     c.save("easyaiot-runtime-architecture.png", integrated=True)
 
 
 # Each stage describes its input processing and the buffer passed to the next stage.
-def pipeline(filename, title, subtitle, badge, device, stages, variants, model, output):
-    c = Diagram(830, title, subtitle, hardware=badge)
+def pipeline(filename, title, subtitle, badge, device, stages, variants, model, output, *, note=""):
+    c = Diagram(830 + (65 if note else 0), title, subtitle, hardware=badge)
     c.rect(371, 158, 1058, 336, BODY, BORDER, 12)
     c.text(48, 191, "主机 CPU  ·  视频接入", 25, True, 305)
     c.text(391, 191, device, 25, True, 1010)
@@ -564,6 +606,8 @@ def pipeline(filename, title, subtitle, badge, device, stages, variants, model, 
         c.text(x + 20, 586, name, 25, True, 273)
         for i, value in enumerate(lines):
             c.text(x + 20, 636 + i * 36, value, 20, limit=273)
+    if note:
+        c.footer(806, note)
     c.save(filename)
 
 
@@ -699,6 +743,67 @@ def silicon():
         ("HTTP 接口", "/health  ·  /metrics", "任务心跳与告警", "通过 HTTP 上报 VIDEO", "盒端可查询运行状态"),
     )
     pipeline(
+        "sunrise5/sunrise5-architecture.png",
+        "地瓜机器人 RDK X5 视频推理架构",
+        "RUNTIME-SUNRISE5    ·    VIDEO 目标 sunrise5    ·    Sunrise 5 在现场完成解码、检测与视频编码",
+        "Sunrise 5",
+        "RDK X5  ·  VPU 硬件解码，CPU 运行 OpenCV 预处理，BPU 执行检测模型",
+        [
+            ("FFmpeg", "接入 RTSP 视频", "解复用 H.264 / H.265", "整理 Annex B 码流", "压缩视频包"),
+            ("VPU 解码", "硬件视频解码", "分配解码缓冲区", "按行跨度读取图像", "NV12 视频帧"),
+            ("OpenCV", "等比缩放与填充", "将 NV12 转为 BGR", "缩放后重排为 NV12", "方形 NV12 输入"),
+            ("BPU", "加载 X5 的 .bin", "libdnn 执行推理", "输出三组分类与回归头", "6 个 NHWC 张量"),
+            ("YOLO + NMS", "解析多尺度检测头", "解码边框并过滤重叠框", "还原原图坐标", "检测框与类别"),
+        ],
+        [
+            ("模型转换", "静态 ONNX 检测图", "提供校准图片", "hb_mapper 编译", "目标架构 bayes-e"),
+            ("现场部署", "运行时与模型部署在 X5", "加载类别文件", "检查 VPU 与 BPU", "用空帧验证模型"),
+            ("带框视频", "叠加检测结果", "VPU 硬编 H.264", "封装为 FLV", "经 RTMP 推流"),
+        ],
+        ("INT8 模型", "按 sunrise5 登记 .bin", "单输入 NV12", "边长为 32 的倍数", "三尺度分类与框回归"),
+        ("告警与观测", "HTTP 告警与心跳", "JPEG 抓拍取证", "/health 健康检查", "按需开启视频推流"),
+    )
+    pipeline(
+        "hisi/hisi-architecture.png",
+        "海思 Hi3519DV500 / Hi3516DV500 视频推理架构",
+        "RUNTIME-HI3519DV500  /  RUNTIME-HI3516DV500    ·    共用 SVP ATC 工具链，按目标 SoC 分别生成 OM",
+        "海思 SVP",
+        "海思 MPP  ·  VPSS 通道 1 供推理，通道 0 供编码",
+        [
+            ("FFmpeg", "接入 RTSP 视频", "解复用 H.264 / H.265", "送入 MPP 解码通道", "压缩视频包"),
+            ("MPP VDEC", "硬件视频解码", "绑定 VPSS 处理组", "传递解码帧", "YUV 视频帧"),
+            ("VPSS", "通道 1 等比缩放", "居中填充至 640 × 640", "模型内置 AIPP 转色", "NV12 模型输入"),
+            ("SVP ACL", "加载目标芯片 OM", "在 SVP NPU 上推理", "按任务设置置信度阈值", "检测输出张量"),
+            ("检测后处理", "解析类别与检测框", "按类别执行 NMS", "坐标映射回原图", "检测结果与告警"),
+        ],
+        [
+            (name, "VIDEO 目标 " + name.lower(), "RUNTIME-" + name.upper(), "按 " + name + " 编译", "加载本型号的 SVP 模型")
+            for name in HISI
+        ],
+        ("SVP INT8 模型", "ONNX → SVP ATC → .om", "使用校准图片量化", "YUV420SP 输入", "AIPP 转色与归一化"),
+        ("推流与告警", "VPSS 通道 0 叠加框", "MPP VENC 编码 H.264", "RTMP 视频推流", "HTTP / MQTT 告警"),
+    )
+    pipeline(
+        "amd/amd-architecture.png",
+        "AMD Radeon GPU 与 Ryzen AI NPU 视频推理架构",
+        "RUNTIME-AMD-GPU  /  RUNTIME-AMD-NPU    ·    " + RYZEN + "    ·    " + RADEON,
+        "AMD Ryzen AI",
+        "AMD  ·  VAAPI 解码，HIP 预处理，按任务选择 GPU 或 NPU 推理",
+        [
+            ("RTSP 视频", "接入摄像机视频", "解复用压缩码流", "送入硬件解码器", "压缩视频包"),
+            ("VAAPI", "硬件视频解码", "保留 VAAPI 硬件帧", "交给 GPU 预处理", "NV12 视频帧"),
+            ("HIP", "GPU 预处理", "等比缩放与填充", "转换为模型输入布局", "ONNX 输入张量"),
+            ("ONNX Runtime", "选择执行后端", "GPU 使用 MIGraphX EP", "NPU 使用 VitisAI EP", "检测输出张量"),
+            ("YOLO + NMS", "CPU 解析检测框", "过滤重叠目标", "还原原画面坐标", "检测框与类别"),
+        ],
+        [
+            ("AMD GPU  ·  amd", "RUNTIME-AMD-GPU", RADEON, "MIGraphX 在 GPU 上推理", "推理与硬件编码串行执行"),
+            ("AMD Ryzen AI NPU  ·  amd-npu", "RUNTIME-AMD-NPU", "XDNA2  ·  VitisAI EP", "首次编译后缓存模型", "核显保留视频处理任务"),
+        ],
+        ("ONNX 模型", "按任务选择运行时", "NPU 要求静态输入", "输入维度 [1, 3, H, W]", "类别文件与模型配套"),
+        ("视频与告警", "叠加检测框", "VAAPI 硬编 H.264", "RTMP 推流与告警", "/health 检查推理后端"),
+    )
+    pipeline(
         "nvidia/nvidia-architecture.png",
         "NVIDIA GPU 与 Jetson AGX Orin 推理架构",
         "RUNTIME-NVIDIA    ·    " + " / ".join(RTX) + "    ·    " + JETSON,
@@ -747,11 +852,12 @@ def silicon():
             "任务心跳与告警结果",
             "/health  ·  /metrics",
         ),
+        note="Jetson Orin Nano（JetPack 5.x）可单独启用 gpu_pipeline，使用节点本地 TensorRT 引擎。该管线独立于 RUNTIME-NVIDIA。",
     )
 
 
 def technology():
-    c = Diagram(1055, "EasyAIoT 技术架构", "六种主要语言按职责分工，芯片适配集中在 C++ 视频执行层")
+    c = Diagram(1157, "EasyAIoT 技术架构", "六种主要语言按职责分工，芯片适配集中在 C++ 视频执行层")
     groups = [
         (
             "Java",
@@ -817,7 +923,7 @@ def technology():
                 c.line([(x + 16, top), (x + 540, top)], BORDER, 1)
             c.text(x + 16, top + 30, module, 21, True, 219)
             c.text(x + 234, top + 30, duty, 20, limit=316)
-    c.panel(44, 666, 1712, 154, "专用运行时的硬件分工", "按设备侧 SDK 选择推理后端")
+    c.panel(44, 666, 1712, 256, "专用运行时的硬件分工", "按设备侧 SDK 选择推理后端")
     c.strip(
         45,
         717,
@@ -831,10 +937,22 @@ def technology():
             ("NVIDIA Jetson", "NVMM → VIC → EGL → CUDA"),
         ],
     )
-    c.panel(44, 844, 1712, 155, "交付、开发与运维")
     c.strip(
         45,
-        895,
+        819,
+        1710,
+        102,
+        [
+            ("地瓜 RDK X5", "VPU → NV12 → BPU"),
+            ("海思 " + " / ".join(HISI), "MPP → VPSS → SVP ACL"),
+            ("AMD GPU", "VAAPI → HIP → MIGraphX"),
+            ("AMD Ryzen AI NPU", "VAAPI → HIP → VitisAI"),
+        ],
+    )
+    c.panel(44, 946, 1712, 155, "交付、开发与运维")
+    c.strip(
+        45,
+        997,
         1710,
         103,
         [
@@ -849,7 +967,7 @@ def technology():
 
 
 def deployment():
-    c = Diagram(1175, "云边部署与任务调度", "按芯片选择运行时与模型，按现场需要决定由中心还是本机管理任务")
+    c = Diagram(1365, "云边部署与任务调度", "按芯片选择运行时与模型，按现场需要决定由中心还是本机管理任务")
     c.legend()
     c.panel(44, 150, 1712, 195, "部署形态")
     for i, item in enumerate(
@@ -875,7 +993,7 @@ def deployment():
     c.node(62, 597, 705, 133, "中心按需接收上报",
            "VIDEO 按 task_id 更新已有任务的心跳",
            "告警按模块配置走 HTTP 或 MQTT")
-    c.node(1033, 597, 705, 133, "边缘独立运行  ·  例如 RK3588 或 Jetson",
+    c.node(1033, 597, 705, 133, "边缘独立运行  ·  例如 RK3588、RDK X5 或 Jetson",
            "在盒子上配置摄像头与模型，由本地服务启停任务",
            "只装对应的 RUNTIME 即可在现场推理")
     c.text(900, 641, "按需上报", 20, align="center")
@@ -889,15 +1007,19 @@ def deployment():
     devices = [row for row in ASCEND_ROWS if row[0] == ASCEND_P]
     for i, (_, device, target, module, _, _) in enumerate(devices):
         c.node(57 + 566 * i, 839, 552, 98, device, f"{target}  ·  {module}", details[target])
-    c.panel(44, 969, 1712, 111, "存储边界")
+    c.panel(44, 969, 1712, 169, "边缘节点的模型选择", "按 VIDEO 目标匹配运行时和模型文件")
+    c.node(57, 1029, 552, 98, "RDK X5  ·  sunrise5", "RUNTIME-SUNRISE5 加载 X5 的 .bin", "模型使用 NV12 输入，推理由 BPU 执行")
+    c.node(623, 1029, 552, 98, "海思  ·  " + " / ".join(HISI), "hi3519dv500 与 hi3516dv500 分别部署", "按目标 SoC 选用对应的 SVP .om")
+    c.node(1189, 1029, 552, 98, "AMD  ·  GPU 与 NPU", "amd 加载 ONNX，使用 MIGraphX EP", "amd-npu 使用 VitisAI EP，首次编译后缓存")
+    c.panel(44, 1159, 1712, 111, "存储边界")
     c.text(
         63,
-        1047,
+        1237,
         "录像和抓拍可写入本地目录或共享 NFS。平台对象存储保存模型产物与归档文件，站点可按需独立规划存储节点。",
         22,
     )
     c.footer(
-        1107,
+        1297,
         "自动调度使用通用 RUNTIME，GPU 优先影响节点选择。远程使用芯片专用运行时，请选择指定节点和对应芯片。",
     )
     c.save("easyaiot-edge-deployment-architecture.png")
@@ -924,7 +1046,7 @@ def topology():
                 None,
                 "按需上报心跳与告警",
                 ("独立边缘盒子", "本机配置视频流和模型，本地服务启停任务", "只需对应的 RUNTIME 即可独立推理"),
-                ("现场推理设备", "例如 RK3568 / RK3576 / RK3588 或 Jetson"),
+                ("现场推理设备", "RK3568 / RK3576 / RK3588、RDK X5 或 Jetson"),
                 ("门店与园区摄像机", "本地持续检测，按需回传结果"),
             ),
             (
@@ -932,7 +1054,7 @@ def topology():
                 "业务配置",
                 "告警与状态",
                 ("本机编排的站点一体机", "在站点 WEB 创建任务", "本机 VIDEO 启动芯片专用运行时"),
-                ("本机专用推理设备", "绑定本机设备和对应的模型文件"),
+                ("本机专用推理设备", "海思按型号加载 OM，AMD GPU 与 NPU 加载 ONNX"),
                 ("工业与移动摄像机", "靠近视频源完成检测与抓拍"),
             ),
         ]

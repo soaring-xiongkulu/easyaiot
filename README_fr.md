@@ -100,6 +100,17 @@ La plateforme comprend notamment les modules <strong>WEB, APP, DEVICE, EDGE, SEN
 | **AMD GPU** (Radeon / Ryzen AI iGPU) | `RUNTIME-AMD-GPU` ; ONNX (MIGraphX EP) | Décodage matériel VAAPI, prétraitement GPU HIP, inférence GPU MIGraphX, encodage matériel VAAPI, push RTMP | Analyse vidéo locale en temps réel sur iGPU/GPU AMD existants ; stations de travail Ryzen AI et nœuds edge AMD GPU |
 | **AMD Ryzen AI NPU** (XDNA) | `RUNTIME-AMD-NPU` ; ONNX (VitisAI NPU EP) | Décodage matériel VAAPI, prétraitement GPU HIP, inférence NPU VitisAI, encodage matériel VAAPI, push RTMP, cache local du modèle compilé | Analyse edge temps réel à faible consommation ; sur les appareils Ryzen AI, l'inférence est déchargée sur le NPU, l'iGPU gérant décodage/prétraitement/encodage |
 
+<details>
+<summary>Schémas d’inférence pour RDK X5, HiSilicon et les GPU / NPU AMD</summary>
+
+![RDK X5 · Sunrise 5](.image/sunrise5/sunrise5-architecture.png)
+
+![HiSilicon Hi3519DV500 / Hi3516DV500](.image/hisi/hisi-architecture.png)
+
+![AMD Radeon GPU / Ryzen AI NPU](.image/amd/amd-architecture.png)
+
+</details>
+
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
 <strong>Valeur métier de la plateforme :</strong> une base métier WEB/VIDEO/DEVICE unique et un flux unique d'export de modèles et d'orchestration des tâches masquent les différences de SDK, de décodage et d'inférence entre puces. Les nouveaux sites choisissent leur puce selon le coût, la consommation, la puissance de calcul et la conformité ; toute extension ou tout remplacement matériel ultérieur ne demande pas de refaire les applications métier. Exporter une fois un modèle, le convertir pour la puce cible, planifier les tâches et agréger les alertes de manière uniforme réduit nettement les coûts d'intégration, d'exploitation et de migration des déploiements multi-puces.
 </p>

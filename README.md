@@ -100,6 +100,17 @@ The platform comprises core modules including <strong>WEB, APP, DEVICE, EDGE, SE
 | **AMD GPU** (Ryzen AI Max+ 395 / Max 395 / Max 385, Radeon 8060S / 8050S) | `RUNTIME-AMD-GPU`; ONNX (MIGraphX EP) | VAAPI hardware decode, HIP GPU preprocessing, MIGraphX GPU inference, VAAPI hardware encode, RTMP push | Local real-time video analytics on existing AMD iGPU/GPU compute; Ryzen AI workstations and AMD GPU edge nodes |
 | **AMD Ryzen AI NPU** (XDNA2, aie2p, 50 TOPS) | `RUNTIME-AMD-NPU`; ONNX (VitisAI NPU EP) | VAAPI hardware decode, HIP GPU preprocessing, VitisAI NPU inference, VAAPI hardware encode, RTMP push, local NPU compile cache | Energy-efficient real-time edge analytics; Ryzen AI devices offload inference to the NPU while the iGPU handles decode/preprocess/encode |
 
+<details>
+<summary>Inference diagrams for RDK X5, HiSilicon and AMD GPU / NPU</summary>
+
+![RDK X5 · Sunrise 5](.image/sunrise5/sunrise5-architecture.png)
+
+![HiSilicon Hi3519DV500 / Hi3516DV500](.image/hisi/hisi-architecture.png)
+
+![AMD Radeon GPU / Ryzen AI NPU](.image/amd/amd-architecture.png)
+
+</details>
+
 <p style="font-size: 14px; line-height: 1.8; color: #444; margin: 12px 0;">
 <strong>Platform-level business value:</strong> One WEB/VIDEO/DEVICE business foundation plus one model-export and task-orchestration workflow abstracts away differences in SDKs, decoding, and inference across chips. New sites choose silicon by cost, power, compute, and compliance; later expansion or hardware replacement requires no rebuild of business systems. Export models once, convert for the target chip, schedule tasks uniformly, and aggregate alerts centrally—significantly lowering integration, operations, and migration costs for mixed-chip deployments.
 </p>
