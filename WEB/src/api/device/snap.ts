@@ -843,6 +843,29 @@ export const saveSnapCapturePolicyConfig = (data: {
   return commonApi('put', `${SNAP_PREFIX}/capture-policy/config`, data);
 };
 
+export interface SnapPolicyNodePreview {
+  node_id: number;
+  name: string;
+  status?: string;
+  exists: boolean;
+  ok: boolean;
+  msg?: string;
+  camera_count?: number;
+  policy_version?: number;
+  budget?: Record<string, any>;
+}
+
+/**
+ * 批量预览或应用节点采集策略
+ */
+export const applySnapCapturePolicyBatch = (data: {
+  node_ids: number[];
+  payload: Record<string, any>;
+  dry_run?: boolean;
+}) => {
+  return commonApi('post', `${SNAP_PREFIX}/capture-policy/batch`, data);
+};
+
 // ====================== 包统计 / 批量策略 / 抽样分析 ======================
 
 export interface SnapPackageStatsBucket {
