@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "desc": "生产机器人管线模板：单摄机型用 single_rtsp，双摄机型用 dual_rtsp_usb；部署弹窗按模板一键带出各路参数",
+  "pushBaseDefault": "rtmp://192.168.0.240:1935/ai",
+  "modelDirDefault": "/opt/easyaiot/GPU-PIPELINE/models",
+  "profiles": [
+    {
+      "key": "single_rtsp",
+      "name": "单路（IP 摄像头）",
+      "mode": "single",
+      "desc": "一路 RTSP 接入，多个算法在同一条管线内推理，单进程",
+      "modelKeys": ["person", "fire", "face", "plate", "fall"],
+      "streams": [
+        {
+          "name": "cam1",
+          "input": "",
+          "width": 704,
+          "height": 576,
+          "fps": 25,
+          "inferEvery": 3,
+          "pushSuffix": "cam1"
+        }
+      ]
+    },
+    {
+      "key": "dual_rtsp_usb",
+      "name": "双路（IP 摄像头 + USB）",
+      "mode": "multi",
+      "desc": "RTSP 与板载 USB 两路，同一进程共享 CUDA 上下文与引擎实例，第二路只增加解码缓冲",
+      "modelKeys": ["person", "fire", "face", "plate", "fall"],
+      "streams": [
+        {
+          "name": "cam1",
+          "input": "",
+          "width": 704,
+          "height": 576,
+          "fps": 25,
+          "inferEvery": 3,
+          "pushSuffix": "cam1"
+        },
+        {
+          "name": "usb",
+          "input": "/dev/video0",
+          "width": 640,
+          "height": 480,
+          "fps": 25,
+          "inferEvery": 2,
+          "pushSuffix": "usb",
+          "v4l2Ctrl": "exposure_auto=1,exposure_absolute=150,gain=60"
+        }
+      ]
+    }
+  ]
+}

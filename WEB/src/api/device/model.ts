@@ -44,8 +44,11 @@ export const deleteModel = (modelId) => {
   return commonApi('post', `${Api.Model}/${modelId}/delete`);
 };
 
-export const getModelDetail = (modelId) => {
-  return commonApi('get', `${Api.Model}/${modelId}`);
+export const getModelDetail = (modelId, options?: { silent?: boolean }) => {
+  // 虚拟默认模型（-1/-2/-3）与已被删除的历史模型 id 在后端不存在，返回 404；
+  // 调用方若只是做回显补全，应传 silent，避免全局弹出“网络请求错误,未找到该资源”误导详情/编辑界面。
+  const errorMessageMode = options?.silent ? 'none' : undefined;
+  return commonApi('get', `${Api.Model}/${modelId}`, {}, {}, true, { errorMessageMode });
 };
 
 // ================= 模型家族（版本管理）接口 =================
@@ -227,6 +230,8 @@ export interface ModelExportTarget {
   precision?: string;
   detail?: string;
   message?: string;
+  /** convert=走芯片转换器，package=打包已登记制品，center-build=中心 GPU 构建，direct=源权重直出 */
+  mode?: string;
 }
 
 export const getModelExportTargets = (): Promise<ModelExportTarget[]> =>
@@ -293,9 +298,93 @@ export const downloadModel = (modelId, modelPath) => {
   return `${Api.Model}/${modelId}/download`;
 };
 
+// ================= TensorRT engine 制品（元数据）接口 =================
+// engine 与 TensorRT 版本/GPU 架构/精度/输入形状/ONNX 哈希强绑定，
+// 六项元数据任一不匹配即视为未命中，须在目标设备本机重新构建。
+export const getEngineArtifacts = (modelId: number) => {
+  return commonApi('get', `${Api.Model}/${modelId}/engine_artifacts`);
+};
+
+export const registerEngineArtifact = (modelId: number, params) => {
+  return commonApi('post', `${Api.Model}/${modelId}/engine_artifacts`, {data: params});
+};
+
+export const deleteEngineArtifact = (modelId: number, artifactId: number) => {
+  return commonApi('delete', `${Api.Model}/${modelId}/engine_artifacts/${artifactId}`);
+};
+
+/** 用设备侧上报的元数据匹配制品，未命中返回字段级原因 */
+export const matchEngineArtifact = (modelId: number, requirement) => {
+  return commonApi('post', `${Api.Model}/${modelId}/engine_artifacts/match`, {data: requirement || {}});
+};
+
+// ================= 节点构建 engine（onnx → build_engine.sh → 自动登记制品） =================
+/** 在指定节点上用 build_engine.sh 从该模型 onnx 构建 engine，返回平台任务 ID */
+export const buildEngineOnNode = (modelId: number, params) => {
+  return commonApi('post', `${Api.Model}/${modelId}/engine_artifacts/build`, {
+    data: params,
+    timeout: 60_000,
+  });
+};
+
+/** 该模型的历史构建任务（刷新后找回进度，含节点脚本版本） */
+export const getEngineBuildTasks = (modelId: number) => {
+  return commonApi('get', `${Api.Model}/${modelId}/engine_artifacts/build_tasks`);
+};
+
+/** 轮询构建任务：回传增量日志，成功时返回回填的制品 */
+export const getEngineBuildTask = (modelId: number, taskId: number, cursor = 0) => {
+  return commonApi('get', `${Api.Model}/${modelId}/engine_artifacts/build_tasks/${taskId}`, {
+    params: {cursor},
+    timeout: 20_000,
+  });
+};
+
+/** 手工登记已有 engine 文件（上传 + 六项元数据），走统一制品入口（md5 秒传） */
+export const uploadEngineArtifact = (modelId: number, formData: FormData) => {
+  return defHttp.post({
+    url: `${Api.Model}/${modelId}/engine_artifacts/upload`,
+    data: formData,
+    transformRequest: [(data, headers) => {
+      if (typeof FormData !== 'undefined' && data instanceof FormData) {
+        if ((headers as any)?.delete) {
+          (headers as any).delete('Content-Type');
+          (headers as any).delete('content-type');
+        } else if (headers) {
+          delete (headers as Record<string, any>)['Content-Type'];
+          delete (headers as Record<string, any>)['content-type'];
+        }
+      }
+      return data;
+    }],
+    timeout: 10 * 60 * 1000,
+    headers: {
+      'X-Authorization': 'Bearer ' + localStorage.getItem('jwt_token'),
+    },
+  }, {
+    isTransformResponse: false,
+  });
+};
+
 // ================= 模型部署服务接口 =================
 export const getDeployServicePage = (params) => {
   return commonApi('get', `${Api.DeployService}/list`, {params});
+};
+
+// 读取目标节点上的引擎/类别文件清单（节点资产自动发现，节点需安装 assets-agent）
+// 后端始终返回 code=0：节点装不上/连不上时用 data.available=false 降级，不弹错误提示
+export const getNodeAssets = (nodeId: number) => {
+  return commonApi('get', `${Api.DeployService}/node_assets`, {params: {node_id: nodeId}});
+};
+
+// 盒子环境预检：trtexec 是否在 PATH、显存是否够、磁盘缓存目录是否可写
+export const getBoxPreflight = (nodeId: number, params = {}) => {
+  return commonApi('get', `${Api.DeployService}/box_preflight`, {params: {node_id: nodeId, ...params}});
+};
+
+// 读取管线模板（单路/双路），定义在 AI/config/pipeline_profiles.json
+export const getPipelineProfiles = () => {
+  return commonApi('get', `${Api.DeployService}/pipeline_profiles`);
 };
 
 export const deployModel = (params) => {
@@ -329,6 +418,35 @@ export const restartDeployService = (serviceId) => {
 
 export const getDeployServiceLogs = (serviceId, params) => {
   return commonApi('get', `${Api.DeployService}/${serviceId}/logs`, {params});
+};
+
+/**
+ * 推理测试：管理端是 https 页面，不能直连盒子 http /inference（混合内容），
+ * 由 AI 服务代转发一张图片到节点常驻推理服务，返回检测结果。
+ */
+export const testDeployServiceInference = (serviceId: number, formData: FormData) => {
+  return defHttp.post({
+    url: `${Api.DeployService}/${serviceId}/inference_test`,
+    data: formData,
+    transformRequest: [(data, headers) => {
+      if (typeof FormData !== 'undefined' && data instanceof FormData) {
+        if ((headers as any)?.delete) {
+          (headers as any).delete('Content-Type');
+          (headers as any).delete('content-type');
+        } else if (headers) {
+          delete (headers as Record<string, any>)['Content-Type'];
+          delete (headers as Record<string, any>)['content-type'];
+        }
+      }
+      return data;
+    }],
+    timeout: 2 * 60 * 1000,
+    headers: {
+      'X-Authorization': 'Bearer ' + localStorage.getItem('jwt_token'),
+    },
+  }, {
+    isTransformResponse: false,
+  });
 };
 
 export const deleteDeployService = (serviceId) => {

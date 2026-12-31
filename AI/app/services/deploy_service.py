@@ -4,11 +4,13 @@
 @email andywebjava@163.com
 @wechat EasyAIoT2025
 """
+import json
 import os
 import socket
 import uuid
 import logging
 from datetime import datetime
+from urllib.parse import urlparse
 
 from db_models import db, Model, AIService, beijing_now
 from app.utils.node_remote_python import resolve_ai_bundle_python
@@ -21,6 +23,25 @@ WORKLOAD_TYPE_AI = 'ai_service'
 
 # 保存当前正在运行的所有守护进程对象
 _deploy_daemons: dict[int, DeployServiceDaemon] = {}
+
+
+def _ai_api_base() -> str:
+    """自研引擎/推理服务回连 AI 模块的地址；禁止把 localhost 下发到边缘节点。"""
+    explicit = (os.getenv('AI_SERVICE_API') or os.getenv('AI_PUBLIC_URL') or '').strip()
+    if explicit:
+        return explicit.rstrip('/')
+    host = (os.getenv('EASYAIOT_PLATFORM_HOST') or '').strip()
+    if not host:
+        for key in ('GATEWAY_URL', 'JAVA_BACKEND_URL'):
+            raw = (os.getenv(key) or '').strip()
+            if raw:
+                host = urlparse(raw).hostname or ''
+                if host:
+                    break
+    port = (os.getenv('AI_SERVICE_PORT') or '5000').strip() or '5000'
+    if host and host not in ('127.0.0.1', 'localhost'):
+        return 'http://%s:%s' % (host, port)
+    return 'http://127.0.0.1:%s' % port
 
 
 def _get_log_file_path(service_id: int) -> str:
@@ -224,6 +245,89 @@ def _get_ai_root() -> str:
     return os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
 
 
+def _local_trt_backend_missing() -> str | None:
+    """本机 TensorRT 服务依赖 GPU-PIPELINE 二进制（run_trt_deploy.py 会拉起它）。
+
+    缺失时返回可操作的错误文案；可用时返回 None。
+    注意：即使二进制存在，盒子（arm64/Jetson）构建的 .engine 也无法在 x86 控制面加载。
+    """
+    candidates = []
+    env_bin = (os.getenv('GPU_PIPELINE_BIN') or '').strip()
+    if env_bin:
+        candidates.append(env_bin)
+    candidates.extend([
+        os.path.join(_get_ai_root(), 'GPU-PIPELINE', 'build', 'gpu_pipeline'),
+        '/opt/easyaiot/GPU-PIPELINE/build/gpu_pipeline',
+        '/home/nvidia/easyaiot/GPU-PIPELINE/build/gpu_pipeline',
+    ])
+    for path in candidates:
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            return None
+    return (
+        '本机（控制面）不支持 TensorRT 服务模式部署：未找到 GPU-PIPELINE 推理后端'
+        '（已尝试 %s）。可选做法：①改用带 ONNX/PyTorch 权重的模型部署；'
+        '②把该 TensorRT 模型部署到已安装 GPU-PIPELINE 的 GPU 节点；'
+        '③图片分析不需要部署服务，直接在分析弹窗里选带 ONNX/PT 权重的模型即可。'
+        % '、'.join(candidates)
+    )
+
+
+def _assert_engine_artifact_match(model: Model, requirement: dict | None) -> dict | None:
+    """TensorRT 远程部署前强制校验 engine 制品命中（A 方案第 4 项从严）。
+
+    规则（任一不满足即显式失败，不回退、不猜测）：
+    1. 该模型必须已登记 engine 制品，否则一律拒绝部署；
+    2. 部署请求必须携带目标设备元数据（先做「盒子环境预检」），否则无法证明命中；
+    3. 已提供字段必须与制品逐项一致，不匹配时列出字段级原因。
+
+    :return: 命中的制品 dict（含 object_key/md5），供调用方按目标设备选对引擎文件
+    """
+    from db_models import ENGINE_METADATA_FIELDS, ModelEngineArtifact
+    from app.services.engine_artifact_service import find_best_match, metadata_field_labels
+
+    total = ModelEngineArtifact.query.filter_by(model_id=model.id).count()
+    if not total:
+        raise ValueError(
+            f'模型「{model.name}」尚未登记 TensorRT engine 制品，禁止远程部署。'
+            f'请在目标盒子上用 build_engine.sh 构建后自动上报，'
+            f'或调用 POST /model/{model.id}/engine_artifacts/upload 登记制品'
+        )
+
+    req = {k: v for k, v in (requirement or {}).items() if str(v or '').strip()}
+    if not req:
+        raise ValueError(
+            '部署请求未携带目标设备元数据，无法校验 engine 制品命中：'
+            '请选择「指定节点」并先点击「盒子环境预检」采集 TRT/CUDA/GPU 架构/精度'
+        )
+
+    result = find_best_match(model.id, req)
+    if not result.get('hit'):
+        raise ValueError(
+            f"{result.get('reason') or 'engine 制品与目标设备不匹配'}；"
+            '请在目标盒子上重新构建 engine 并登记制品，平台不会回退到 CPU 推理'
+        )
+
+    labels = metadata_field_labels()
+    unverified = [labels.get(f, f) for f in ENGINE_METADATA_FIELDS if f not in req]
+    if unverified:
+        logger.warning(
+            'engine 制品命中，但以下元数据未参与校验（设备侧未提供）：%s', '、'.join(unverified),
+        )
+    return result.get('artifact')
+
+
+def _engine_artifact_deploy_path(artifact: dict | None) -> str | None:
+    """把命中制品的 object_key 转成 MinIO 下载 URL；非对象存储路径返回 None。"""
+    if not artifact:
+        return None
+    from app.services import artifact_store
+
+    bucket, key = artifact_store.split_bucket_key(artifact.get('object_key'))
+    if not bucket or not key:
+        return None
+    return f"/api/v1/buckets/{bucket}/objects/download?prefix={key}"
+
+
 def _use_remote_deploy(target_node_id: int | None, auto_schedule: bool) -> bool:
     from app.utils.node_client import is_remote_deploy_enabled
     if not is_remote_deploy_enabled():
@@ -253,6 +357,11 @@ def _build_deploy_env(
         if val:
             env[key] = val
     env['AI_ROOT'] = ai_root
+    env['AI_SERVICE_API'] = _ai_api_base()
+    # 自研 TensorRT 引擎契约：TRT_ENGINE_* / TRT_PIPELINE_* 由控制面统一配置后原样下发到节点
+    for key, val in os.environ.items():
+        if (key.startswith('TRT_ENGINE_') or key.startswith('TRT_PIPELINE_')) and val:
+            env[key] = val
     env['MODEL_ID'] = str(ai_service.model_id)
     env['MODEL_PATH'] = model_path
     env['SERVICE_ID'] = str(ai_service.id)
@@ -264,6 +373,28 @@ def _build_deploy_env(
     env['MODEL_VERSION'] = ai_service.model_version or model.version or 'V1.0.0'
     env['MODEL_FORMAT'] = ai_service.format or model_format
     env['LOG_PATH'] = ai_service.log_path or ''
+
+    # pipeline 模式：一路流 + 一组引擎 + 画框推流，仍复用 run_trt_deploy.py 契约壳
+    if (ai_service.engine_mode or 'trt_service').strip().lower() == 'pipeline':
+        spec_raw = (ai_service.engine_spec or '').strip()
+        spec = {}
+        if spec_raw:
+            try:
+                spec = json.loads(spec_raw) or {}
+            except (ValueError, TypeError):
+                logger.warning('engine_spec 不是合法 JSON，按空配置下发 service_id=%s', ai_service.id)
+                spec = {}
+        env['TRT_PIPELINE_MODE'] = '1'
+        env['TRT_PIPELINE_SPEC'] = spec_raw
+        env['TRT_PIPELINE_INPUT'] = (ai_service.input_source or '').strip()
+        env['TRT_PIPELINE_OUTPUT'] = (ai_service.push_url or '').strip()
+        env['TRT_PIPELINE_BIN'] = os.getenv(
+            'TRT_PIPELINE_BIN', '/opt/easyaiot/GPU-PIPELINE/build/gpu_pipeline'
+        )
+        env['TRT_PIPELINE_WIDTH'] = str(spec.get('width') or 704)
+        env['TRT_PIPELINE_HEIGHT'] = str(spec.get('height') or 576)
+        env['TRT_PIPELINE_FPS'] = str(spec.get('fps') or 25)
+        env['TRT_PIPELINE_INFER_EVERY'] = str(spec.get('infer_every') or 2)
     return env
 
 
@@ -377,22 +508,53 @@ def deploy_model(
     target_node_id: int | None = None,
     auto_schedule: bool = False,
     prefer_gpu: bool | None = None,
+    engine_spec: str | None = None,
+    input_source: str | None = None,
+    push_url: str | None = None,
+    engine_mode: str | None = None,
+    service_name: str | None = None,
+    engine_requirement: dict | None = None,
+    deploy_format: str | None = None,
 ) -> dict:
     """部署模型服务（支持本机或远程节点）"""
     logger.info(
         '========== 开始部署模型服务 ========== model_id=%s start_port=%s '
-        'target_node_id=%s auto_schedule=%s prefer_gpu=%s',
-        model_id, start_port, target_node_id, auto_schedule, prefer_gpu,
+        'target_node_id=%s auto_schedule=%s prefer_gpu=%s engine_mode=%s service_name=%s',
+        model_id, start_port, target_node_id, auto_schedule, prefer_gpu, engine_mode, service_name,
     )
     
     try:
         model = _get_model(model_id)
         logger.info(f'模型信息: {model.name}, 版本: {model.version}')
-        
+
         # 检查模型路径
-        model_path = (model.model_path or model.onnx_model_path or 
-                     model.torchscript_model_path or model.tensorrt_model_path or 
-                     model.openvino_model_path)
+        # 部署格式口径：显式 deploy_format 优先；否则远程节点上的服务模式（非管线）默认用
+        # TensorRT 引擎（模型已登记 engine 制品时），本机部署与管线模式保持原有路径选择。
+        remote_target = _use_remote_deploy(target_node_id, auto_schedule)
+        pipeline_mode = (engine_mode or '').strip().lower() == 'pipeline'
+        format_key = (deploy_format or '').strip().lower()
+        if format_key:
+            format_paths = {
+                'tensorrt': model.tensorrt_model_path,
+                'engine': model.tensorrt_model_path,
+                'pytorch': model.model_path,
+                'onnx': model.onnx_model_path,
+                'torchscript': model.torchscript_model_path,
+                'openvino': model.openvino_model_path,
+            }
+            if format_key not in format_paths:
+                raise ValueError(f'不支持的部署格式：{deploy_format}')
+            model_path = format_paths.get(format_key)
+            if not model_path:
+                raise ValueError(f'模型没有 {deploy_format} 格式的权重文件，无法按该格式部署')
+            logger.info('按显式部署格式选择权重: format=%s', format_key)
+        elif remote_target and not pipeline_mode and model.tensorrt_model_path:
+            model_path = model.tensorrt_model_path
+            logger.info('服务模式远程部署默认使用 TensorRT 引擎权重')
+        else:
+            model_path = (model.model_path or model.onnx_model_path or
+                          model.torchscript_model_path or model.tensorrt_model_path or
+                          model.openvino_model_path)
         if not model_path:
             logger.error('模型没有可用的模型文件路径')
             raise ValueError('模型没有可用的模型文件路径')
@@ -407,10 +569,19 @@ def deploy_model(
         # 格式：model_{model_id}_{format}_{model.version}
         base_service_name = f"model_{model_id}_{model_format}_{model.version}"
         
-        # 使用统一的服务名称（格式：model_id_format_version）
-        # 同一个服务名称可以有多个实例（副本），每个实例是不同的服务记录
-        service_name = base_service_name
-        logger.info(f'生成服务名称: {service_name}')
+        # 服务名称：优先使用调用方指定的名称（部署弹窗的"服务名"输入框），未指定时按默认规则生成。
+        # 同一个服务名称可以有多个实例（副本），列表页按服务名聚合为一张卡片。
+        custom_service_name = (service_name or '').strip()
+        if custom_service_name:
+            # 服务名仅用于展示、分组与状态上报（日志目录最终按服务 ID 命名，容器名/工作负载用服务 ID），
+            # 因此允许中文与空格；仍禁止路径分隔符等会破坏文件名/环境变量的字符。
+            if len(custom_service_name) > 64 or any(
+                    not (ch.isalnum() or ch in '_.- ') for ch in custom_service_name):
+                raise ValueError('服务名只能包含字母、数字、汉字、下划线、点和短横线，不能包含路径分隔符，长度 1-64')
+            service_name = custom_service_name
+        else:
+            service_name = base_service_name
+        logger.info(f'服务名称: {service_name}')
         
         # 检查是否已有相同服务名称的实例
         existing_services = AIService.query.filter_by(service_name=service_name).all()
@@ -430,6 +601,25 @@ def deploy_model(
         ai_service = None
         
         remote_deploy = _use_remote_deploy(target_node_id, auto_schedule)
+
+        # 本机 TensorRT 服务预检：缺少 GPU-PIPELINE 时直接报错，避免“提示启动成功但永远 offline”
+        if not remote_deploy and model_format == 'tensorrt' \
+                and (engine_mode or 'service').strip().lower() != 'pipeline':
+            missing_reason = _local_trt_backend_missing()
+            if missing_reason:
+                raise ValueError(missing_reason)
+
+        # TensorRT 制品命中校验：未命中显式报错并列出字段级原因，不静默回退
+        engine_artifact = None
+        if remote_deploy and model_format == 'tensorrt':
+            engine_artifact = _assert_engine_artifact_match(model, engine_requirement)
+            # 命中的制品按目标设备（JetPack/精度）各存一份，部署必须用命中的那一份，
+            # 不能沿用模型上单一路径（否则会给 5.1.4 盒子下发 5.1.1 构建的 engine）
+            artifact_path = _engine_artifact_deploy_path(engine_artifact)
+            if artifact_path and artifact_path != model_path:
+                logger.info('按命中制品覆盖部署引擎路径: %s -> %s', model_path, artifact_path)
+                model_path = artifact_path
+                logger.info(f'模型路径（命中制品）: {model_path}')
 
         # 获取服务器信息（远程部署时先占位，分配节点后更新）
         server_ip = _get_local_ip()
@@ -459,7 +649,11 @@ def deploy_model(
                 deploy_time=beijing_now(),
                 log_path=temp_log_dir,  # 临时路径，稍后更新
                 model_version=model.version,
-                format=model_format
+                format=model_format,
+                engine_spec=engine_spec or None,
+                input_source=input_source or None,
+                push_url=push_url or None,
+                engine_mode=(engine_mode or 'trt_service').strip() or 'trt_service',
             )
             db.session.add(ai_service)
             db.session.commit()
@@ -468,6 +662,14 @@ def deploy_model(
             # 更新已有服务记录的信息
             ai_service.server_ip = server_ip
             ai_service.mac_address = mac_address
+            if engine_mode:
+                ai_service.engine_mode = engine_mode.strip() or 'trt_service'
+            if engine_spec is not None:
+                ai_service.engine_spec = engine_spec or None
+            if input_source is not None:
+                ai_service.input_source = input_source or None
+            if push_url is not None:
+                ai_service.push_url = push_url or None
             db.session.commit()
             logger.info(f'服务记录已更新，服务ID: {ai_service.id}')
         
@@ -658,6 +860,13 @@ def start_service(service_id: int) -> dict:
                 'data': service.to_dict(),
                 'warning': True,
             }
+
+        # 本机 TensorRT 服务预检：缺少 GPU-PIPELINE 时直接报错，不进入“启动成功但永远 offline”的状态
+        if not service.node_id and (service.format or '').strip().lower() == 'tensorrt' \
+                and (service.engine_mode or 'service').strip().lower() != 'pipeline':
+            missing_reason = _local_trt_backend_missing()
+            if missing_reason:
+                raise ValueError(missing_reason)
 
         logger.info('启动守护进程...')
         _deploy_daemons[service_id] = DeployServiceDaemon(

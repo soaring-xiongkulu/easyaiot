@@ -119,6 +119,7 @@ import {BranchesOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EyeOut
 import {getFormConfig} from './Data';
 import DEFAULT_MODEL_IMAGE from '@/assets/images/video/ai-task.png';
 import { formatModelVersionDisplay } from '../../utils/modelVersionUtils';
+import { getPrimaryModelFormat } from '../../utils/modelFormatUtils';
 import { resolveModelImageDisplayUrl } from '@/utils/alertMinioImage';
 
 defineOptions({name: 'ModelCardList'});
@@ -222,19 +223,9 @@ function onImageError(e: Event) {
   }
 }
 
+/** 角标格式与下载口径保持一致：按主权重（model_path）判定，其次才是导出件 */
 function getFormatText(item: any): string {
-  if (!item.model_path && !item.onnx_model_path && item.rknn_model_path) return 'RKNN';
-  if (item.onnx_model_path) return 'ONNX';
-  if (item.model_path) {
-    const path = item.model_path.toLowerCase();
-    if (path.includes('.rknn')) return 'RKNN';
-    if (path.endsWith('.onnx')) return 'ONNX';
-    if (path.endsWith('.pt') || path.endsWith('.pth')) return 'PyTorch';
-    if (path.includes('openvino')) return 'OpenVINO';
-    if (path.endsWith('.tflite')) return 'TensorFlow Lite';
-    return 'PyTorch';
-  }
-  return '';
+  return getPrimaryModelFormat(item)?.label || '';
 }
 
 /** 描述整行展示（CSS 省略），不再按字符硬截断 */

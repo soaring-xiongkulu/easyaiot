@@ -21,7 +21,7 @@
               {{ getStatusText(record.status, record.running_count) }}
             </Tag>
             <Tag v-if="record.stopped_count !== undefined && record.stopped_count > 0" color="default">
-              停止中：{{ record.stopped_count }}
+              停止副本：{{ record.stopped_count }}
             </Tag>
           </div>
         </template>
@@ -83,6 +83,8 @@
         :api="getDeployServicePage"
         @get-method="getMethod"
         @view-replicas="handleViewReplicas"
+        @view-pipeline="handleViewPipeline"
+        @view-service="handleViewService"
       >
         <template #header>
           <Button type="primary" @click="openDeployModal(true, {isEdit: false, isView: false})">
@@ -105,6 +107,7 @@
       @register="registerReplicasDrawer"
       @refresh="handleReplicasRefresh"
     />
+    <PipelineDetailDrawer @register="registerPipelineDrawer" />
   </div>
 </template>
 
@@ -131,6 +134,7 @@ import DeployModal from '../DeployModal/DeployModal.vue';
 import DeployServiceCardList from '../DeployServiceCardList/index.vue';
 import ServiceLogsModal from '../ServiceLogsModal/ServiceLogsModal.vue';
 import ReplicasDrawer from '../ReplicasDrawer/index.vue';
+import PipelineDetailDrawer from '../PipelineDetailDrawer/index.vue';
 import {getBasicColumns, getFormConfig} from './Data';
 import {Tag} from 'ant-design-vue';
 import {Icon} from "@/components/Icon";
@@ -175,6 +179,7 @@ const [registerLogsModal, {
   closeModal: closeServiceLogsModal
 }] = useModal();
 const [registerReplicasDrawer, {openDrawer: openReplicasDrawer}] = useDrawer();
+const [registerPipelineDrawer, {openDrawer: openPipelineDrawer}] = useDrawer();
 
 // 表格刷新
 function handleDeploySuccess() {
@@ -325,6 +330,16 @@ const handleViewReplicas = async (record) => {
 const handleReplicasRefresh = () => {
   reload();
   cardListReload();
+};
+
+// 查看管线模型明细（弹层展示模型清单与按数据路分组明细）
+const handleViewPipeline = (record) => {
+  openPipelineDrawer(true, {service: record});
+};
+
+// 查看服务部署配置：复用部署弹框的只读态，可复制为新建
+const handleViewService = (record) => {
+  openDeployModal(true, { service: record, isView: true });
 };
 
 // 查看日志

@@ -327,12 +327,24 @@ def create_app():
                 ensure_auto_label_model_history_table,
                 ensure_inference_task_progress_columns,
                 AutoLabelSubTask,
+                ensure_model_compiled_columns,
+                ensure_model_engine_artifact_table,
+                ensure_model_artifact_env_columns,
+                ensure_model_file_artifact_table,
+                ensure_engine_build_task_table,
+                ensure_ai_service_engine_columns,
             )
             db.create_all()
             ensure_model_table_status_column(db.engine)
             ensure_model_origin_columns(db.engine)
             ensure_model_class_columns(db.engine)
             ensure_model_rknn_column(db.engine)
+            ensure_model_compiled_columns(db.engine)
+            ensure_model_engine_artifact_table(db.engine)
+            ensure_model_artifact_env_columns(db.engine)
+            ensure_model_file_artifact_table(db.engine)
+            ensure_engine_build_task_table(db.engine)
+            ensure_ai_service_engine_columns(db.engine)
             ensure_model_family_columns(db.engine)
             ensure_train_task_name_column(db.engine)
             ensure_train_task_dataset_columns(db.engine)
