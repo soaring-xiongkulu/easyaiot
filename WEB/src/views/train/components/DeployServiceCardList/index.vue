@@ -26,7 +26,7 @@
                 <div class="deploy-service-card-cont">
                   <!-- 模型标题：模型名称 + 版本号 -->
                   <h6 class="deploy-service-card-title">
-                    <a>{{ getModelTitleWithVersion(item) }}</a>
+                    <a class="service-title-link" @click="handleViewService(item)">{{ getModelTitleWithVersion(item) }}</a>
                   </h6>
 
                   <!-- 状态标签和副本数 -->
@@ -35,7 +35,7 @@
                       {{ getStatusText(item.status, item.running_count) }}
                     </span>
                     <span class="status-tag status-stopped" v-if="item.stopped_count !== undefined && item.stopped_count > 0">
-                      停止中：{{ item.stopped_count }}
+                      停止副本：{{ item.stopped_count }}
                     </span>
                     <span class="replica-tag" v-if="item.replica_count" @click="handleViewReplicas(item)">
                       副本数: {{ item.replica_count }}
@@ -44,16 +44,33 @@
 
                   <!-- 服务名称（带复制图标） -->
                   <div class="deploy-service-name">
-                    <span class="service-name-value" :title="item.service_name">{{ getServiceNameDisplay(item.service_name) }}</span>
+                    <span
+                      class="service-name-value service-name-link"
+                      :title="`${item.service_name}（点击查看部署配置）`"
+                      @click="handleViewService(item)"
+                    >{{ getServiceNameDisplay(item.service_name) }}</span>
                     <CopyOutlined 
                       class="copy-icon" 
-                      @click="copyToClipboard(item.service_name, '服务名称')"
+                      @click.stop="copyToClipboard(item.service_name, '服务名称')"
                       title="复制服务名称"
                     />
                   </div>
 
                   <!-- 服务详情 -->
                   <div class="deploy-service-info">
+                    <div class="info-item">
+                      <span class="info-label">节点:</span>
+                      <span class="info-value" :title="item.server_ip">{{ item.server_ip || '--' }}</span>
+                    </div>
+                    <div class="info-item" v-if="item.pipeline_model_count">
+                      <span class="info-label">管线模型:</span>
+                      <span class="info-value">
+                        <a class="pipeline-link" @click="handleViewPipeline(item)">
+                          {{ item.pipeline_model_count }} 个
+                          <span v-if="item.pipeline_stream_count > 1"> / {{ item.pipeline_stream_count }} 路</span>
+                        </a>
+                      </span>
+                    </div>
                     <div class="info-item">
                       <span class="info-label">模型格式:</span>
                       <span class="info-value">{{ getFormatText(item) || '--' }}</span>
@@ -74,26 +91,37 @@
                       <div
                         class="btn"
                         @click="handleStart(item)"
-                        :class="{ disabled: item.status === 'running' }"
+                        :class="{ disabled: item.status === 'running' || actionLoading[item.service_name] }"
                         title="批量启动"
                       >
-                        <PlayCircleOutlined style="font-size: 16px;"/>
+                        <LoadingOutlined v-if="actionLoading[item.service_name]" style="font-size: 16px;"/>
+                        <PlayCircleOutlined v-else style="font-size: 16px;"/>
                       </div>
                       <div
                         class="btn"
                         @click="handleStop(item)"
-                        :class="{ disabled: item.status !== 'running' }"
+                        :class="{ disabled: item.status !== 'running' || actionLoading[item.service_name] }"
                         title="批量停止"
                       >
-                        <StopOutlined style="font-size: 16px;"/>
+                        <LoadingOutlined v-if="actionLoading[item.service_name]" style="font-size: 16px;"/>
+                        <StopOutlined v-else style="font-size: 16px;"/>
                       </div>
                       <div
                         class="btn"
                         @click="handleRestart(item)"
-                        :class="{ disabled: item.status !== 'running' }"
+                        :class="{ disabled: item.status !== 'running' || actionLoading[item.service_name] }"
                         title="批量重启"
                       >
-                        <ReloadOutlined style="font-size: 16px;"/>
+                        <LoadingOutlined v-if="actionLoading[item.service_name]" style="font-size: 16px;"/>
+                        <ReloadOutlined v-else style="font-size: 16px;"/>
+                      </div>
+                      <div
+                        class="btn"
+                        @click="openInferenceTest(item)"
+                        :class="{ disabled: item.status !== 'running' || item.engine_mode === 'pipeline' || actionLoading[item.service_name] }"
+                        title="推理测试：上传一张图片，经平台转发到节点常驻推理接口"
+                      >
+                        <ExperimentOutlined style="font-size: 16px;"/>
                       </div>
                       <Popconfirm
                         title="确定删除此部署服务?"
@@ -112,12 +140,56 @@
         </List>
       </Spin>
     </div>
+
+    <Modal
+      v-model:open="inference.visible"
+      title="推理测试"
+      :footer="null"
+      width="680px"
+      destroy-on-close
+    >
+      <div class="inference-panel">
+        <div class="inference-meta">
+          <span>服务：{{ inference.service?.service_name || '--' }}</span>
+          <span>节点：{{ inference.service?.server_ip || '--' }}:{{ inference.service?.port || '--' }}</span>
+        </div>
+        <div class="inference-upload">
+          <Upload
+            :file-list="inference.fileList"
+            :max-count="1"
+            accept="image/*"
+            :before-upload="handleInferenceFilePick"
+            @remove="handleInferenceFileRemove"
+          >
+            <Button>选择测试图片</Button>
+          </Upload>
+          <Button
+            type="primary"
+            :loading="inference.loading"
+            :disabled="!inference.file"
+            @click="submitInferenceTest"
+          >
+            开始测试
+          </Button>
+        </div>
+        <div v-if="inference.error" class="inference-error">{{ inference.error }}</div>
+        <div v-if="inference.result" class="inference-result">
+          <div class="inference-summary">
+            <Tag color="green">HTTP {{ inference.result.http_status }}</Tag>
+            <span>耗时 {{ inference.result.latency_ms }} ms</span>
+            <span>图片 {{ inference.result.image_bytes }} 字节</span>
+            <span>{{ inference.result.endpoint }}</span>
+          </div>
+          <pre class="inference-json">{{ inference.resultText }}</pre>
+        </div>
+      </div>
+    </Modal>
   </div>
 </template>
 
 <script lang="ts" setup>
 import {onMounted, reactive, ref, watch} from 'vue';
-import {List, Popconfirm, Spin, Tag} from 'ant-design-vue';
+import {List, Modal, Popconfirm, Spin, Tag, Upload} from 'ant-design-vue';
 import {BasicForm, useForm} from '@/components/Form';
 import {propTypes} from '@/utils/propTypes';
 import {isFunction} from '@/utils/is';
@@ -126,8 +198,11 @@ import {
   PlayCircleOutlined,
   ReloadOutlined,
   StopOutlined,
-  CopyOutlined
+  CopyOutlined,
+  ExperimentOutlined,
+  LoadingOutlined
 } from '@ant-design/icons-vue';
+import {Button} from '@/components/Button';
 import {useMessage} from '@/hooks/web/useMessage';
 const {createMessage} = useMessage();
 import {
@@ -136,7 +211,8 @@ import {
   batchStartDeployService,
   batchStopDeployService,
   batchRestartDeployService,
-  getDeployServiceReplicas
+  getDeployServiceReplicas,
+  testDeployServiceInference
 } from '@/api/device/model';
 import {getFormConfig} from '../DeployService/Data';
 import { formatModelVersionDisplay } from '../../utils/modelVersionUtils';
@@ -150,13 +226,15 @@ const props = defineProps({
   api: propTypes.func,
 });
 
-const emit = defineEmits(['getMethod', 'field-value-change', 'viewReplicas']);
+const emit = defineEmits(['getMethod', 'field-value-change', 'viewReplicas', 'viewPipeline', 'viewService']);
 
 
 const data = ref([]);
 const state = reactive({
   loading: true,
 });
+// 按服务名记录正在进行的启停请求，用于按钮置灰与防重复提交
+const actionLoading = reactive<Record<string, boolean>>({});
 
 // 模型选项列表
 const modelOptions = ref<any[]>([]);
@@ -415,7 +493,9 @@ function copyTestCommand(item: any) {
 
 // 批量启动服务
 const handleStart = async (record: any) => {
-  if (record.status === 'running') return;
+  if (record.status === 'running' || actionLoading[record.service_name]) return;
+  actionLoading[record.service_name] = true;
+  const hideLoading = createMessage.loading('正在启动服务，请稍候…', 0);
   try {
     const result = await batchStartDeployService(record.service_name);
     
@@ -501,12 +581,17 @@ const handleStart = async (record: any) => {
     const errorData = error?.response?.data || error?.data || {};
     const errorMsg = errorData.msg || error?.message || '批量启动失败，请检查网络连接';
     createMessage.error(`批量启动失败：${errorMsg}`);
+  } finally {
+    hideLoading();
+    actionLoading[record.service_name] = false;
   }
 };
 
 // 批量停止服务
 const handleStop = async (record: any) => {
-  if (record.status !== 'running') return;
+  if (record.status !== 'running' || actionLoading[record.service_name]) return;
+  actionLoading[record.service_name] = true;
+  const hideLoading = createMessage.loading('正在停止服务，请稍候…', 0);
   try {
     const result = await batchStopDeployService(record.service_name);
     // 当 isTransformResponse: false 时，实际数据在 result.data 中
@@ -520,12 +605,17 @@ const handleStop = async (record: any) => {
   } catch (error) {
     createMessage.error('批量停止失败');
     console.error('批量停止失败:', error);
+  } finally {
+    hideLoading();
+    actionLoading[record.service_name] = false;
   }
 };
 
 // 批量重启服务
 const handleRestart = async (record: any) => {
-  if (record.status !== 'running') return;
+  if (record.status !== 'running' || actionLoading[record.service_name]) return;
+  actionLoading[record.service_name] = true;
+  const hideLoading = createMessage.loading('正在重启服务，请稍候…', 0);
   try {
     const result = await batchRestartDeployService(record.service_name);
     // 当 isTransformResponse: false 时，实际数据在 result.data 中
@@ -539,6 +629,9 @@ const handleRestart = async (record: any) => {
   } catch (error) {
     createMessage.error('批量重启失败');
     console.error('批量重启失败:', error);
+  } finally {
+    hideLoading();
+    actionLoading[record.service_name] = false;
   }
 };
 
@@ -558,9 +651,143 @@ const handleDelete = async (record: any) => {
 const handleViewReplicas = async (record: any) => {
   emit('viewReplicas', record);
 };
+
+// 查看管线模型明细（按数据路展示模型与来源）
+const handleViewPipeline = (record: any) => {
+  emit('viewPipeline', record);
+};
+
+// 查看服务部署配置（只读弹框，可复制为新建）
+const handleViewService = (record: any) => {
+  emit('viewService', record);
+};
+
+// ============ 推理测试：平台代理转发一张图片到节点常驻推理接口 ============
+// 管理端是 https 页面，直连盒子 http /inference 会被浏览器按混合内容拦截
+const inference = reactive({
+  visible: false,
+  loading: false,
+  service: null as any,
+  file: null as any,
+  fileList: [] as any[],
+  error: '',
+  result: null as any,
+  resultText: '',
+});
+
+function resetInference() {
+  inference.loading = false;
+  inference.file = null;
+  inference.fileList = [];
+  inference.error = '';
+  inference.result = null;
+  inference.resultText = '';
+}
+
+function openInferenceTest(record: any) {
+  if (record.status !== 'running') return;
+  if (record.engine_mode === 'pipeline') return;
+  resetInference();
+  inference.service = record;
+  inference.visible = true;
+}
+
+function handleInferenceFilePick(file: any) {
+  if (!String(file?.type || '').startsWith('image/')) {
+    createMessage.warning('请选择图片文件');
+    return false;
+  }
+  inference.file = file;
+  inference.fileList = [file];
+  return false; // 阻止自动上传，测试时统一走平台代理接口
+}
+
+function handleInferenceFileRemove() {
+  inference.file = null;
+  inference.fileList = [];
+}
+
+async function submitInferenceTest() {
+  if (!inference.service?.id || !inference.file) return;
+  inference.loading = true;
+  inference.error = '';
+  inference.result = null;
+  inference.resultText = '';
+  try {
+    const formData = new FormData();
+    formData.append('file', inference.file);
+    const resp: any = await testDeployServiceInference(inference.service.id, formData);
+    const body = resp?.data?.code !== undefined ? resp.data : resp;
+    if (body?.code !== 0) {
+      inference.error = body?.msg || '推理测试失败';
+      return;
+    }
+    inference.result = body?.data || null;
+    inference.resultText = JSON.stringify(inference.result?.result ?? {}, null, 2);
+  } catch (error: any) {
+    inference.error = error?.msg || error?.message || '推理测试失败';
+  } finally {
+    inference.loading = false;
+  }
+}
 </script>
 
 <style lang="less" scoped>
+.inference-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.inference-meta {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: rgba(0, 0, 0, 0.65);
+}
+
+.inference-upload {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.inference-error {
+  color: #cf1322;
+  font-size: 13px;
+  word-break: break-all;
+}
+
+.inference-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inference-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: rgba(0, 0, 0, 0.65);
+}
+
+.inference-json {
+  margin: 0;
+  max-height: 320px;
+  overflow: auto;
+  padding: 10px 12px;
+  background: #fafafa;
+  border: 1px solid #f0f0f0;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
 .deploy-service-card-list-wrapper {
   :deep(.ant-list-header) {
     border: 0;
@@ -665,6 +892,17 @@ const handleViewReplicas = async (record: any) => {
   }
 }
 
+.pipeline-link {
+  color: #1890ff;
+  cursor: pointer;
+  transition: color 0.2s;
+
+  &:hover {
+    color: #0050b3;
+    text-decoration: underline;
+  }
+}
+
 .format-tag {
   display: inline-block;
   padding: 4px 10px;
@@ -693,6 +931,7 @@ const handleViewReplicas = async (record: any) => {
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     color: #1a1a1a;
+    cursor: pointer;
     transition: color 0.2s;
     word-break: break-word;
     line-height: 1.5em;
@@ -729,6 +968,16 @@ const handleViewReplicas = async (record: any) => {
     color: #262626;
     word-break: break-all;
     line-height: 1.4;
+  }
+
+  .service-name-link {
+    cursor: pointer;
+    transition: color 0.2s;
+
+    &:hover {
+      color: #1890ff;
+      text-decoration: underline;
+    }
   }
 
   .copy-icon {

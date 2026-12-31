@@ -4,9 +4,13 @@
 @email andywebjava@163.com
 @wechat EasyAIoT2025
 """
+import base64
+import json
 import logging
 import os
+import time
 from datetime import datetime, timedelta
+import requests
 from flask import Blueprint, request, jsonify
 from sqlalchemy import desc
 
@@ -136,6 +140,33 @@ def get_deploy_services():
                         elif model.openvino_model_path:
                             service_dict['format'] = 'openvino'
             
+            pipeline_models = []
+            pipeline_streams = 0
+            spec_raw = getattr(main_service, 'engine_spec', None)
+            if spec_raw:
+                try:
+                    spec = json.loads(spec_raw) if isinstance(spec_raw, str) else spec_raw
+                except (TypeError, ValueError):
+                    spec = None
+                if isinstance(spec, dict):
+                    streams = spec.get('streams')
+                    if isinstance(streams, list) and streams:
+                        pipeline_streams = len(streams)
+                        for stream_item in streams:
+                            if isinstance(stream_item, dict) and isinstance(stream_item.get('models'), list):
+                                pipeline_models.extend(stream_item['models'])
+                    elif isinstance(spec.get('models'), list):
+                        pipeline_models = spec['models']
+                        pipeline_streams = 1 if pipeline_models else 0
+            engines = set()
+            for index, item in enumerate(pipeline_models):
+                if isinstance(item, dict):
+                    engines.add(str(item.get('engine') or item.get('model_path') or index))
+                else:
+                    engines.add(str(index))
+            service_dict['pipeline_model_count'] = len(engines)
+            service_dict['pipeline_stream_count'] = pipeline_streams
+
             merged_records.append(service_dict)
         
         # 按创建时间倒序排序
@@ -182,6 +213,21 @@ def deploy_model_route():
         if target_node_id is not None:
             target_node_id = int(target_node_id)
 
+        engine_spec = data.get('engine_spec')
+        if engine_spec is not None and not isinstance(engine_spec, str):
+            engine_spec = json.dumps(engine_spec, ensure_ascii=False)
+        input_source = data.get('input_source')
+        push_url = data.get('push_url')
+        engine_mode = (data.get('engine_mode') or '').strip() or None
+        service_name = (data.get('service_name') or '').strip() or None
+        # 设备侧元数据（部署页「盒子环境预检」采集），用于 engine 制品命中校验
+        engine_requirement = data.get('engine_requirement')
+        if not isinstance(engine_requirement, dict):
+            engine_requirement = None
+        # 部署格式（可选）：tensorrt/pytorch/onnx/torchscript/openvino；
+        # 不传时远程服务模式默认用 TensorRT 引擎，本机部署保持原权重
+        deploy_format = (data.get('deploy_format') or '').strip() or None
+
         if not model_id:
             return jsonify({
                 'code': 400,
@@ -194,6 +240,13 @@ def deploy_model_route():
             target_node_id=target_node_id,
             auto_schedule=auto_schedule,
             prefer_gpu=prefer_gpu,
+            engine_spec=engine_spec,
+            input_source=input_source,
+            push_url=push_url,
+            engine_mode=engine_mode,
+            service_name=service_name,
+            engine_requirement=engine_requirement,
+            deploy_format=deploy_format,
         )
         return jsonify(result)
 
@@ -211,7 +264,197 @@ def deploy_model_route():
         }), 500
 
 
-# 启动服务
+# 读取目标节点上的引擎/类别文件清单（节点侧只读资产服务，默认 9170）
+@deploy_service_bp.route('/node_assets', methods=['GET'])
+def get_node_assets():
+    try:
+        node_id = request.args.get('node_id', type=int)
+        if not node_id:
+            return jsonify({
+                'code': 400,
+                'msg': '缺少必要参数：node_id'
+            }), 400
+
+        from app.utils import node_client
+        node = node_client.get_node(node_id)
+        host = (node.get('host') or '').strip()
+        if not host:
+            return jsonify({
+                'code': 404,
+                'msg': f'节点 #{node_id} 未返回主机地址'
+            }), 404
+
+        port = int(os.getenv('NODE_ASSETS_PORT', '9170'))
+        root = (request.args.get('root') or '').strip()
+        resp = requests.get(
+            f'http://{host}:{port}/assets',
+            params={'root': root} if root else None,
+            timeout=8,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+        if payload.get('code') != 0:
+            raise RuntimeError(payload.get('msg') or '节点资产服务返回失败')
+        data = payload.get('data') or {}
+        data.update({'node_id': node_id, 'node_host': host, 'available': True})
+        return jsonify({'code': 0, 'msg': 'success', 'data': data})
+    except Exception as e:
+        # 节点未安装资产服务或端口不通时不报错，前端降级为手工输入路径
+        logger.warning(f'读取节点资产失败: {str(e)}')
+        return jsonify({
+            'code': 0,
+            'msg': 'success',
+            'data': {
+                'available': False,
+                'reason': str(e),
+                'dirs': [],
+                'node_id': request.args.get('node_id', type=int),
+            }
+        })
+
+
+# 盒子环境预检：trtexec 是否在 PATH、显存是否够、磁盘缓存目录是否可写
+# 与 node_assets 一致：节点未安装资产服务/端口不通时降级返回 available=false，不弹错误
+@deploy_service_bp.route('/box_preflight', methods=['GET'])
+def box_preflight():
+    node_id = request.args.get('node_id', type=int)
+    try:
+        if not node_id:
+            return jsonify({
+                'code': 400,
+                'msg': '缺少必要参数：node_id'
+            }), 400
+
+        from app.utils import node_client
+        node = node_client.get_node(node_id)
+        host = (node.get('host') or '').strip()
+        if not host:
+            return jsonify({
+                'code': 404,
+                'msg': f'节点 #{node_id} 未返回主机地址'
+            }), 404
+
+        port = int(os.getenv('NODE_ASSETS_PORT', '9170'))
+        params = {}
+        cache_dir = (request.args.get('cache_dir') or '').strip()
+        if cache_dir:
+            params['cache_dir'] = cache_dir
+        resp = requests.get(f'http://{host}:{port}/preflight', params=params or None, timeout=20)
+        resp.raise_for_status()
+        payload = resp.json()
+        if payload.get('code') != 0:
+            raise RuntimeError(payload.get('msg') or '盒子环境预检返回失败')
+        data = payload.get('data') or {}
+        data.update({'node_id': node_id, 'node_host': host, 'available': True})
+        return jsonify({'code': 0, 'msg': 'success', 'data': data})
+    except Exception as e:
+        logger.warning(f'盒子环境预检失败: {str(e)}')
+        return jsonify({
+            'code': 0,
+            'msg': 'success',
+            'data': {
+                'available': False,
+                'reason': str(e),
+                'node_id': node_id,
+                'checks': [],
+            }
+        })
+
+
+# 推理测试：管理端是 https 页面，不能直连盒子 http /inference（混合内容），
+# 必须由 AI 服务代转发一张图片到节点上的常驻推理服务（trt_service 模式）。
+@deploy_service_bp.route('/<int:service_id>/inference_test', methods=['POST'])
+def inference_test(service_id):
+    started = time.time()
+    try:
+        service = AIService.query.get(service_id)
+        if service is None:
+            return jsonify({'code': 404, 'msg': '服务不存在'}), 404
+        if (service.engine_mode or '').strip().lower() == 'pipeline':
+            return jsonify({
+                'code': 400,
+                'msg': '管线模式（多模型 + 推流）没有单图推理接口，请改用服务模式部署后再测试'
+            }), 400
+        if (service.status or '').lower() != 'running':
+            return jsonify({'code': 400, 'msg': f'服务当前状态为 {service.status}，请先启动服务'}), 400
+
+        host = (service.server_ip or '').strip()
+        if not host or not service.port:
+            return jsonify({'code': 400, 'msg': '服务缺少节点 IP/端口信息，无法测试'}), 400
+
+        payload = None
+        file = request.files.get('file') or request.files.get('image')
+        if file is not None:
+            payload = file.read()
+        else:
+            data = request.get_json(silent=True) or {}
+            image_base64 = str(data.get('image_base64') or '').strip()
+            if image_base64:
+                if ',' in image_base64 and image_base64.startswith('data:'):
+                    image_base64 = image_base64.split(',', 1)[1]
+                payload = base64.b64decode(image_base64)
+        if not payload:
+            return jsonify({'code': 400, 'msg': '缺少必要参数：file（图片文件）或 image_base64'}), 400
+
+        endpoint = f'http://{host}:{service.port}/inference'
+        try:
+            resp = requests.post(
+                endpoint,
+                data=payload,
+                headers={'Content-Type': 'application/octet-stream'},
+                timeout=60,
+            )
+        except requests.RequestException as e:
+            return jsonify({
+                'code': 502,
+                'msg': f'调用节点推理接口失败（{endpoint}）：{str(e)}'
+            }), 502
+
+        latency_ms = int((time.time() - started) * 1000)
+        try:
+            result = resp.json()
+        except ValueError:
+            result = {'raw': resp.text[:2000]}
+        return jsonify({
+            'code': 0 if resp.status_code < 400 else 502,
+            'msg': 'success' if resp.status_code < 400 else f'节点推理返回 {resp.status_code}',
+            'data': {
+                'service_id': service.id,
+                'service_name': service.service_name,
+                'endpoint': endpoint,
+                'http_status': resp.status_code,
+                'latency_ms': latency_ms,
+                'image_bytes': len(payload),
+                'result': result,
+            }
+        })
+    except Exception as e:
+        logger.error(f'推理测试失败: {str(e)}', exc_info=True)
+        return jsonify({'code': 500, 'msg': f'服务器内部错误: {str(e)}'}), 500
+
+
+# 管线模板（单路 / 双路）：读取 AI/config/pipeline_profiles.json，供部署弹窗一键带出各路参数
+@deploy_service_bp.route('/pipeline_profiles', methods=['GET'])
+def get_pipeline_profiles():
+    try:
+        ai_root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+        path = os.path.join(ai_root, 'config', 'pipeline_profiles.json')
+        with open(path, 'r', encoding='utf-8') as handle:
+            data = json.load(handle)
+        return jsonify({'code': 0, 'msg': 'success', 'data': data})
+    except FileNotFoundError:
+        return jsonify({
+            'code': 404,
+            'msg': '管线模板文件不存在: AI/config/pipeline_profiles.json'
+        }), 404
+    except Exception as e:
+        logger.error(f'读取管线模板失败: {str(e)}')
+        return jsonify({
+            'code': 500,
+            'msg': f'读取管线模板失败: {str(e)}'
+        }), 500
+
+
 @deploy_service_bp.route('/<int:service_id>/start', methods=['POST'])
 def start_service_route(service_id):
     try:

@@ -42,6 +42,9 @@ class Model(db.Model):
     tensorrt_model_path = db.Column(db.String(500))
     openvino_model_path = db.Column(db.String(500))
     rknn_model_path = db.Column(db.String(500))
+    # 编译后制品登记位（平台只做托管与下载，转换在目标盒子本机完成）
+    bmodel_path = db.Column(db.String(500))
+    om_model_path = db.Column(db.String(500))
     # 模型来源：upload | auto_label | smart_label | train | import
     model_origin = db.Column(db.String(32), default='upload', nullable=True)
     # 来源引用，如 dataset:15 / train_task:88
@@ -88,6 +91,163 @@ class ExportRecord(db.Model):
     status = db.Column(db.String(20), default='PENDING')  # 新增状态字段
     message = db.Column(db.Text)  # 新增错误信息字段
     model = db.relationship('Model', back_populates='export_records')
+
+
+# TensorRT 制品元数据字段：任一不匹配即视为未命中（缺失按未登记处理）
+ENGINE_METADATA_FIELDS = (
+    'trt_version',
+    'cuda_version',
+    'gpu_arch',
+    'precision',
+    'input_shape',
+    'onnx_hash',
+)
+
+
+class ModelEngineArtifact(db.Model):
+    """TensorRT engine 制品：同一个模型可按 JetPack/TRT/精度各维护一份。"""
+
+    __tablename__ = 'model_engine_artifact'
+
+    id = db.Column(db.Integer, primary_key=True)
+    model_id = db.Column(db.Integer, db.ForeignKey('model.id'), nullable=False, index=True)
+    # 制品位置：带桶前缀的 MinIO 对象键（如 models/tensorrt/x.engine）或节点本地绝对路径
+    object_key = db.Column(db.String(500), nullable=False)
+    # 制品所属芯片目标键：rk3588/bm1684/bm1688/ascend310b/ascend310p/nvidia
+    target = db.Column(db.String(32), default='nvidia')
+    # 构建环境指纹（TRT/CUDA/cuDNN/JetPack/工具链版本等）；为空表示环境未登记，不得跨环境复用
+    env_fingerprint = db.Column(db.String(255))
+    trt_version = db.Column(db.String(32))
+    cuda_version = db.Column(db.String(32))
+    gpu_arch = db.Column(db.String(64))
+    precision = db.Column(db.String(16))
+    input_shape = db.Column(db.String(64))
+    onnx_hash = db.Column(db.String(64))
+    # 制品文件内容 md5：相同 md5 视为同一份文件，秒传复用不再重复存储
+    md5 = db.Column(db.String(32), index=True)
+    # 设备维度（展示用，不参与命中判定）
+    soc = db.Column(db.String(64))
+    jetpack = db.Column(db.String(32))
+    source = db.Column(db.String(32), default='box-build')  # box-build | export | manual
+    file_size = db.Column(db.BigInteger)
+    build_duration_ms = db.Column(db.Integer)
+    built_at = db.Column(db.DateTime)
+    notes = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=beijing_now)
+    updated_at = db.Column(db.DateTime, default=beijing_now, onupdate=beijing_now)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'model_id': self.model_id,
+            'object_key': self.object_key,
+            'target': self.target,
+            'env_fingerprint': self.env_fingerprint,
+            'trt_version': self.trt_version,
+            'cuda_version': self.cuda_version,
+            'gpu_arch': self.gpu_arch,
+            'precision': self.precision,
+            'input_shape': self.input_shape,
+            'onnx_hash': self.onnx_hash,
+            'md5': self.md5,
+            'soc': self.soc,
+            'jetpack': self.jetpack,
+            'source': self.source,
+            'file_size': self.file_size,
+            'build_duration_ms': self.build_duration_ms,
+            'built_at': self.built_at.isoformat() if self.built_at else None,
+            'notes': self.notes,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+
+class ModelFileArtifact(db.Model):
+    """统一模型文件制品库：按 md5 去重，相同内容只存一份对象（秒传复用）。"""
+
+    __tablename__ = 'model_file_artifact'
+
+    id = db.Column(db.Integer, primary_key=True)
+    # 文件内容 md5，唯一索引：命中即秒传，不再重复上传
+    md5 = db.Column(db.String(32), nullable=False, unique=True, index=True)
+    object_key = db.Column(db.String(500), nullable=False)
+    file_name = db.Column(db.String(255))
+    file_size = db.Column(db.BigInteger)
+    # 文件格式：pt/onnx/engine/plan/rknn/bmodel/om/zip
+    format = db.Column(db.String(32))
+    created_at = db.Column(db.DateTime, default=beijing_now)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'md5': self.md5,
+            'object_key': self.object_key,
+            'file_name': self.file_name,
+            'file_size': self.file_size,
+            'format': self.format,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class EngineBuildTask(db.Model):
+    """节点上的 TensorRT engine 构建任务（平台发起 → 节点 build_engine.sh 执行 → 回填制品）。
+
+    节点侧资产服务不落库，平台侧用这张表记录任务、进度游标与最终制品，
+    刷新页面后仍能找回构建进度和日志。
+    """
+
+    __tablename__ = 'engine_build_task'
+
+    id = db.Column(db.Integer, primary_key=True)
+    model_id = db.Column(db.Integer, db.ForeignKey('model.id'), nullable=False, index=True)
+    node_id = db.Column(db.BigInteger, nullable=True)
+    node_host = db.Column(db.String(128))
+    # 节点资产服务返回的任务 ID
+    node_task_id = db.Column(db.String(64), index=True)
+    # queued / downloading / building / success / failed
+    status = db.Column(db.String(20), default='queued', nullable=False)
+    precision = db.Column(db.String(16), default='fp16')
+    alias = db.Column(db.String(64))
+    engine_path = db.Column(db.String(500))
+    engine_md5 = db.Column(db.String(32))
+    engine_size = db.Column(db.BigInteger)
+    # 节点构建脚本指纹（sha256 前 16 位），用于脚本版本巡检
+    scripts_version = db.Column(db.String(32))
+    log_cursor = db.Column(db.Integer, default=0)
+    log_tail = db.Column(db.Text)
+    # 脚本自报的制品登记结果：ok / 秒传 / 空
+    register = db.Column(db.String(32))
+    artifact_id = db.Column(db.Integer, nullable=True, index=True)
+    error = db.Column(db.Text)
+    duration_ms = db.Column(db.Integer)
+    started_at = db.Column(db.DateTime)
+    finished_at = db.Column(db.DateTime)
+    created_at = db.Column(db.DateTime, default=beijing_now)
+    updated_at = db.Column(db.DateTime, default=beijing_now, onupdate=beijing_now)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'model_id': self.model_id,
+            'node_id': self.node_id,
+            'node_host': self.node_host,
+            'node_task_id': self.node_task_id,
+            'status': self.status,
+            'precision': self.precision,
+            'alias': self.alias,
+            'engine_path': self.engine_path,
+            'engine_md5': self.engine_md5,
+            'engine_size': self.engine_size,
+            'scripts_version': self.scripts_version,
+            'register': self.register,
+            'artifact_id': self.artifact_id,
+            'error': self.error,
+            'duration_ms': self.duration_ms,
+            'started_at': self.started_at.isoformat() if self.started_at else None,
+            'finished_at': self.finished_at.isoformat() if self.finished_at else None,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
 
 class InferenceTask(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -513,6 +673,10 @@ class AIService(db.Model):
     model_version = db.Column(db.String(20))  # 模型版本号
     format = db.Column(db.String(50))  # 模型格式 (onnx, openvino, pytorch等)
     node_id = db.Column(db.BigInteger)  # 部署所在服务器节点 ID（iot-node）
+    engine_spec = db.Column(db.Text)  # 引擎清单 JSON（pipeline 模式：多模型 + 输入输出配置）
+    input_source = db.Column(db.String(500))  # 视频源：rtsp://... 或 /dev/video0
+    push_url = db.Column(db.String(500))  # 推流地址 rtmp://...
+    engine_mode = db.Column(db.String(20))  # trt_service（单模型 /inference）| pipeline（多模型 + 推流）
     created_at = db.Column(db.DateTime, default=beijing_now)
     updated_at = db.Column(db.DateTime, default=beijing_now, onupdate=beijing_now)
     
@@ -537,6 +701,10 @@ class AIService(db.Model):
             'model_version': self.model_version,
             'format': self.format,
             'node_id': self.node_id,
+            'engine_spec': self.engine_spec,
+            'input_source': self.input_source,
+            'push_url': self.push_url,
+            'engine_mode': self.engine_mode or 'trt_service',
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None
         }
@@ -953,6 +1121,138 @@ def ensure_model_rknn_column(engine):
         log.info('已为 model 表添加 rknn_model_path 列')
     except Exception as e:
         log.warning('ensure_model_rknn_column: %s', e)
+
+
+def ensure_model_compiled_columns(engine):
+    """老库 model 表补 bmodel_path / om_model_path 列（编译后制品登记位）。"""
+    import logging
+    from sqlalchemy import inspect, text
+
+    log = logging.getLogger(__name__)
+    try:
+        inspector = inspect(engine)
+        if 'model' not in inspector.get_table_names():
+            return
+        col_names = {c['name'] for c in inspector.get_columns('model')}
+        columns = {
+            'bmodel_path': 'VARCHAR(500)',
+            'om_model_path': 'VARCHAR(500)',
+        }
+        with engine.begin() as conn:
+            for col, ddl in columns.items():
+                if col in col_names:
+                    continue
+                conn.execute(text(f'ALTER TABLE model ADD COLUMN {col} {ddl}'))
+                log.info('已为 model 表添加 %s 列', col)
+    except Exception as e:
+        log.warning('ensure_model_compiled_columns: %s', e)
+
+
+def ensure_model_engine_artifact_table(engine):
+    """确保 model_engine_artifact 表存在（TensorRT 制品元数据）。"""
+    import logging
+    from sqlalchemy import inspect
+
+    log = logging.getLogger(__name__)
+    try:
+        inspector = inspect(engine)
+        if 'model_engine_artifact' in inspector.get_table_names():
+            return
+        ModelEngineArtifact.__table__.create(bind=engine, checkfirst=True)
+        log.info('已创建 model_engine_artifact 表')
+    except Exception as e:
+        log.warning('ensure_model_engine_artifact_table: %s', e)
+
+
+def ensure_model_artifact_env_columns(engine):
+    """老库 model_engine_artifact 补 target / env_fingerprint 列（多芯片制品 + 构建环境指纹）。"""
+    import logging
+    from sqlalchemy import inspect, text
+
+    log = logging.getLogger(__name__)
+    try:
+        inspector = inspect(engine)
+        if 'model_engine_artifact' not in inspector.get_table_names():
+            return
+        col_names = {c['name'] for c in inspector.get_columns('model_engine_artifact')}
+        with engine.begin() as conn:
+            if 'target' not in col_names:
+                conn.execute(text(
+                    "ALTER TABLE model_engine_artifact ADD COLUMN target VARCHAR(32) DEFAULT 'nvidia'"
+                ))
+                log.info('已为 model_engine_artifact 表添加 target 列')
+            if 'env_fingerprint' not in col_names:
+                conn.execute(text(
+                    'ALTER TABLE model_engine_artifact ADD COLUMN env_fingerprint VARCHAR(255)'
+                ))
+                log.info('已为 model_engine_artifact 表添加 env_fingerprint 列')
+    except Exception as e:
+        log.warning('ensure_model_artifact_env_columns: %s', e)
+
+
+def ensure_model_file_artifact_table(engine):
+    """确保统一制品库 model_file_artifact 存在，并给 model_engine_artifact 补 md5 列。"""
+    import logging
+    from sqlalchemy import inspect, text
+
+    log = logging.getLogger(__name__)
+    try:
+        inspector = inspect(engine)
+        table_names = inspector.get_table_names()
+        if 'model_file_artifact' not in table_names:
+            ModelFileArtifact.__table__.create(bind=engine, checkfirst=True)
+            log.info('已创建 model_file_artifact 表')
+        if 'model_engine_artifact' in table_names:
+            col_names = {c['name'] for c in inspector.get_columns('model_engine_artifact')}
+            if 'md5' not in col_names:
+                with engine.begin() as conn:
+                    conn.execute(text('ALTER TABLE model_engine_artifact ADD COLUMN md5 VARCHAR(32)'))
+                log.info('已为 model_engine_artifact 表添加 md5 列')
+    except Exception as e:
+        log.warning('ensure_model_file_artifact_table: %s', e)
+
+
+def ensure_engine_build_task_table(engine):
+    """确保 engine_build_task 表存在（节点构建 engine 的异步任务）。"""
+    import logging
+    from sqlalchemy import inspect
+
+    log = logging.getLogger(__name__)
+    try:
+        inspector = inspect(engine)
+        if 'engine_build_task' in inspector.get_table_names():
+            return
+        EngineBuildTask.__table__.create(bind=engine, checkfirst=True)
+        log.info('已创建 engine_build_task 表')
+    except Exception as e:
+        log.warning('ensure_engine_build_task_table: %s', e)
+
+
+def ensure_ai_service_engine_columns(engine):
+    """老库 ai_service 表补自研 TensorRT 引擎相关列（pipeline 模式配置）。"""
+    import logging
+    from sqlalchemy import inspect, text
+
+    log = logging.getLogger(__name__)
+    try:
+        inspector = inspect(engine)
+        if 'ai_service' not in inspector.get_table_names():
+            return
+        col_names = {c['name'] for c in inspector.get_columns('ai_service')}
+        columns = {
+            'engine_spec': 'TEXT',
+            'input_source': 'VARCHAR(500)',
+            'push_url': 'VARCHAR(500)',
+            'engine_mode': 'VARCHAR(20)',
+        }
+        with engine.begin() as conn:
+            for col, ddl in columns.items():
+                if col in col_names:
+                    continue
+                conn.execute(text(f'ALTER TABLE ai_service ADD COLUMN {col} {ddl}'))
+                log.info('已为 ai_service 表添加 %s 列', col)
+    except Exception as e:
+        log.warning('ensure_ai_service_engine_columns: %s', e)
 
 
 def ensure_auto_label_task_model_id_column(engine):

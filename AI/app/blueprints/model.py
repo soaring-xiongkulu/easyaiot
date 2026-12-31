@@ -5,15 +5,18 @@
 """
 import logging
 import os
+import re
 import shutil
 import uuid
 import tempfile
 import json
 from datetime import datetime
 from urllib.parse import urlparse, parse_qs, unquote
+import requests
 from flask import Blueprint, request, jsonify, send_file
 from flask import redirect, url_for, flash, render_template
 from sqlalchemy import or_
+from app.services import artifact_store
 from app.services.minio_service import ModelService
 from app.services.model_conversion_service import registered_artifacts
 from app.utils.yolo_validator import validate_yolo_model
@@ -24,6 +27,7 @@ from app.utils.model_class_utils import (
     parse_class_names_json,
 )
 from db_models import db, Model, InferenceTask, AutoLabelModelHistory
+from db_models import ENGINE_METADATA_FIELDS, ModelEngineArtifact, EngineBuildTask
 from sqlalchemy.exc import IntegrityError
 
 model_bp = Blueprint('model', __name__)
@@ -59,13 +63,17 @@ def _model_file_suffix(value) -> str:
 
 
 def _apply_model_file_path(model: Model, file_path: str) -> str:
-    """按权重格式写入对应字段：RKNN 与 TensorRT 登记到专用字段。"""
+    """按权重格式写入对应字段：RKNN / TensorRT / 编译后制品（bmodel、om）登记到专用字段。"""
     normalized = _normalize_model_storage_path(file_path)
     suffix = _model_file_suffix(normalized)
     if suffix == '.rknn':
         model.rknn_model_path = normalized
     elif suffix in _TENSORRT_EXTENSIONS:
         model.tensorrt_model_path = normalized
+    elif suffix == '.bmodel':
+        model.bmodel_path = normalized
+    elif suffix == '.om':
+        model.om_model_path = normalized
     else:
         model.model_path = normalized
     return normalized
@@ -73,7 +81,8 @@ def _apply_model_file_path(model: Model, file_path: str) -> str:
 
 def _primary_model_file_path(model: Model) -> str:
     """模型编辑/下载回显的当前权重路径。"""
-    return model.model_path or model.rknn_model_path or model.tensorrt_model_path or ''
+    return (model.model_path or model.rknn_model_path or model.tensorrt_model_path
+            or model.bmodel_path or model.om_model_path or '')
 
 
 def _serialize_model_class_fields(model: Model) -> dict:
@@ -772,9 +781,11 @@ def upload_custom_model():
                 model = Model(
                     name=name,
                     description=description,
-                    model_path=download_url if ext in ('.pt', '.bmodel', '.om', '.bin') else None,
+                    model_path=download_url if ext in ('.pt', '.bin') else None,
                     onnx_model_path=download_url if ext == '.onnx' else None,
                     rknn_model_path=download_url if ext == '.rknn' else None,
+                    bmodel_path=download_url if ext == '.bmodel' else None,
+                    om_model_path=download_url if ext == '.om' else None,
                     tensorrt_model_path=download_url if ext in _TENSORRT_EXTENSIONS else None,
                     version=version,
                     image_url=image_url if image_url else None,
@@ -1195,19 +1206,767 @@ def _iter_model_storage_paths(model: Model):
             yield path
 
 
-@model_bp.route('/<int:model_id>/download', methods=['GET'])
-def download_model(model_id):
-    """下载模型文件"""
+MODEL_DOWNLOAD_FORMATS = {
+    'pt': ('model_path', ('.pt', '.pth')),
+    'onnx': ('onnx_model_path', ('.onnx',)),
+    'engine': ('tensorrt_model_path', ('.engine', '.plan', '.trt')),
+    'rknn': ('rknn_model_path', ('.rknn',)),
+    'bmodel': ('bmodel_path', ('.bmodel',)),
+    'om': ('om_model_path', ('.om',)),
+    'torchscript': ('torchscript_model_path', ('.torchscript',)),
+    'openvino': ('openvino_model_path', ('.zip',)),
+}
+
+
+def _resolve_model_download_path(model: Model, fmt: str) -> str:
+    """按下载格式解析权重路径；不传 format 时保持「主权重优先」的原有口径。"""
+    fmt = (fmt or '').strip().lower()
+    if not fmt:
+        return (
+            model.model_path
+            or model.onnx_model_path
+            or model.tensorrt_model_path
+            or model.rknn_model_path
+        )
+    spec = MODEL_DOWNLOAD_FORMATS.get(fmt)
+    if not spec:
+        return ''
+    field, suffixes = spec
+    path = getattr(model, field, None)
+    # 字段值可能与该格式不符（例如 model_path 里存的是 .onnx），需按后缀校验
+    if path and (not suffixes or _model_file_suffix(path) in suffixes):
+        return path
+    # 兼容：主权重字段里直接存的就是该格式（例如 model_path 存了 .onnx）
+    primary = model.model_path
+    if primary and suffixes and _model_file_suffix(primary) in suffixes:
+        return primary
+    return ''
+
+
+@model_bp.route('/<int:model_id>/engine_artifacts', methods=['GET'])
+def list_engine_artifacts(model_id):
+    """列出模型登记的 TensorRT engine 制品（含六项元数据）。"""
     try:
         model = Model.query.get_or_404(model_id)
-        
-        # 优先使用 model_path，其次 onnx_model_path，最后 RKNN 权重
-        model_path = model.model_path or model.onnx_model_path or model.rknn_model_path or model.tensorrt_model_path
-        
+        artifacts = (
+            ModelEngineArtifact.query
+            .filter(
+                ModelEngineArtifact.model_id == model_id,
+                or_(ModelEngineArtifact.target == 'nvidia', ModelEngineArtifact.target.is_(None)),
+            )
+            .order_by(ModelEngineArtifact.id.desc())
+            .all()
+        )
+        from app.services.engine_artifact_service import metadata_field_labels
+        return jsonify({
+            'code': 0,
+            'msg': 'success',
+            'data': {
+                'model_id': model.id,
+                'model_name': model.name,
+                'fields': list(ENGINE_METADATA_FIELDS),
+                'labels': metadata_field_labels(),
+                'items': [artifact.to_dict() for artifact in artifacts],
+            }
+        })
+    except Exception as e:
+        logger.error(f'查询 engine 制品失败: {str(e)}', exc_info=True)
+        return jsonify({'code': 500, 'msg': f'服务器内部错误: {str(e)}'}), 500
+
+
+@model_bp.route('/<int:model_id>/engine_artifacts', methods=['POST'])
+def upsert_engine_artifact(model_id):
+    """登记/更新一份 TensorRT engine 制品（盒子构建完成后上报）。"""
+    try:
+        Model.query.get_or_404(model_id)
+        data = request.get_json(silent=True) or {}
+        object_key = str(data.get('object_key') or '').strip()
+        if not object_key:
+            return jsonify({'code': 400, 'msg': '缺少必要参数：object_key'}), 400
+
+        artifact = ModelEngineArtifact.query.filter_by(
+            model_id=model_id, object_key=object_key
+        ).first()
+        if artifact is None:
+            artifact = ModelEngineArtifact(model_id=model_id, object_key=object_key)
+            db.session.add(artifact)
+
+        for field in ENGINE_METADATA_FIELDS:
+            if field in data:
+                setattr(artifact, field, (str(data.get(field) or '').strip() or None))
+        for field in ('soc', 'jetpack', 'source', 'notes', 'target', 'env_fingerprint'):
+            if field in data:
+                setattr(artifact, field, (str(data.get(field) or '').strip() or None))
+        if data.get('file_size') is not None:
+            try:
+                artifact.file_size = int(data['file_size'])
+            except (TypeError, ValueError):
+                pass
+        if data.get('build_duration_ms') is not None:
+            try:
+                artifact.build_duration_ms = int(data['build_duration_ms'])
+            except (TypeError, ValueError):
+                pass
+        if data.get('built_at'):
+            try:
+                artifact.built_at = datetime.fromisoformat(str(data['built_at']).replace('Z', '+00:00'))
+            except ValueError:
+                logger.warning('忽略无法解析的 built_at: %s', data.get('built_at'))
+        if not artifact.source:
+            artifact.source = 'box-build'
+        db.session.commit()
+
+        missing = [field for field in ENGINE_METADATA_FIELDS if not getattr(artifact, field, None)]
+        return jsonify({
+            'code': 0,
+            'msg': 'success',
+            'data': {
+                'artifact': artifact.to_dict(),
+                'missing_fields': missing,
+            }
+        })
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f'登记 engine 制品失败: {str(e)}', exc_info=True)
+        return jsonify({'code': 500, 'msg': f'服务器内部错误: {str(e)}'}), 500
+
+
+@model_bp.route('/<int:model_id>/engine_artifacts/upload', methods=['POST'])
+def upload_engine_artifact(model_id):
+    """盒子构建完成后直接上传 .engine/.plan 并自动登记六项元数据。
+
+    盒子侧只需 curl -F 上传，MinIO 凭证与对象键规范全部由平台兜底，
+    避免在每个盒子上配置对象存储账号。
+    """
+    temp_path = None
+    try:
+        model = Model.query.get_or_404(model_id)
+        file = request.files.get('file') or request.files.get('engine')
+        if not file or not file.filename:
+            return jsonify({'code': 400, 'msg': '缺少必要参数：file（.engine / .plan 文件）'}), 400
+        ext = os.path.splitext(file.filename)[1].lower()
+        if ext not in ('.engine', '.plan'):
+            return jsonify({'code': 400, 'msg': '只接受 .engine / .plan 文件'}), 400
+
+        form = request.form
+        precision = (form.get('precision') or 'fp16').strip().lower()
+        jetpack = (form.get('jetpack') or '').strip()
+        soc = (form.get('soc') or '').strip()
+
+        def _segment(value: str) -> str:
+            return re.sub(r'[^0-9A-Za-z._-]+', '_', value).strip('_') or 'unknown'
+
+        def _build_object_key() -> str:
+            return (
+                f"tensorrt/{_segment(jetpack)}/{_segment(precision)}/"
+                f"{_segment(soc)}/{model.id}-{uuid.uuid4().hex[:8]}{ext}"
+            )
+
+        temp_dir = 'temp_uploads'
+        os.makedirs(temp_dir, exist_ok=True)
+        temp_path = os.path.join(temp_dir, f"{uuid.uuid4().hex}{ext}")
+        file.save(temp_path)
+        file_size = os.path.getsize(temp_path)
+
+        # 统一制品入口：先算 md5，命中则秒传复用已存对象
+        stored, instant = artifact_store.store_file(
+            temp_path, file.filename, ext, _build_object_key, ModelService.upload_to_minio
+        )
+        object_key = stored.object_key
+
+        # 同一模型同一份文件（同 md5）重复上报时更新原制品，不再插重复行
+        artifact = ModelEngineArtifact.query.filter_by(
+            model_id=model_id, md5=stored.md5
+        ).first()
+        if artifact is None:
+            artifact = ModelEngineArtifact(model_id=model_id, object_key=object_key)
+            db.session.add(artifact)
+        else:
+            instant = True
+            artifact.object_key = object_key
+        for field in ENGINE_METADATA_FIELDS:
+            if field in form:
+                setattr(artifact, field, (str(form.get(field) or '').strip() or None))
+        artifact.md5 = stored.md5
+        artifact.precision = artifact.precision or precision
+        artifact.soc = soc or None
+        artifact.jetpack = jetpack or None
+        artifact.target = (form.get('target') or 'nvidia').strip() or 'nvidia'
+        artifact.env_fingerprint = (form.get('env_fingerprint') or '').strip() or None
+        artifact.source = (form.get('source') or 'box-build').strip() or 'box-build'
+        artifact.notes = (form.get('notes') or '').strip() or None
+        artifact.file_size = file_size
+        if form.get('build_duration_ms'):
+            try:
+                artifact.build_duration_ms = int(form['build_duration_ms'])
+            except (TypeError, ValueError):
+                pass
+        artifact.built_at = datetime.utcnow()
+        db.session.commit()
+
+        missing = [field for field in ENGINE_METADATA_FIELDS if not getattr(artifact, field, None)]
+        logger.info('engine 制品已登记: model=%s key=%s instant=%s missing=%s',
+                    model_id, object_key, instant, missing)
+        return jsonify({
+            'code': 0,
+            'msg': '上传成功（秒传）' if instant else '上传成功',
+            'data': {
+                'artifact': artifact.to_dict(),
+                'missing_fields': missing,
+                'instant': instant,
+                'md5': stored.md5,
+            }
+        })
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f'上传 engine 制品失败: {str(e)}', exc_info=True)
+        return jsonify({'code': 500, 'msg': f'服务器内部错误: {str(e)}'}), 500
+    finally:
+        if temp_path and os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except OSError:
+                pass
+
+
+# ---------- 节点构建 engine：平台下发 → 盒子 build_engine.sh → 自动登记制品 ----------
+
+def _node_assets_port() -> int:
+    try:
+        return int(os.getenv('NODE_ASSETS_PORT', '9170'))
+    except (TypeError, ValueError):
+        return 9170
+
+
+def _node_base_url(host: str) -> str:
+    return f'http://{host}:{_node_assets_port()}'
+
+
+def _platform_ai_base_url() -> str:
+    """盒子下载 onnx 用的平台地址：盒子直连 AI 服务的 5000 端口。"""
+    explicit = (os.getenv('ENGINE_BUILD_PLATFORM_URL') or '').strip()
+    if explicit:
+        return explicit.rstrip('/')
+    host = (request.host or '').split(':')[0].strip()
+    port = (os.getenv('ENGINE_BUILD_PLATFORM_PORT') or '5000').strip()
+    if not host or host in ('localhost', '127.0.0.1'):
+        host = '192.168.0.240'
+    return f'http://{host}:{port}'
+
+
+def _safe_alias(value, fallback) -> str:
+    text = re.sub(r'[^0-9A-Za-z._-]+', '-', str(value or '')).strip('-_.')
+    return text or fallback
+
+
+def _node_script_info(host: str) -> dict:
+    """读取节点构建脚本指纹（用于脚本版本巡检）；节点未装资产服务时返回空，不阻断构建。"""
+    try:
+        resp = requests.get(f'{_node_base_url(host)}/assets', timeout=8)
+        resp.raise_for_status()
+        data = (resp.json() or {}).get('data') or {}
+        return {
+            'scripts_version': data.get('scripts_version') or '',
+            'script_path': data.get('script_path') or '',
+            'script_exists': bool(data.get('script_exists')),
+        }
+    except Exception as e:
+        logger.warning(f'读取节点构建脚本指纹失败 {host}: {str(e)}')
+        return {'scripts_version': '', 'script_path': '', 'script_exists': False}
+
+
+@model_bp.route('/<int:model_id>/engine_artifacts/build', methods=['POST'])
+def build_engine_artifact(model_id):
+    """在目标节点上用 build_engine.sh 从该模型的 onnx 构建 engine（异步任务）。
+
+    平台只负责：下发 onnx 的下载地址、把节点任务落库、轮询进度并把日志回显给前端；
+    构建完成后节点脚本按统一入口自动登记六项元数据（相同文件按 md5 秒传）。
+    """
+    try:
+        model = Model.query.get_or_404(model_id)
+        data = request.get_json(silent=True) or {}
+
+        node_id = data.get('node_id')
+        try:
+            node_id = int(node_id)
+        except (TypeError, ValueError):
+            return jsonify({'code': 400, 'msg': '缺少必要参数：node_id'}), 400
+
+        onnx_path = _resolve_model_download_path(model, 'onnx')
+        if not onnx_path:
+            return jsonify({
+                'code': 400,
+                'msg': f'模型「{model.name}」没有 ONNX 权重，无法在节点上构建 engine'
+            }), 400
+
+        from app.utils import node_client
+        node = node_client.get_node(node_id)
+        host = (node.get('host') or '').strip()
+        if not host:
+            return jsonify({'code': 404, 'msg': f'节点 #{node_id} 未返回主机地址'}), 404
+
+        precision = (data.get('precision') or 'fp16').strip().lower()
+        if precision not in ('fp16', 'int8', 'fp32'):
+            return jsonify({'code': 400, 'msg': '精度仅支持 fp16|int8|fp32'}), 400
+
+        publish = data.get('publish')
+        publish = True if publish is None else str(publish).strip().lower() in ('1', 'true', 'yes', 'on')
+        alias = _safe_alias(
+            data.get('alias') or model.name or f'model-{model.id}', f'model-{model.id}'
+        )
+        output_dir = (data.get('output_dir') or '').strip()
+        if not output_dir:
+            output_dir = os.getenv('ENGINE_BUILD_PUBLISHED_DIR', '/opt/easyaiot/GPU-PIPELINE/models') \
+                if publish else os.getenv('ENGINE_BUILD_UNPUBLISHED_DIR', '/opt/easyaiot/model-cache/build/engines')
+
+        names_text = ''
+        if publish and str(data.get('publish_names')).strip().lower() not in ('0', 'false', 'no', 'off'):
+            class_names = parse_class_names_json(model.selected_class_names) \
+                or parse_class_names_json(model.class_names)
+            names_text = '\n'.join(class_names) if class_names else ''
+
+        script = _node_script_info(host)
+        expected_version = (os.getenv('ENGINE_BUILD_SCRIPT_VERSION') or '').strip()
+        script_warning = ''
+        if expected_version and script['scripts_version'] and script['scripts_version'] != expected_version:
+            script_warning = (
+                f"节点 #{node_id} 的 build_engine.sh 版本 {script['scripts_version']} "
+                f"与平台期望 {expected_version} 不一致，构建行为可能与文档不符"
+            )
+            logger.warning(script_warning)
+        if not script['script_exists']:
+            script_warning = (
+                script_warning or f'节点 #{node_id} 未探测到 build_engine.sh，构建可能失败'
+            )
+
+        platform_base = (data.get('easyaiot_api') or os.getenv('ENGINE_BUILD_PLATFORM_URL') or '').strip() \
+            or _platform_ai_base_url()
+        onnx_url = f'{platform_base.rstrip("/")}/model/{model.id}/download?format=onnx'
+
+        payload = {
+            'onnx_url': onnx_url,
+            'onnx_name': f'{alias}.onnx',
+            'model_id': model.id,
+            'precision': precision,
+            'alias': alias,
+            'output_dir': output_dir,
+            'easyaiot_api': platform_base.rstrip('/'),
+            'register_model_id': model.id,
+            'force_rebuild': str(data.get('force_rebuild')).strip().lower() in ('1', 'true', 'yes', 'on'),
+            'calibration_cache': (data.get('calibration_cache') or '').strip(),
+            'names': names_text,
+        }
+        resp = requests.post(
+            f'{_node_base_url(host)}/build_engine', json=payload, timeout=60
+        )
+        if resp.status_code >= 400:
+            try:
+                node_msg = (resp.json() or {}).get('msg') or resp.text
+            except ValueError:
+                node_msg = resp.text
+            return jsonify({
+                'code': 502,
+                'msg': f'节点构建接口返回失败（{resp.status_code}）：{node_msg}'
+            }), 502
+        node_task = (resp.json() or {}).get('data') or {}
+        node_task_id = str(node_task.get('task_id') or '').strip()
+        if not node_task_id:
+            return jsonify({'code': 502, 'msg': '节点未返回 task_id，构建未启动'}), 502
+
+        task = EngineBuildTask(
+            model_id=model.id,
+            node_id=node_id,
+            node_host=host,
+            node_task_id=node_task_id,
+            status=str(node_task.get('status') or 'queued'),
+            precision=precision,
+            alias=alias,
+            engine_path=node_task.get('engine_path'),
+            scripts_version=script['scripts_version'] or node_task.get('scripts_version'),
+            created_at=datetime.utcnow(),
+            updated_at=datetime.utcnow(),
+        )
+        db.session.add(task)
+        db.session.commit()
+
+        return jsonify({
+            'code': 0,
+            'msg': '已提交构建任务',
+            'data': {
+                'task': task.to_dict(),
+                'node_task': node_task,
+                'script_warning': script_warning,
+                'scripts_version_expected': expected_version,
+                'onnx_url': onnx_url,
+                'engine_path': node_task.get('engine_path'),
+            }
+        })
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f'节点构建 engine 失败: {str(e)}', exc_info=True)
+        return jsonify({'code': 500, 'msg': f'服务器内部错误: {str(e)}'}), 500
+
+
+@model_bp.route('/<int:model_id>/engine_artifacts/build_tasks', methods=['GET'])
+def list_engine_build_tasks(model_id):
+    """列出该模型的节点构建任务（用于刷新后找回进度与脚本版本巡检）。"""
+    try:
+        Model.query.get_or_404(model_id)
+        tasks = (
+            EngineBuildTask.query
+            .filter(EngineBuildTask.model_id == model_id)
+            .order_by(EngineBuildTask.id.desc())
+            .limit(20)
+            .all()
+        )
+        return jsonify({
+            'code': 0,
+            'msg': 'success',
+            'data': {
+                'items': [task.to_dict() for task in tasks],
+                'scripts_version_expected': (os.getenv('ENGINE_BUILD_SCRIPT_VERSION') or '').strip(),
+            }
+        })
+    except Exception as e:
+        logger.error(f'查询节点构建任务失败: {str(e)}', exc_info=True)
+        return jsonify({'code': 500, 'msg': f'服务器内部错误: {str(e)}'}), 500
+
+
+@model_bp.route('/<int:model_id>/engine_artifacts/build_tasks/<int:task_id>', methods=['GET'])
+def get_engine_build_task(model_id, task_id):
+    """轮询节点构建进度：回传增量日志，成功后按 engine md5 回填制品 ID。"""
+    try:
+        Model.query.get_or_404(model_id)
+        task = EngineBuildTask.query.filter_by(id=task_id, model_id=model_id).first()
+        if task is None:
+            return jsonify({'code': 404, 'msg': '构建任务不存在'}), 404
+
+        cursor = request.args.get('cursor', type=int)
+        if cursor is None:
+            cursor = task.log_cursor or 0
+
+        log_chunk = ''
+        artifact = None
+        node_error = ''
+        if task.status in ('queued', 'downloading', 'building') and task.node_task_id and task.node_host:
+            try:
+                status_resp = requests.get(
+                    f'{_node_base_url(task.node_host)}/build_engine/status',
+                    params={'task_id': task.node_task_id}, timeout=10,
+                )
+                if status_resp.status_code == 200:
+                    snapshot = (status_resp.json() or {}).get('data') or {}
+                    task.status = str(snapshot.get('status') or task.status)
+                    task.engine_path = snapshot.get('engine_path') or task.engine_path
+                    task.engine_md5 = snapshot.get('engine_md5') or task.engine_md5
+                    task.engine_size = snapshot.get('engine_size') or task.engine_size
+                    task.duration_ms = snapshot.get('duration_ms') or task.duration_ms
+                    task.register = snapshot.get('register') or task.register
+                    if snapshot.get('scripts_version'):
+                        task.scripts_version = snapshot.get('scripts_version')
+                    if snapshot.get('error'):
+                        task.error = snapshot.get('error')
+                    if snapshot.get('started_at'):
+                        task.started_at = datetime.utcfromtimestamp(int(snapshot['started_at']))
+                    if snapshot.get('finished_at'):
+                        task.finished_at = datetime.utcfromtimestamp(int(snapshot['finished_at']))
+
+                log_resp = requests.get(
+                    f'{_node_base_url(task.node_host)}/build_engine/log',
+                    params={'task_id': task.node_task_id, 'cursor': cursor}, timeout=10,
+                )
+                if log_resp.status_code == 200:
+                    log_data = (log_resp.json() or {}).get('data') or {}
+                    log_chunk = log_data.get('chunk') or ''
+                    cursor = log_data.get('cursor') or cursor
+                    task.log_cursor = cursor
+            except Exception as e:
+                node_error = str(e)
+                logger.warning(f'轮询节点构建任务失败 task={task.id}: {node_error}')
+
+        if log_chunk:
+            merged = (task.log_tail or '') + log_chunk
+            task.log_tail = merged[-20000:]
+
+        if task.status == 'success' and not task.artifact_id and task.engine_md5:
+            artifact = ModelEngineArtifact.query.filter_by(
+                model_id=model_id, md5=task.engine_md5
+            ).first()
+            if artifact is not None:
+                task.artifact_id = artifact.id
+
+        task.updated_at = datetime.utcnow()
+        db.session.commit()
+
+        if task.artifact_id and artifact is None:
+            artifact = ModelEngineArtifact.query.get(task.artifact_id)
+
+        missing = []
+        if artifact is not None:
+            missing = [f for f in ENGINE_METADATA_FIELDS if not getattr(artifact, f, None)]
+
+        return jsonify({
+            'code': 0,
+            'msg': 'success',
+            'data': {
+                'task': task.to_dict(),
+                'log': log_chunk,
+                'cursor': cursor,
+                'node_error': node_error,
+                'artifact': artifact.to_dict() if artifact is not None else None,
+                'artifact_missing_fields': missing,
+            }
+        })
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f'查询节点构建任务失败: {str(e)}', exc_info=True)
+        return jsonify({'code': 500, 'msg': f'服务器内部错误: {str(e)}'}), 500
+
+
+@model_bp.route('/<int:model_id>/engine_artifacts/<int:artifact_id>', methods=['DELETE'])
+def delete_engine_artifact(model_id, artifact_id):
+    try:
+        artifact = ModelEngineArtifact.query.filter_by(
+            id=artifact_id, model_id=model_id
+        ).first()
+        if artifact is None:
+            return jsonify({'code': 404, 'msg': 'engine 制品不存在'}), 404
+        db.session.delete(artifact)
+        db.session.commit()
+        return jsonify({'code': 0, 'msg': 'success'})
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f'删除 engine 制品失败: {str(e)}', exc_info=True)
+        return jsonify({'code': 500, 'msg': f'服务器内部错误: {str(e)}'}), 500
+
+
+@model_bp.route('/<int:model_id>/engine_artifacts/match', methods=['POST'])
+def match_engine_artifact(model_id):
+    """用设备侧元数据匹配制品：命中返回制品，未命中返回字段级原因。"""
+    try:
+        Model.query.get_or_404(model_id)
+        requirement = request.get_json(silent=True) or {}
+        from app.services.engine_artifact_service import find_best_match
+        result = find_best_match(model_id, requirement)
+        return jsonify({'code': 0, 'msg': 'success', 'data': result})
+    except Exception as e:
+        logger.error(f'engine 制品匹配失败: {str(e)}', exc_info=True)
+        return jsonify({'code': 500, 'msg': f'服务器内部错误: {str(e)}'}), 500
+
+
+@model_bp.route('/file_artifacts', methods=['GET'])
+def list_file_artifacts():
+    """统一制品库查询入口：按 md5 精确查，或按文件名/格式分页查。"""
+    try:
+        from db_models import ModelFileArtifact
+
+        md5 = (request.args.get('md5') or '').strip().lower()
+        if md5:
+            record = artifact_store.find_by_md5(md5)
+            return jsonify({
+                'code': 0,
+                'msg': 'success',
+                'data': {'found': record is not None, 'artifact': record.to_dict() if record else None},
+            })
+
+        page_no = max(int(request.args.get('pageNo', 1) or 1), 1)
+        page_size = min(max(int(request.args.get('pageSize', 20) or 20), 1), 200)
+        query = ModelFileArtifact.query
+        keyword = (request.args.get('keyword') or '').strip()
+        if keyword:
+            query = query.filter(ModelFileArtifact.file_name.ilike(f'%{keyword}%'))
+        file_format = (request.args.get('format') or '').strip().lower().lstrip('.')
+        if file_format:
+            query = query.filter(ModelFileArtifact.format == file_format)
+
+        pagination = query.order_by(ModelFileArtifact.id.desc()).paginate(
+            page=page_no, per_page=page_size, error_out=False
+        )
+        return jsonify({
+            'code': 0,
+            'msg': 'success',
+            'data': {
+                'total': pagination.total,
+                'items': [item.to_dict() for item in pagination.items],
+            },
+        })
+    except Exception as e:
+        logger.error(f'查询制品库失败: {str(e)}', exc_info=True)
+        return jsonify({'code': 500, 'msg': f'服务器内部错误: {str(e)}'}), 500
+
+
+# 存量回填覆盖的权重字段：字段名 -> 缺省格式（按文件后缀兜底）
+_BACKFILL_WEIGHT_FIELDS = (
+    ('model_path', None),
+    ('onnx_model_path', 'onnx'),
+    ('torchscript_model_path', 'torchscript'),
+    ('tensorrt_model_path', 'engine'),
+    ('openvino_model_path', 'zip'),
+    ('rknn_model_path', 'rknn'),
+    ('bmodel_path', 'bmodel'),
+    ('om_model_path', 'om'),
+)
+
+_EXPORT_BUCKET = 'export-bucket'
+
+
+def _resolve_minio_ref(path: str) -> tuple:
+    """把模型权重路径解析成 (bucket, object_key)。
+
+    兼容两种历史写法：MinIO 下载 URL（/api/v1/buckets/<b>/objects/download?prefix=...）
+    与「桶前缀/对象键」（如 models/tensorrt/x.engine、export-bucket/exports/x.engine）。
+    """
+    from app.services.minio_service import parse_minio_download_url
+
+    raw = str(path or '').strip()
+    if not raw:
+        return None, None
+    if raw.startswith('/api/') or '/api/v1/buckets/' in raw:
+        return parse_minio_download_url(raw)
+    return artifact_store.split_bucket_key(raw)
+
+
+@model_bp.route('/engine_artifacts/backfill', methods=['POST'])
+def backfill_artifacts():
+    """存量模型回填进统一制品库（按 md5 去重）。
+
+    - 所有已有权重的模型都登记 md5（model_file_artifact），保证后续秒传与查询走同一入口；
+    - TensorRT engine 额外登记进 model_engine_artifact（source=export/manual），
+      六项元数据留空，表示「制品存在但未登记构建环境」，部署命中校验会因此拒绝，需在盒子上重建。
+    - scope=engine 只回填 engine；scope=all（默认）回填全部权重字段。
+    - dry_run=true 只列出待处理项，不下载、不写库。
+    """
+    data = request.get_json(silent=True) or {}
+    scope = (str(data.get('scope') or 'all')).strip().lower()
+    dry_run = bool(data.get('dry_run'))
+    model_ids = data.get('model_ids')
+    fields = [f for f in _BACKFILL_WEIGHT_FIELDS if scope != 'engine' or f[0] == 'tensorrt_model_path']
+
+    query = Model.query
+    if isinstance(model_ids, list) and model_ids:
+        parsed_ids = [int(i) for i in model_ids if str(i).isdigit()]
+        if parsed_ids:
+            query = query.filter(Model.id.in_(parsed_ids))
+
+    results = []
+    temp_dir = 'temp_uploads'
+    if not dry_run:
+        os.makedirs(temp_dir, exist_ok=True)
+
+    for model in query.order_by(Model.id.asc()).all():
+        for field_name, default_format in fields:
+            path = (getattr(model, field_name, None) or '').strip()
+            if not path:
+                continue
+            item = {
+                'model_id': model.id,
+                'model_name': model.name,
+                'field': field_name,
+                'path': path,
+            }
+            temp_path = None
+            try:
+                bucket, object_key = _resolve_minio_ref(path)
+                if not bucket or not object_key:
+                    item.update(status='skipped', reason='不是 MinIO 对象（可能是节点本地路径）')
+                    results.append(item)
+                    continue
+                object_ref = f'{bucket}/{object_key}'
+                suffix = os.path.splitext(object_key)[1].lower()
+                file_format = default_format or (suffix.lstrip('.') or None)
+                is_engine = suffix in ('.engine', '.plan') or default_format == 'engine'
+
+                if is_engine:
+                    existing_artifact = ModelEngineArtifact.query.filter_by(
+                        model_id=model.id, object_key=object_ref
+                    ).first()
+                    if existing_artifact is not None:
+                        item.update(status='exists', artifact_id=existing_artifact.id,
+                                    md5=existing_artifact.md5)
+                        results.append(item)
+                        continue
+
+                if dry_run:
+                    item.update(status='dry_run', bucket=bucket, object_key=object_key,
+                                format=file_format)
+                    results.append(item)
+                    continue
+
+                temp_path = os.path.join(temp_dir, f"{uuid.uuid4().hex}{suffix or '.bin'}")
+                downloaded, download_error = ModelService.download_from_minio(
+                    bucket, object_key, temp_path
+                )
+                if not downloaded:
+                    raise RuntimeError(download_error or '从 MinIO 下载失败')
+
+                record, instant = artifact_store.store_existing_object(
+                    temp_path, os.path.basename(object_key), file_format, object_ref
+                )
+                item.update(md5=record.md5, instant=instant)
+
+                if is_engine:
+                    artifact = ModelEngineArtifact(
+                        model_id=model.id,
+                        object_key=object_ref,
+                        target='nvidia',
+                        md5=record.md5,
+                        source='export' if bucket == _EXPORT_BUCKET else 'manual',
+                        file_size=record.file_size,
+                        notes='存量回填：历史 engine 权重，六项元数据未登记，需在目标盒子上重建后才能通过部署命中校验',
+                    )
+                    db.session.add(artifact)
+                    db.session.commit()
+                    item.update(status='created', artifact_id=artifact.id)
+                else:
+                    item.update(status='registered')
+                results.append(item)
+            except Exception as e:
+                db.session.rollback()
+                logger.error('存量制品回填失败 model=%s field=%s: %s',
+                             model.id, field_name, e, exc_info=True)
+                item.update(status='failed', reason=str(e))
+                results.append(item)
+            finally:
+                if temp_path and os.path.exists(temp_path):
+                    try:
+                        os.remove(temp_path)
+                    except OSError:
+                        pass
+
+    summary = {
+        'total': len(results),
+        'created': len([r for r in results if r.get('status') == 'created']),
+        'registered': len([r for r in results if r.get('status') == 'registered']),
+        'exists': len([r for r in results if r.get('status') == 'exists']),
+        'skipped': len([r for r in results if r.get('status') == 'skipped']),
+        'failed': len([r for r in results if r.get('status') == 'failed']),
+        'dry_run': dry_run,
+    }
+    return jsonify({'code': 0, 'msg': 'success', 'data': {'summary': summary, 'results': results}})
+
+@model_bp.route('/<int:model_id>/download', methods=['GET'])
+def download_model(model_id):
+    """下载模型文件；支持 ?format=pt|onnx|engine|rknn|bmodel|om|torchscript 指定权重格式"""
+    try:
+        model = Model.query.get_or_404(model_id)
+
+        fmt = (request.args.get('format') or '').strip().lower()
+        if fmt and fmt not in MODEL_DOWNLOAD_FORMATS:
+            return jsonify({
+                'code': 400,
+                'msg': f'不支持的下载格式: {fmt}'
+            }), 400
+
+        model_path = _resolve_model_download_path(model, fmt)
+
         if not model_path:
+            if fmt:
+                msg = f'该模型没有 {fmt.upper()} 格式的权重文件'
+            else:
+                msg = '该模型没有可下载的文件'
             return jsonify({
                 'code': 404,
-                'msg': '该模型没有可下载的文件'
+                'msg': msg
             }), 404
 
         bucket_name, object_key = resolve_minio_bucket_key(model_path)

@@ -94,6 +94,7 @@
     </div>
     <ModelModal @register="registerAddModel" @success="handleSuccess"/>
     <ModelFamilyDrawer @register="registerFamilyDrawer" @changed="handleSuccess"/>
+    <DownloadFormatModal @register="registerDownloadModal" @download="handleDownloadConfirm"/>
   </div>
 </template>
 
@@ -107,6 +108,9 @@ import ModelFamilyDrawer from "../ModelFamilyDrawer/index.vue";
 import { useDrawer } from '@/components/Drawer';
 import { deleteModel, getModelPage } from "@/api/device/model";
 import ModelCardList from "../ModelCardList/index.vue";
+import DownloadFormatModal from "./DownloadFormatModal.vue";
+import { useModal } from '@/components/Modal';
+import { getModelFormatMeta, type ModelFormatKey } from '../../utils/modelFormatUtils';
 import { Button } from '@/components/Button'
 import { Tag } from 'ant-design-vue';
 import { useGlobSetting } from '@/hooks/setting';
@@ -115,6 +119,7 @@ const { apiUrl } = useGlobSetting();
 
 const [registerAddModel, { openDrawer: openAddModal }] = useDrawer();
 const [registerFamilyDrawer, { openDrawer: openFamilyDrawerModal }] = useDrawer();
+const [registerDownloadModal, { openModal: openDownloadModal }] = useModal();
 
 function openFamilyDrawer(record) {
   openFamilyDrawerModal(true, { record });
@@ -212,45 +217,30 @@ const handleDelete = async (record) => {
   }
 };
 
-/** 无文件名响应头时按权重字段推断扩展名（与下载时的路径优先级保持一致） */
-const modelDownloadExtension = (record: any): string => {
-  const primaryPath = String(record.model_path || '').toLowerCase();
-  if (primaryPath) {
-    if (primaryPath.includes('.rknn')) return '.rknn';
-    if (primaryPath.includes('.onnx')) return '.onnx';
-    if (primaryPath.includes('.tflite')) return '.tflite';
-    return '.pt';
+/** 解析后端 Content-Disposition，优先取 UTF-8 文件名，避免中文名被剥掉 */
+function parseDownloadFileName(contentDisposition: string, fallback: string): string {
+  if (!contentDisposition) return fallback;
+  const utf8Match = contentDisposition.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf8Match && utf8Match[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1]);
+    } catch (e) {
+      // 解码失败时回落到普通 filename
+    }
   }
-  if (record.onnx_model_path) return '.onnx';
-  if (record.rknn_model_path) return '.rknn';
-  return '.pt';
+  const plainMatch = contentDisposition.match(/filename="?([^";]+)"?/i);
+  return plainMatch && plainMatch[1] ? plainMatch[1].trim() : fallback;
+}
+
+// 下载模型：先选格式（.pt / .onnx / .engine ...），再走后端下载接口
+const handleDownload = (record) => {
+  openDownloadModal(true, { record });
 };
 
-// 下载模型处理函数
-const handleDownload = async (record) => {
+const handleDownloadConfirm = async ({ record, format }: { record: any; format: ModelFormatKey }) => {
   try {
     const token = localStorage.getItem('jwt_token');
-    
-    // 优先使用后台返回的 model_path、onnx_model_path 或 rknn_model_path（MinIO 路径）
-    const modelPath = record.model_path || record.onnx_model_path || record.rknn_model_path;
-    
-    let downloadUrl;
-    if (modelPath) {
-      // 如果 model_path 是完整的 MinIO 路径（以 /api/v1/buckets 开头），直接使用
-      // nginx 会自动代理到 MinIO
-      if (modelPath.startsWith('/api/v1/buckets')) {
-        downloadUrl = modelPath;
-      } else if (modelPath.startsWith('http://') || modelPath.startsWith('https://')) {
-        // 如果是完整的 HTTP URL，直接使用
-        downloadUrl = modelPath;
-      } else {
-        // 如果是相对路径，可能需要添加前缀（根据实际情况调整）
-        downloadUrl = modelPath;
-      }
-    } else {
-      // 没有 model_path 时走后端下载接口（与其它 API 一致使用 /dev-api 前缀，直接写 /api 会 404）
-      downloadUrl = `${String(apiUrl || '/dev-api').replace(/\/$/, '')}/model/${record.id}/download`;
-    }
+    const downloadUrl = `${String(apiUrl || '/dev-api').replace(/\/$/, '')}/model/${record.id}/download?format=${format}`;
 
     // 使用 fetch 下载文件（支持认证头）
     const response = await fetch(downloadUrl, {
@@ -279,36 +269,12 @@ const handleDownload = async (record) => {
 
     // 获取文件 blob
     const blob = await response.blob();
-    
-    // 从响应头获取文件名，如果没有则根据模型路径确定
-    const contentDisposition = response.headers.get('Content-Disposition');
-    let fileName = `${record.name}_${record.version || '1.0.0'}${modelDownloadExtension(record)}`;
-    
-    if (contentDisposition) {
-      const fileNameMatch = contentDisposition.match(/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/);
-      if (fileNameMatch && fileNameMatch[1]) {
-        fileName = fileNameMatch[1].replace(/['"]/g, '');
-      }
-    } else if (modelPath) {
-      // 从 MinIO 路径中提取文件名
-      try {
-        const urlObj = new URL(modelPath, window.location.origin);
-        const prefix = urlObj.searchParams.get('prefix');
-        if (prefix) {
-          const pathParts = prefix.split('/');
-          fileName = pathParts[pathParts.length - 1] || fileName;
-        }
-      } catch (e) {
-        // 如果解析失败，根据模型类型确定扩展名
-        const fileExt = modelDownloadExtension(record);
-        fileName = `${record.name}_${record.version || '1.0.0'}${fileExt}`;
-      }
-    } else {
-      // 根据模型路径确定文件扩展名
-      const fileExt = modelDownloadExtension(record);
-      fileName = `${record.name}_${record.version || '1.0.0'}${fileExt}`;
-    }
-    
+
+    // 文件名优先用响应头，其次按「模型名_版本.后缀」兜底
+    const ext = getModelFormatMeta(format)?.ext || '';
+    const fallbackName = `${record.name}_${record.version || '1.0.0'}${ext}`;
+    const fileName = parseDownloadFileName(response.headers.get('Content-Disposition') || '', fallbackName);
+
     // 创建下载链接
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -318,7 +284,7 @@ const handleDownload = async (record) => {
     link.click();
     document.body.removeChild(link);
     window.URL.revokeObjectURL(url);
-    
+
     createMessage.success('模型下载成功');
   } catch (error) {
     console.error('下载模型失败:', error);
