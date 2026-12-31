@@ -608,6 +608,176 @@ class HisiComposeMountTest(unittest.TestCase):
                 self.assertEqual(values.get(key), '', key)
 
 
+class Sunrise5ComposeMountTest(unittest.TestCase):
+    def _prepare_tree(self, root: Path):
+        script = root / 'VIDEO' / 'scripts' / 'ensure_runtime_cpp.sh'
+        script.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(VIDEO_DIR / 'scripts' / script.name, script)
+        module = root / 'RUNTIME-SUNRISE5'
+        _write_executable(module / 'build' / 'RUNTIME')
+        (module / 'models').mkdir(parents=True)
+        (module / 'models' / 'coco.names').write_text('person\n', encoding='utf-8')
+        (module / 'models' / 'yolov8_640x640_nv12.bin').write_bytes(b'bin')
+        return script, module
+
+    def _fake_ldd(self, root: Path):
+        fake_bin = root / 'fake-bin'
+        lib_dir = root / 'host-libs'
+        lib_dir.mkdir(parents=True)
+        for name in ('libmultimedia.so.1', 'libdnn.so', 'libc.so.6'):
+            (lib_dir / name).write_bytes(name.encode())
+        _write_executable(
+            fake_bin / 'ldd',
+            '#!/bin/sh\n'
+            f'printf "\\tlibmultimedia.so.1 => {lib_dir}/libmultimedia.so.1\\n"\n'
+            f'printf "\\tlibdnn.so => {lib_dir}/libdnn.so\\n"\n'
+            f'printf "\\tlibc.so.6 => {lib_dir}/libc.so.6\\n"\n',
+        )
+        return fake_bin
+
+    def test_sunrise5_aliases_wire_runtime_module_and_libs(self):
+        for alias in ('sunrise5', 'runtime-sunrise5', 'rdk-x5', 'rdkx5', 'rdk_x5'):
+            with self.subTest(alias=alias), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                script, module = self._prepare_tree(root)
+                fake_bin = self._fake_ldd(root)
+                env = {
+                    **os.environ,
+                    'PATH': f'{fake_bin}{os.pathsep}{os.environ.get("PATH", "")}',
+                    'EASYAIOT_ROOT': str(root),
+                    'EASYAIOT_RUNTIME_TARGET': alias,
+                }
+                subprocess.run(['bash', str(script), 'wire'], check=True, env=env, capture_output=True, text=True)
+                override = (root / 'VIDEO' / '.docker-compose.runtime.override.yaml').read_text(encoding='utf-8')
+                env_docker = (root / 'VIDEO' / '.env.docker').read_text(encoding='utf-8')
+                libs = root / 'VIDEO' / '.runtime-sunrise5-libs'
+                self.assertIn(f'{module}:/opt/easyaiot/RUNTIME-SUNRISE5:ro', override)
+                self.assertIn(f'{module}/config:/opt/easyaiot/RUNTIME-SUNRISE5/config:rw', override)
+                self.assertIn(f'{libs}:/opt/easyaiot/RUNTIME-SUNRISE5/lib:ro', override)
+                self.assertIn('EASYAIOT_RUNTIME_TARGET=sunrise5', override)
+                self.assertIn(
+                    'RUNTIME_SUNRISE5_BIN=/opt/easyaiot/RUNTIME-SUNRISE5/build/RUNTIME', override,
+                )
+                self.assertIn(
+                    'RUNTIME_SUNRISE5_CONFIG_DIR=/opt/easyaiot/RUNTIME-SUNRISE5/config', override,
+                )
+                self.assertIn(
+                    'RUNTIME_SUNRISE5_CLASSES_PATH=/opt/easyaiot/RUNTIME-SUNRISE5/models/coco.names',
+                    override,
+                )
+                self.assertIn(
+                    'RUNTIME_SUNRISE5_MODEL_PATH=/opt/easyaiot/RUNTIME-SUNRISE5/models/yolov8_640x640_nv12.bin',
+                    override,
+                )
+                self.assertIn('LD_LIBRARY_PATH=/opt/easyaiot/RUNTIME-SUNRISE5/lib:/usr/hobot/lib:/usr/lib/aarch64-linux-gnu', override)
+                self.assertIn('RUNTIME_BIN=\n', override)
+                self.assertIn('USE_GPU=false', override)
+                self.assertTrue((libs / 'libmultimedia.so.1').is_file())
+                self.assertTrue((libs / 'libdnn.so').is_file())
+                self.assertFalse((libs / 'libc.so.6').exists())
+                self.assertIn('EASYAIOT_RUNTIME_TARGET=sunrise5', env_docker)
+                self.assertIn(
+                    'RUNTIME_SUNRISE5_BIN=/opt/easyaiot/RUNTIME-SUNRISE5/build/RUNTIME', env_docker,
+                )
+
+    def test_sunrise5_mounts_model_dir_when_present(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script, module = self._prepare_tree(root)
+            (module / 'models' / 'yolov8_640x640_nv12.bin').unlink()
+            model_dir = root / 'hobot-model'
+            model_dir.mkdir()
+            (model_dir / 'yolov8_640x640_nv12.bin').write_bytes(b'bin')
+            env = {
+                **os.environ,
+                'EASYAIOT_ROOT': str(root),
+                'EASYAIOT_RUNTIME_TARGET': 'sunrise5',
+                'EASYAIOT_SUNRISE5_MODEL_DIR': str(model_dir),
+            }
+            subprocess.run(['bash', str(script), 'wire'], check=True, env=env, capture_output=True, text=True)
+            override = (root / 'VIDEO' / '.docker-compose.runtime.override.yaml').read_text(encoding='utf-8')
+            self.assertIn(f'{model_dir}:/opt/hobot/model/x5/basic:ro', override)
+            self.assertIn(
+                'RUNTIME_SUNRISE5_MODEL_PATH=/opt/hobot/model/x5/basic/yolov8_640x640_nv12.bin',
+                override,
+            )
+
+    def test_switching_to_and_from_sunrise5_clears_other_hardware_env(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script, module = self._prepare_tree(root)
+            env_file = root / 'VIDEO' / '.env.docker'
+            env_file.write_text(
+                '\n'.join([
+                    'EASYAIOT_RUNTIME_TARGET=hi3519dv500',
+                    'RUNTIME_HI3519DV500_BIN=/stale/hisi',
+                    'RUNTIME_HI3516DV500_MODEL_PATH=/stale/hisi.om',
+                    'EASYAIOT_HISI_DEPS_DIR=/stale/hisi-deps',
+                    'RUNTIME_RK3588_BIN=/stale/rk3588',
+                    'RUNTIME_BIN=/stale/generic',
+                    'RUNTIME_CONFIG_DIR=/stale/config',
+                    'RUNTIME_SUNRISE5_BIN=/stale/sunrise5',
+                    'RUNTIME_SUNRISE5_MODEL_PATH=/stale/x5.bin',
+                ]) + '\n',
+                encoding='utf-8',
+            )
+            env = {**os.environ, 'EASYAIOT_ROOT': str(root), 'EASYAIOT_RUNTIME_TARGET': 'sunrise5'}
+            subprocess.run(['bash', str(script), 'wire'], check=True, env=env, capture_output=True, text=True)
+            values = dict(
+                line.split('=', 1) for line in env_file.read_text(encoding='utf-8').splitlines() if '=' in line
+            )
+            self.assertEqual(values['EASYAIOT_RUNTIME_TARGET'], 'sunrise5')
+            self.assertEqual(
+                values['RUNTIME_SUNRISE5_BIN'], '/opt/easyaiot/RUNTIME-SUNRISE5/build/RUNTIME',
+            )
+            for key in (
+                'RUNTIME_HI3519DV500_BIN',
+                'RUNTIME_HI3516DV500_MODEL_PATH',
+                'EASYAIOT_HISI_DEPS_DIR',
+                'RUNTIME_RK3588_BIN',
+                'RUNTIME_BIN',
+                'RUNTIME_CONFIG_DIR',
+            ):
+                self.assertEqual(values.get(key), '', key)
+
+            _write_executable(root / 'RUNTIME-NVIDIA' / 'build' / 'RUNTIME')
+            env['EASYAIOT_RUNTIME_TARGET'] = 'nvidia'
+            subprocess.run(['bash', str(script), 'wire'], check=True, env=env, capture_output=True, text=True)
+            values = dict(
+                line.split('=', 1) for line in env_file.read_text(encoding='utf-8').splitlines() if '=' in line
+            )
+            for key in (
+                'RUNTIME_SUNRISE5_BIN',
+                'RUNTIME_SUNRISE5_CONFIG_DIR',
+                'RUNTIME_SUNRISE5_CLASSES_PATH',
+                'RUNTIME_SUNRISE5_MODEL_PATH',
+            ):
+                self.assertEqual(values.get(key), '', key)
+
+    def test_sunrise5_warns_when_runtime_needs_newer_glibc(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script, _ = self._prepare_tree(root)
+            fake_bin = root / 'fake-bin'
+            _write_executable(
+                fake_bin / 'readelf',
+                '#!/bin/sh\necho "0x0001 Name: GLIBC_2.35"\n',
+            )
+            env = {
+                **os.environ,
+                'PATH': f'{fake_bin}{os.pathsep}{os.environ.get("PATH", "")}',
+                'EASYAIOT_ROOT': str(root),
+                'EASYAIOT_RUNTIME_TARGET': 'sunrise5',
+            }
+            result = subprocess.run(
+                ['bash', str(script), 'wire'], check=True, env=env,
+                capture_output=True, text=True,
+            )
+            output = result.stdout + result.stderr
+            self.assertIn('GLIBC_2.35', output)
+            self.assertIn('glibc >= 2.34', output)
+
+
 class AscendTargetDetectTest(unittest.TestCase):
     def _detect(self, npu_smi_script: str) -> subprocess.CompletedProcess:
         with tempfile.TemporaryDirectory() as tmp:
@@ -700,6 +870,55 @@ done
 
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("NVDEC → CUDA surface 能力通过", result.stdout)
+
+
+class UnifiedInstallerSunrise5DispatchTest(unittest.TestCase):
+    def test_aliases_dispatch_to_runtime_sunrise5_installer_with_args(self):
+        source_files = (
+            '.scripts/docker/install_linux.sh',
+            '.scripts/docker/deploy_profile.sh',
+            '.scripts/docker/edge_deploy_common.sh',
+            '.scripts/docker/runtime_image_common.sh',
+            '.scripts/docker/diagnose_tools.sh',
+            '.scripts/node/ensure_platform_agent_invoke.sh',
+            '.scripts/docker/module_update_helpers.sh',
+            '.scripts/docker/runtime_cpp_bundle_common.sh',
+            '.scripts/docker/docker_compose_bundled.sh',
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for relative in source_files:
+                target = root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(REPO_ROOT / relative, target)
+            captured = root / 'captured-args.txt'
+            stub = root / 'RUNTIME-SUNRISE5' / 'install_linux.sh'
+            stub.parent.mkdir()
+            stub.write_text(
+                '#!/bin/bash\nprintf "%s\\n" "$@" > "$CAPTURE_FILE"\n',
+                encoding='utf-8',
+            )
+            stub.chmod(0o755)
+            env = {**os.environ, 'CAPTURE_FILE': str(captured)}
+            for alias in (
+                'sunrise5', 'runtime-sunrise5', 'rdk-x5', 'rdkx5', 'rdk_x5',
+                'sunrise-5', 'd-robotics-x5',
+            ):
+                with self.subTest(alias=alias):
+                    if captured.exists():
+                        captured.unlink()
+                    result = subprocess.run(
+                        [
+                            'bash', str(root / '.scripts/docker/install_linux.sh'),
+                            alias, 'config-check', 'x5.tasks.json',
+                        ],
+                        env=env, capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(
+                        captured.read_text(encoding='utf-8').splitlines(),
+                        ['config-check', 'x5.tasks.json'],
+                    )
 
 
 if __name__ == "__main__":

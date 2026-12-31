@@ -8,8 +8,8 @@
 #   bash VIDEO/scripts/ensure_runtime_cpp.sh skip-check
 #
 # 目标芯片:
-#   EASYAIOT_RUNTIME_TARGET=auto|generic|rk3568|rk3576|rk3588|bm1684|bm1688|nvidia|amd|amd-npu|ascend310b|ascend310p|ascend300v|ascend300iduo|hi3519dv500|hi3516dv500
-#   auto（默认）识别 RK3568 / RK3576 / RK3588 / BM1684 SoC / BM1688 / NVIDIA / AMD GPU / 昇腾 310B、310P、300V 与 300I DUO / 海思 Hi3519DV500 与 Hi3516DV500
+#   EASYAIOT_RUNTIME_TARGET=auto|generic|rk3568|rk3576|rk3588|bm1684|bm1688|nvidia|amd|amd-npu|ascend310b|ascend310p|ascend300v|ascend300iduo|hi3519dv500|hi3516dv500|sunrise5
+#   auto（默认）识别 RK3568 / RK3576 / RK3588 / BM1684 SoC / BM1688 / NVIDIA / AMD GPU / 昇腾 310B、310P、300V 与 300I DUO / 海思 Hi3519DV500 与 Hi3516DV500 / 地瓜 RDK X5（Sunrise 5）
 #
 # 依赖环境变量（可由调用方设置）:
 #   EASYAIOT_ROOT          仓库根（默认由本脚本推断）
@@ -38,6 +38,22 @@ probe_ascend_target() {
   [[ -r "$helper" ]] || return 1
   source "$helper"
   detect_ascend_target
+}
+
+probe_sunrise5_target() {
+  local probe text
+  for probe in \
+    /proc/device-tree/compatible \
+    /sys/firmware/devicetree/base/compatible \
+    /proc/device-tree/model \
+    /sys/firmware/devicetree/base/model; do
+    [[ -r "$probe" ]] || continue
+    text="$(tr '\0' ' ' < "$probe" 2>/dev/null || true)"
+    if grep -Eqi '(D-Robotics|Horizon)[^[:space:]]*[[:space:]]*X5|RDK[ _-]?X5|Sunrise[ _-]?5' <<< "$text"; then
+      return 0
+    fi
+  done
+  return 1
 }
 
 probe_hisi_target() {
@@ -117,6 +133,7 @@ detect_runtime_target() {
     ascend|runtime-ascend)
       probe_ascend_target || { print_error "请明确设置 ascend310b、ascend310p、ascend300v 或 ascend300iduo" >&2; return 1; }
       return 0 ;;
+    sunrise5|runtime-sunrise5|rdk-x5|rdkx5|rdk_x5|sunrise-5) echo "sunrise5"; return 0 ;;
     hi3519dv500|hi3519|runtime-hi3519dv500|hisi-hi3519dv500|hisilicon-hi3519dv500) echo "hi3519dv500"; return 0 ;;
     hi3516dv500|hi3516|runtime-hi3516dv500|hisi-hi3516dv500|hisilicon-hi3516dv500) echo "hi3516dv500"; return 0 ;;
     hisi|hisilicon|runtime-hisi|svp)
@@ -193,6 +210,10 @@ detect_runtime_target() {
   if compgen -G '/sys/bus/pci/devices/*/vendor' >/dev/null 2>&1 &&
      grep -qis '^0x1002$' /sys/bus/pci/devices/*/vendor 2>/dev/null; then
     echo "$amd_target"
+    return 0
+  fi
+  if probe_sunrise5_target; then
+    echo "sunrise5"
     return 0
   fi
   local hisi_detected hisi_status=0
@@ -317,6 +338,36 @@ stage_hisi_libs() {
   fi
 }
 
+# 收集 RDK X5 RUNTIME 实际链接到的厂商/媒体库（libdnn、libmultimedia、
+# OpenCV、FFmpeg 及其传递依赖），排除容器已有的 glibc/libstdc++ 等基础库。
+stage_sunrise5_libs() {
+  local runtime_bin="$1"
+  local dest="${VIDEO_DIR}/.runtime-sunrise5-libs"
+  local lib base found=0
+  rm -rf "$dest"
+  mkdir -p "$dest"
+  if [[ -x "$runtime_bin" ]] && command -v ldd >/dev/null 2>&1; then
+    while IFS= read -r lib; do
+      [[ -f "$lib" ]] || continue
+      base="$(basename "$lib")"
+      case "$base" in
+        libc.so*|libm.so*|libpthread.so*|libdl.so*|librt.so*|libgcc_s.so*|libstdc++.so*|ld-linux*|libresolv.so*|libutil.so*|libnsl.so*|libcrypt.so*|libanl.so*|libmvec.so*|libthread_db.so*)
+          continue
+          ;;
+      esac
+      if cp -aL "$lib" "$dest/" 2>/dev/null; then
+        found=1
+      fi
+    done < <(LD_LIBRARY_PATH="/usr/hobot/lib:${LD_LIBRARY_PATH:-}" ldd "$runtime_bin" 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i ~ /^\//) {print $i; break}}' | sort -u)
+  fi
+  if [[ "$found" == "1" ]]; then
+    printf '%s\n' "$dest"
+  else
+    rmdir "$dest" 2>/dev/null || true
+    return 0
+  fi
+}
+
 # Portable KEY=VALUE updater for .env.docker (reuse deploy_profile if available)
 _set_env_docker_kv_local() {
   local file="$1" key="$2" value="$3"
@@ -340,7 +391,7 @@ _set_env_docker_kv_local() {
 # 切换硬件目标时清掉其他硬件运行时遗留的 .env.docker 配置，避免容器继承过期路径。
 _clear_other_hardware_env() {
   local env_file="$1" keep="$2" prefix suffix key
-  for prefix in RK3568 RK3576 RK3588 BM1684 BM1688 NVIDIA AMD ASCEND_310B ASCEND_310P ASCEND_300V ASCEND_300I_DUO HI3519DV500 HI3516DV500; do
+  for prefix in RK3568 RK3576 RK3588 BM1684 BM1688 NVIDIA AMD ASCEND_310B ASCEND_310P ASCEND_300V ASCEND_300I_DUO HI3519DV500 HI3516DV500 SUNRISE5; do
     [[ "$prefix" == "$keep" ]] && continue
     for suffix in BIN CONFIG_DIR CLASSES_PATH MODEL_PATH DEVICE_ID DEVICE_COUNT \
         NPU_BIN NPU_CONFIG_DIR NPU_CLASSES_PATH NPU_CONFIG_FILE NPU_CACHE_DIR NPU_DEVICE; do
@@ -374,6 +425,8 @@ wire_runtime_override() {
     wire_amd_runtimes "$target"
   elif [[ "$target" == ascend310b || "$target" == ascend310p || "$target" == ascend300v || "$target" == ascend300iduo ]]; then
     wire_ascend_override "$target"
+  elif [[ "$target" == sunrise5 ]]; then
+    wire_sunrise5_override
   elif [[ "$target" == hi3519dv500 || "$target" == hi3516dv500 ]]; then
     wire_hisi_override "$target"
   else
@@ -1086,6 +1139,179 @@ ensure_hisi_runtime() {
   wire_hisi_override "$target"
 }
 
+_sunrise5_max_glibc() {
+  local max="" file ver
+  command -v readelf >/dev/null 2>&1 || return 0
+  for file in "$@"; do
+    [[ -f "$file" ]] || continue
+    while IFS= read -r ver; do
+      [[ -n "$ver" ]] || continue
+      if [[ -z "$max" ]] || [[ "$(printf '%s\n' "$max" "$ver" | sort -V | tail -n1)" == "$ver" ]]; then
+        max="$ver"
+      fi
+    done < <(readelf --version-info "$file" 2>/dev/null | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' || true)
+  done
+  printf '%s' "$max"
+}
+
+wire_sunrise5_override() {
+  local module="RUNTIME-SUNRISE5"
+  local module_dir="${EASYAIOT_ROOT}/$module"
+  local install_var="EASYAIOT_SUNRISE5_INSTALL_DIR"
+  local build_var="EASYAIOT_SUNRISE5_BUILD_DIR"
+  local prefix="${!install_var:-/opt/easyaiot/$module}"
+  local build_dir="${!build_var:-$module_dir/build}"
+  local runtime_bin=build/RUNTIME
+  if [[ ! -x "$build_dir/RUNTIME" ]]; then
+    runtime_bin=bin/RUNTIME
+    if [[ ! -x "$module_dir/$runtime_bin" && -x "$prefix/$runtime_bin" ]]; then
+      module_dir="$prefix"
+      build_dir="${!build_var:-$module_dir/build}"
+    fi
+  fi
+  local host_runtime_bin="$module_dir/$runtime_bin"
+  [[ -x "$host_runtime_bin" ]] || host_runtime_bin="$build_dir/RUNTIME"
+  local ready=""
+  if [[ -x "$host_runtime_bin" ]]; then ready=1; fi
+  local override_file="${VIDEO_DIR}/.docker-compose.runtime.override.yaml"
+  local env_file="${VIDEO_DIR}/.env.docker"
+  if [[ -z "$ready" ]]; then
+    rm -f "$override_file"
+    if [[ -f "$env_file" ]]; then
+      _clear_other_hardware_env "$env_file" ""
+      _set_env_docker_kv_local "$env_file" EASYAIOT_RUNTIME_TARGET ""
+    fi
+    print_warning "未找到 ${module} 可执行文件，已清理旧挂载配置"
+    case "${EASYAIOT_RUNTIME_TARGET:-${RUNTIME_TARGET:-auto}}" in
+      auto|AUTO|'') [[ "${EASYAIOT_RUNTIME_REQUIRED:-0}" != 1 ]] ;;
+      *) return 1 ;;
+    esac
+    return 0
+  fi
+  if [[ ! -f "$env_file" ]]; then
+    if [[ -f "${VIDEO_DIR}/env.example" ]]; then cp "${VIDEO_DIR}/env.example" "$env_file"; else touch "$env_file"; fi
+  fi
+  mkdir -p "${module_dir}/config" "${module_dir}/lib"
+  if [[ "$runtime_bin" == build/RUNTIME && "$build_dir" != "$module_dir/build" ]]; then
+    mkdir -p "${module_dir}/build"
+  fi
+
+  local libs_dir
+  libs_dir="$(stage_sunrise5_libs "$host_runtime_bin")"
+  if [[ -z "$libs_dir" ]]; then
+    print_warning "未收集到 RDK X5 运行时依赖库（libdnn/libmultimedia 等）；请在 RDK X5 主机执行并在容器内挂载厂商库"
+  fi
+  local glibc_req
+  glibc_req="$(_sunrise5_max_glibc "$host_runtime_bin" ${libs_dir:+"$libs_dir"/*.so*})"
+  if [[ -n "$glibc_req" && "$(printf '%s\n' 2.34 "$glibc_req" | sort -V | head -n1)" == 2.34 ]]; then
+    print_warning "RUNTIME-SUNRISE5 / RDK X5 依赖 GLIBC_${glibc_req}，需要 glibc >= 2.34 的 ARM64 容器镜像（如 Ubuntu 22.04）；VIDEO 默认 ARM64 镜像基于 AlmaLinux 8（glibc 2.28），无法加载该二进制和厂商库"
+  fi
+
+  local container_dir="/opt/easyaiot/${module}"
+  local container_classes_path="${container_dir}/models/coco.names"
+  local container_lib_dir="${container_dir}/lib"
+  local ld_path="${container_lib_dir}:/usr/hobot/lib:/usr/lib/aarch64-linux-gnu"
+  local host_model_dir="${EASYAIOT_SUNRISE5_MODEL_DIR:-/opt/hobot/model/x5/basic}"
+  local model_name="yolov8_640x640_nv12.bin"
+  local container_model_root="/opt/hobot/model/x5/basic"
+  local model_exists="" model_path=""
+  if [[ -f "${host_model_dir}/${model_name}" ]]; then
+    model_exists=1
+    model_path="${container_model_root}/${model_name}"
+  elif [[ -f "${module_dir}/models/${model_name}" ]]; then
+    model_exists=1
+    model_path="${container_dir}/models/${model_name}"
+  fi
+
+  # 统一生成 Compose 和 .env.docker，清空其他硬件目标的旧路径。
+  local -A sunrise5_env=()
+  local key
+  sunrise5_env[EASYAIOT_RUNTIME_TARGET]="sunrise5"
+  sunrise5_env[RUNTIME_SUNRISE5_BIN]="${container_dir}/${runtime_bin}"
+  sunrise5_env[RUNTIME_SUNRISE5_CONFIG_DIR]="${container_dir}/config"
+  sunrise5_env[RUNTIME_SUNRISE5_CLASSES_PATH]="${container_classes_path}"
+  sunrise5_env[RUNTIME_SUNRISE5_MODEL_PATH]="${model_path}"
+  sunrise5_env[RUNTIME_BIN]=""
+  sunrise5_env[RUNTIME_CONFIG_DIR]=""
+  sunrise5_env[USE_GPU]="false"
+  sunrise5_env[RUNTIME_PREFER_GPU]="false"
+  sunrise5_env[LD_LIBRARY_PATH]="${ld_path}"
+  _clear_other_hardware_env "$env_file" SUNRISE5
+  for key in "${!sunrise5_env[@]}"; do
+    _set_env_docker_kv_local "$env_file" "$key" "${sunrise5_env[$key]}"
+  done
+
+  local devices_block="" dev
+  local devices=(/dev/bpu /dev/vpu /dev/ion /dev/dri)
+  for dev in "${devices[@]}"; do
+    [[ -e "$dev" ]] || continue
+    devices_block+="      - ${dev}:${dev}"$'\n'
+  done
+  {
+    echo "# Auto-generated by VIDEO/scripts/ensure_runtime_cpp.sh — RUNTIME-SUNRISE5（RDK X5）硬件运行时挂载"
+    echo "services:"
+    echo "  video-service:"
+    if [[ -n "${EASYAIOT_RUNTIME_VIDEO_IMAGE:-}" ]]; then
+      echo "    image: ${EASYAIOT_RUNTIME_VIDEO_IMAGE}"
+    fi
+    echo "    volumes:"
+    echo "      - ${module_dir}:${container_dir}:ro"
+    echo "      - ${module_dir}/config:${container_dir}/config:rw"
+    if [[ "$runtime_bin" == build/RUNTIME && "$build_dir" != "$module_dir/build" ]]; then
+      echo "      - ${build_dir}:${container_dir}/build:ro"
+    fi
+    if [[ -n "$libs_dir" ]]; then
+      echo "      - ${libs_dir}:${container_lib_dir}:ro"
+    fi
+    if [[ -d "$host_model_dir" ]]; then
+      echo "      - ${host_model_dir}:${container_model_root}:ro"
+    fi
+    if [[ -n "$devices_block" ]]; then
+      echo "    devices:"
+      printf '%s' "$devices_block"
+    else
+      print_warning "未检测到 RDK X5 设备节点（/dev/bpu、/dev/vpu、/dev/ion、/dev/dri），容器内硬件任务将无法启动"
+    fi
+    echo "    environment:"
+    for key in "${!sunrise5_env[@]}"; do
+      if [[ "$key" == "RUNTIME_SUNRISE5_MODEL_PATH" && -z "$model_exists" ]]; then
+        continue
+      fi
+      echo "      - ${key}=${sunrise5_env[$key]}"
+    done
+    if [[ -z "$model_exists" ]]; then
+      print_warning "未找到 RDK X5 默认模型 ${model_name}；请上传 .bin 模型或配置 EASYAIOT_SUNRISE5_MODEL_DIR"
+    fi
+  } > "$override_file"
+  print_success "已配置 RUNTIME-SUNRISE5 容器挂载（target=sunrise5: $override_file）"
+}
+
+ensure_sunrise5_runtime() {
+  local module_name="RUNTIME-SUNRISE5"
+  local module_dir="${EASYAIOT_ROOT}/${module_name}"
+  local runtime_install="${module_dir}/install_linux.sh"
+  local build_dir="${EASYAIOT_SUNRISE5_BUILD_DIR:-$module_dir/build}"
+  local prefix="${EASYAIOT_SUNRISE5_INSTALL_DIR:-/opt/easyaiot/$module_name}"
+  if [[ -x "$build_dir/RUNTIME" || -x "$module_dir/bin/RUNTIME" || -x "$prefix/bin/RUNTIME" ||
+        "${EASYAIOT_RUNTIME_PREINSTALLED:-0}" == 1 || ! -f "$runtime_install" ]]; then
+    wire_sunrise5_override
+    return 0
+  fi
+  print_info "编译 ${module_name}（RDK X5：VPU 硬解 + BPU 推理 + VPU 硬编）..."
+  local rt_log="${EASYAIOT_ROOT}/.scripts/docker/logs/runtime_sunrise5_$(date +%Y%m%d_%H%M%S).log"
+  mkdir -p "$(dirname "$rt_log")" 2>/dev/null || true
+  print_info "${module_name} 编译日志: ${rt_log}"
+  if ! bash "$runtime_install" build 2>&1 | tee "$rt_log"; then
+    print_error "${module_name} 编译失败；不会回退到 ONNX/CPU/软件编解码"
+    print_error "完整日志: ${rt_log}"
+    tail -n 80 "$rt_log" 2>/dev/null | while IFS= read -r line; do print_error "  ${line}"; done || true
+    rm -f "${VIDEO_DIR}/.docker-compose.runtime.override.yaml"
+    if [[ "${EASYAIOT_RUNTIME_REQUIRED:-0}" == "1" ]]; then return 1; fi
+    return 0
+  fi
+  wire_sunrise5_override
+}
+
 ensure_ascend_runtime() {
   local target="$1" module_suffix env_suffix
   module_suffix="$(ascend_runtime_module_suffix "$target")" || {
@@ -1353,6 +1579,7 @@ ensure_runtime_cpp() {
     nvidia) ensure_nvidia_runtime; return 0 ;;
     amd|amd-npu) ensure_amd_runtime "$target"; return 0 ;;
     ascend310b|ascend310p|ascend300v|ascend300iduo) ensure_ascend_runtime "$target"; return ;;
+    sunrise5) ensure_sunrise5_runtime; return 0 ;;
     hi3519dv500|hi3516dv500) ensure_hisi_runtime "$target"; return 0 ;;
   esac
 

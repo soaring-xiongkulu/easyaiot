@@ -33,6 +33,7 @@
 #   bm1684 / bm1688 [子命令] - Sophon 硬件运行时独立部署（不启动其他模块）
 #   nvidia [子命令] - RUNTIME-NVIDIA 盒子独立部署（不启动其他模块）
 #   ascend310b / ascend310p / ascend300v / ascend300iduo [子命令] - 部署对应芯片的昇腾运行时
+#   sunrise5 [子命令] - RUNTIME-SUNRISE5 盒子独立部署（地瓜 RDK X5，别名 rdk-x5）
 #   mobile [子命令] - 移动端 APP 三端打包（Android/iOS/HarmonyOS）：status|build|bump|artifacts|clean（委托 .scripts/docker/mobile.sh）
 #   runtime|runtime-integrated - 兼容别名：等价于 install 中选择「云边一体形态」
 #   build-runtime-cpp [target] - RUNTIME C++ 离线包矩阵构建（容器内按 OS 编译，与 COMPILE 对齐）
@@ -57,6 +58,9 @@
 # NVIDIA 盒子独立部署：
 #   cp RUNTIME-NVIDIA/config/config.example.ini ./nvidia-gate-a.ini
 #   ./install_linux.sh nvidia install ./nvidia-gate-a.ini gate-a
+# 地瓜 RDK X5（Sunrise 5）盒子独立部署：
+#   cp RUNTIME-SUNRISE5/config/standalone.tasks.example.json ./sunrise5.tasks.json
+#   ./install_linux.sh sunrise5 install ./sunrise5.tasks.json
 # ============================================
 
 set -e
@@ -2312,6 +2316,7 @@ show_help() {
     echo "  ascend310p [子命令] [参数] - 昇腾 310P 独立部署"
     echo "  ascend300v [子命令] [参数] - Atlas 300V 独立部署（共用 RUNTIME-ASCEND-310P）"
     echo "  ascend300iduo [子命令] [参数] - 昇腾 300I DUO 独立部署"
+    echo "  sunrise5 [子命令] [参数] - 地瓜 RDK X5 独立部署（别名 rdk-x5 / rdkx5 / runtime-sunrise5）"
     echo "  mobile [子命令] - 移动端 APP 三端打包管理（委托 .scripts/docker/mobile.sh）"
     echo "  build-runtime-cpp [target|--all|--compile-target NAME] - RUNTIME C++ 离线包矩阵构建"
     echo "  preflight-runtime-cpp [--node N | os_family [arch]] - 分发前预检本地 tarball"
@@ -2347,6 +2352,12 @@ show_help() {
     echo "  start | stop | restart | status | remove（这些命令后跟任务名）| clean"
     echo "  每路 RTSP 一个受监管任务；每份配置可绑定一个或多个 TensorRT engine"
     echo "  只部署 RUNTIME-NVIDIA；缺少 NVDEC/CUDA/TensorRT 时直接失败，不回退 CPU"
+    echo ""
+    echo "地瓜 RDK X5（Sunrise 5）子命令（./install_linux.sh sunrise5 <子命令>）:"
+    echo "  preflight | deps | build | install-bin | test-deps"
+    echo "  config-check <清单.json> | probe <清单.json> | install <清单.json> | update <清单.json>"
+    echo "  list | start | stop | restart | status | logs | verify [任务ID] | uninstall"
+    echo "  只部署 RUNTIME-SUNRISE5；仅支持 realtime 实时视频任务"
     echo ""
     echo "移动端子命令（./install_linux.sh mobile <子命令>，详见 MOBILE.md）:"
     echo "  status | build <android|ios|harmonyos|all> [prod|test|dev] [--skip-native]"
@@ -2710,6 +2721,9 @@ main() {
             ;;
         ascend300iduo|ascend-300iduo|ascend-300i-duo|ascend300i|runtime-ascend-300i-duo|runtime-ascend-300iduo|atlas300i-duo|atlas-300i-duo|atlas300iduo)
             bash "${PROJECT_ROOT}/RUNTIME-ASCEND-300I-DUO/install_linux.sh" "${@:2}"
+            ;;
+        sunrise5|runtime-sunrise5|rdk-x5|rdkx5|rdk_x5|sunrise-5|d-robotics-x5)
+            bash "${PROJECT_ROOT}/RUNTIME-SUNRISE5/install_linux.sh" "${@:2}"
             ;;
         ascend|runtime-ascend|ascend-runtime)
             source "${PROJECT_ROOT}/VIDEO/scripts/detect_ascend_target.sh"
