@@ -67,13 +67,23 @@ _ASCEND_RUNTIME_IDENTITIES = {
     RUNTIME_TARGET_ASCEND_300I_DUO: ('RUNTIME-ASCEND-300I-DUO', 'RUNTIME_ASCEND_300I_DUO'),
 }
 _LEGACY_ASCEND_TARGET = 'ascend'
+RUNTIME_TARGET_HI3519DV500 = 'hi3519dv500'
+RUNTIME_TARGET_HI3516DV500 = 'hi3516dv500'
+HISI_RUNTIME_TARGETS = (RUNTIME_TARGET_HI3519DV500, RUNTIME_TARGET_HI3516DV500)
+_HISI_RUNTIME_IDENTITIES = {
+    RUNTIME_TARGET_HI3519DV500: ('RUNTIME-HI3519DV500', 'RUNTIME_HI3519DV500'),
+    RUNTIME_TARGET_HI3516DV500: ('RUNTIME-HI3516DV500', 'RUNTIME_HI3516DV500'),
+}
+_LEGACY_HISI_TARGET = 'hisi'
 HARDWARE_RUNTIME_TARGETS = (
     *ROCKCHIP_RUNTIME_TARGETS, *SOPHON_RUNTIME_TARGETS, RUNTIME_TARGET_NVIDIA,
-    *AMD_RUNTIME_TARGETS, *ASCEND_RUNTIME_TARGETS,
+    *AMD_RUNTIME_TARGETS, *ASCEND_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS,
 )
 REALTIME_ONLY_RUNTIME_TARGETS = (
     *SOPHON_RUNTIME_TARGETS, RUNTIME_TARGET_NVIDIA, *AMD_RUNTIME_TARGETS, *ASCEND_RUNTIME_TARGETS,
+    *HISI_RUNTIME_TARGETS,
 )
+LABELLED_RUNTIME_TARGETS = (*ASCEND_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS)
 _ASCEND_SOC = re.compile(r'\b(?:ascend[\s_-]*)?(310[bp])[0-9]*\b', re.IGNORECASE)
 _ASCEND_ATLAS_300V = re.compile(r'\bAtlas\s*300V\b', re.IGNORECASE)
 _ASCEND_ATLAS_300I_DUO = re.compile(r'\bAtlas\s*300I\s*Duo\b', re.IGNORECASE)
@@ -151,6 +161,22 @@ _RUNTIME_TARGET_ALIASES = {
     'atlas300iduo': RUNTIME_TARGET_ASCEND_300I_DUO,
     'atlas-300iduo': RUNTIME_TARGET_ASCEND_300I_DUO,
     'atlas-300i-duo': RUNTIME_TARGET_ASCEND_300I_DUO,
+    'hisi': _LEGACY_HISI_TARGET,
+    'hisilicon': _LEGACY_HISI_TARGET,
+    'runtime-hisi': _LEGACY_HISI_TARGET,
+    'svp': _LEGACY_HISI_TARGET,
+    'hi3519dv500': RUNTIME_TARGET_HI3519DV500,
+    'hi3519': RUNTIME_TARGET_HI3519DV500,
+    'hi3519dv500-svp': RUNTIME_TARGET_HI3519DV500,
+    'runtime-hi3519dv500': RUNTIME_TARGET_HI3519DV500,
+    'hisi-hi3519dv500': RUNTIME_TARGET_HI3519DV500,
+    'hisilicon-hi3519dv500': RUNTIME_TARGET_HI3519DV500,
+    'hi3516dv500': RUNTIME_TARGET_HI3516DV500,
+    'hi3516': RUNTIME_TARGET_HI3516DV500,
+    'hi3516dv500-svp': RUNTIME_TARGET_HI3516DV500,
+    'runtime-hi3516dv500': RUNTIME_TARGET_HI3516DV500,
+    'hisi-hi3516dv500': RUNTIME_TARGET_HI3516DV500,
+    'hisilicon-hi3516dv500': RUNTIME_TARGET_HI3516DV500,
     'generic': RUNTIME_TARGET_GENERIC,
     'runtime': RUNTIME_TARGET_GENERIC,
     'onnx': RUNTIME_TARGET_GENERIC,
@@ -162,7 +188,10 @@ _RUNTIME_TARGET_ALIASES = {
 def _repo_root() -> Path:
     """Best-effort monorepo root (host) or VIDEO parent."""
     video_root = Path(__file__).resolve().parents[2]
-    modules = ('RUNTIME', 'RUNTIME-AMD-GPU', 'RUNTIME-AMD-NPU')
+    modules = (
+        'RUNTIME', 'RUNTIME-AMD-GPU', 'RUNTIME-AMD-NPU',
+        'RUNTIME-HI3519DV500', 'RUNTIME-HI3516DV500',
+    )
     if any((video_root.parent / module).is_dir() for module in modules):
         return video_root.parent
     # Docker/独立安装目录可以只包含选中的芯片模块。
@@ -255,6 +284,23 @@ def _host_is_amd() -> bool:
     return False
 
 
+def _host_hisi_targets() -> FrozenSet[str]:
+    found = set()
+    for path in _HOST_CHIP_PROBE_PATHS:
+        try:
+            text = (
+                Path(path).read_bytes().decode('ascii', errors='ignore')
+                .lower().replace('\x00', ' ')
+            )
+        except OSError:
+            continue
+        if 'hi3519dv500' in text:
+            found.add(RUNTIME_TARGET_HI3519DV500)
+        if 'hi3516dv500' in text:
+            found.add(RUNTIME_TARGET_HI3516DV500)
+    return frozenset(found)
+
+
 def _host_ascend_atlas_targets(smi: str) -> FrozenSet[str]:
     """300V(Ascend310P4) / 300I Duo(Ascend310P3) 同属 310P 系列，需按 NPU 产品类型区分，且 NPU ID 不一定是 0。"""
     try:
@@ -343,7 +389,7 @@ def parse_runtime_target(value) -> str:
     target = _runtime_target_alias(raw)
     if target is None:
         raise ValueError(
-            f'不支持的芯片算法运行时: {value}。可选: auto / rk3568 / rk3576 / rk3588 / bm1684 / bm1688 / nvidia / amd / amd-npu / ascend310b / ascend310p / ascend300v / ascend300iduo / generic'
+            f'不支持的芯片算法运行时: {value}。可选: auto / rk3568 / rk3576 / rk3588 / bm1684 / bm1688 / nvidia / amd / amd-npu / ascend310b / ascend310p / ascend300v / ascend300iduo / hi3519dv500 / hi3516dv500 / generic'
         )
     return target
 
@@ -366,6 +412,10 @@ def resolve_runtime_target(task: Optional[AlgorithmTask] = None, requested: Opti
         configured = normalize_runtime_target(os.getenv('EASYAIOT_RUNTIME_TARGET') or os.getenv('RUNTIME_TARGET'))
         if target == RUNTIME_TARGET_AUTO or configured in ASCEND_RUNTIME_TARGETS:
             target = configured
+    if target in (RUNTIME_TARGET_AUTO, _LEGACY_HISI_TARGET):
+        configured = normalize_runtime_target(os.getenv('EASYAIOT_RUNTIME_TARGET') or os.getenv('RUNTIME_TARGET'))
+        if target == _LEGACY_HISI_TARGET and configured in HISI_RUNTIME_TARGETS:
+            target = configured
     if target == RUNTIME_TARGET_AUTO:
         if _host_is_rockchip(RUNTIME_TARGET_RK3568):
             return RUNTIME_TARGET_RK3568
@@ -384,6 +434,11 @@ def resolve_runtime_target(task: Optional[AlgorithmTask] = None, requested: Opti
             if not (root / 'RUNTIME-AMD-GPU').is_dir() and (root / 'RUNTIME-AMD-NPU').is_dir():
                 return RUNTIME_TARGET_AMD_NPU
             return RUNTIME_TARGET_AMD
+        hisi = _host_hisi_targets()
+        if len(hisi) == 1:
+            return next(iter(hisi))
+        if len(hisi) > 1:
+            raise ValueError('检测到两种海思芯片，请明确选择 hi3519dv500 或 hi3516dv500')
     if target in (RUNTIME_TARGET_AUTO, _LEGACY_ASCEND_TARGET):
         detected = _host_ascend_targets()
         if len(detected) == 1:
@@ -391,6 +446,13 @@ def resolve_runtime_target(task: Optional[AlgorithmTask] = None, requested: Opti
         if detected or target == _LEGACY_ASCEND_TARGET:
             raise ValueError('请明确选择昇腾运行时 ascend310b、ascend310p、ascend300v 或 ascend300iduo')
         return RUNTIME_TARGET_GENERIC
+    if target == _LEGACY_HISI_TARGET:
+        hisi = _host_hisi_targets()
+        if len(hisi) == 1:
+            return next(iter(hisi))
+        if len(hisi) > 1:
+            raise ValueError('检测到两种海思芯片，请明确选择 hi3519dv500 或 hi3516dv500')
+        raise ValueError('请明确选择海思运行时 hi3519dv500 或 hi3516dv500')
     return target
 
 
@@ -400,6 +462,8 @@ def resolve_placement_runtime_target(requested: Optional[str], schedule_policy: 
         return resolve_runtime_target(requested=target)
     if target == _LEGACY_ASCEND_TARGET:
         raise ValueError('请为远程节点明确选择昇腾运行时 ascend310b、ascend310p、ascend300v 或 ascend300iduo')
+    if target == _LEGACY_HISI_TARGET:
+        raise ValueError('请明确选择海思运行时 hi3519dv500 或 hi3516dv500')
     # 自动调度的节点池采用通用 RUNTIME。芯片任务需要明确选择目标节点。
     return RUNTIME_TARGET_GENERIC if target == RUNTIME_TARGET_AUTO else target
 
@@ -459,6 +523,8 @@ def runtime_module_name(target: Optional[str] = None) -> str:
         return 'RUNTIME-AMD-NPU'
     if resolved in ASCEND_RUNTIME_TARGETS:
         return _ASCEND_RUNTIME_IDENTITIES[resolved][0]
+    if resolved in HISI_RUNTIME_TARGETS:
+        return _HISI_RUNTIME_IDENTITIES[resolved][0]
     return 'RUNTIME'
 
 
@@ -480,6 +546,14 @@ def _ascend_env_prefix(target: str) -> str:
     if identity:
         return identity[1]
     return f'RUNTIME_ASCEND_{target[-4:].upper()}'
+
+
+def _hisi_env_prefix(target: str) -> str:
+    return _HISI_RUNTIME_IDENTITIES[target][1]
+
+
+def _hisi_install_dir_env_key(target: str) -> str:
+    return f'{_hisi_env_prefix(target).replace("RUNTIME_", "EASYAIOT_", 1)}_INSTALL_DIR'
 
 
 _ASCEND_300I_DUO_DEFAULT_DEVICE_COUNT = 2
@@ -530,6 +604,8 @@ def runtime_bin_env_key(target: Optional[str] = None) -> str:
         return 'RUNTIME_AMD_NPU_BIN'
     if resolved in ASCEND_RUNTIME_TARGETS:
         return f'{_ascend_env_prefix(resolved)}_BIN'
+    if resolved in HISI_RUNTIME_TARGETS:
+        return f'{_hisi_env_prefix(resolved)}_BIN'
     return 'RUNTIME_BIN'
 
 
@@ -557,6 +633,10 @@ def _remember_runtime_bin(target: str, bin_path: str) -> None:
         shared = (os.environ.get('RUNTIME_BIN') or '').strip()
         if shared and 'RUNTIME-AMD-NPU' in shared:
             os.environ.setdefault('RUNTIME_AMD_NPU_BIN', shared)
+    elif target in HISI_RUNTIME_TARGETS:
+        shared = (os.environ.get('RUNTIME_BIN') or '').strip()
+        if shared and runtime_module_name(target) in shared:
+            os.environ.setdefault(key, shared)
 
 
 def remote_runtime_bin(target: Optional[str] = None) -> str:
@@ -634,6 +714,12 @@ def remote_runtime_library_path(target: Optional[str] = None) -> str:
         )
     if resolved in ASCEND_RUNTIME_TARGETS:
         return f'/opt/easyaiot/{runtime_module_name(resolved)}/lib:/usr/lib/aarch64-linux-gnu'
+    if resolved in HISI_RUNTIME_TARGETS:
+        return (
+            f'/opt/easyaiot/{runtime_module_name(resolved)}/lib:'
+            '/opt/easyaiot/hisi-deps:/opt/easyaiot/hisi-deps/lib:'
+            '/usr/lib/aarch64-linux-gnu'
+        )
     return REMOTE_RUNTIME_LD_LIBRARY_PATH
 
 
@@ -649,6 +735,18 @@ def _amd_container_paths_active(target: str) -> bool:
     return bool(_running_in_docker() and os.getenv(runtime_bin_env_key(target)))
 
 
+def _hisi_container_paths_active(target: str) -> bool:
+    return bool(_running_in_docker() and os.getenv(runtime_bin_env_key(target)))
+
+
+def _container_paths_active(target: str) -> bool:
+    if target in AMD_RUNTIME_TARGETS:
+        return _amd_container_paths_active(target)
+    if target in HISI_RUNTIME_TARGETS:
+        return _hisi_container_paths_active(target)
+    return False
+
+
 def _runtime_auto_install_enabled() -> bool:
     if (os.getenv('EASYAIOT_RUNTIME_SKIP') or '').strip() == '1':
         return False
@@ -659,7 +757,7 @@ def _runtime_auto_install_enabled() -> bool:
 def apply_runtime_deploy_env(target: Optional[str] = None) -> None:
     """把目标运行时 deploy.env 合并进当前进程（不覆盖显式变量）。"""
     resolved = resolve_runtime_target(None, target)
-    if resolved in AMD_RUNTIME_TARGETS and _amd_container_paths_active(resolved):
+    if _container_paths_active(resolved):
         return
     deploy_env = _repo_root() / _runtime_module_name(resolved) / 'deploy.env'
     if not deploy_env.is_file():
@@ -674,7 +772,7 @@ def apply_runtime_deploy_env(target: Optional[str] = None) -> None:
             value = value.strip().strip('"').strip("'")
             if not key:
                 continue
-            if resolved in AMD_RUNTIME_TARGETS and key in ('LD_LIBRARY_PATH', 'EASYAIOT_RUNTIME_TARGET'):
+            if resolved in (*AMD_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS) and key in ('LD_LIBRARY_PATH', 'EASYAIOT_RUNTIME_TARGET'):
                 # 每个任务单独选择推理库和目标。
                 continue
             if key in os.environ and str(os.environ.get(key) or '').strip():
@@ -722,6 +820,10 @@ def resolve_runtime_bin(task: Optional[AlgorithmTask] = None, *, runtime_target:
             shared_bin = (os.getenv('RUNTIME_BIN') or '').strip()
             if 'RUNTIME-AMD-NPU' in shared_bin:
                 env_bin = shared_bin
+    if not env_bin and target in HISI_RUNTIME_TARGETS:
+        shared_bin = (os.getenv('RUNTIME_BIN') or '').strip()
+        if runtime_module_name(target) in shared_bin:
+            env_bin = shared_bin
     if env_bin and target in AMD_RUNTIME_TARGETS and not _matches_amd_module(env_bin, target):
         env_bin = ''
     if env_bin and os.path.isfile(env_bin) and os.access(env_bin, os.X_OK):
@@ -748,6 +850,11 @@ def resolve_runtime_bin(task: Optional[AlgorithmTask] = None, *, runtime_target:
             Path('/opt/easyaiot/RUNTIME-AMD/build/RUNTIME'),
             root / 'RUNTIME-AMD' / 'build' / 'RUNTIME',
         ])
+    if target in HISI_RUNTIME_TARGETS:
+        prefix = os.getenv(_hisi_install_dir_env_key(target)) or os.getenv('EASYAIOT_HISI_INSTALL_DIR')
+        if prefix:
+            candidates[0] = Path(prefix) / 'bin' / 'RUNTIME'
+        candidates.append(root / module / 'bin' / 'RUNTIME')
     for path in candidates:
         if path.is_file() and os.access(path, os.X_OK):
             return str(path)
@@ -755,7 +862,7 @@ def resolve_runtime_bin(task: Optional[AlgorithmTask] = None, *, runtime_target:
 
 
 def runtime_launch_command(runtime_bin: str, ini_path: str, target: str) -> List[str]:
-    if target in AMD_RUNTIME_TARGETS and not _amd_container_paths_active(target):
+    if target in (*AMD_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS) and not _container_paths_active(target):
         # 宿主机从安装目录或模块自己的 deps 加载依赖。
         module_dir = Path(runtime_bin).parent.parent
         env_file = module_dir / 'env.sh'
@@ -875,7 +982,7 @@ def try_auto_build_runtime(*, reason: str = '', runtime_target: Optional[str] = 
 
         _remember_runtime_bin(target, ready)
         lib = runtime_library_path_env(target)
-        if lib and target not in AMD_RUNTIME_TARGETS:
+        if lib and target not in (*AMD_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS):
             os.environ['LD_LIBRARY_PATH'] = lib
         logger.info('%s 自动编译完成: %s', module, ready)
         print(f'[VIDEO] {module} 就绪: {ready}', flush=True)
@@ -891,7 +998,7 @@ def ensure_runtime_on_video_startup() -> None:
     if existing:
         _remember_runtime_bin(target, existing)
         lib = runtime_library_path_env(target)
-        if lib and target not in AMD_RUNTIME_TARGETS:
+        if lib and target not in (*AMD_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS):
             os.environ['LD_LIBRARY_PATH'] = lib
         logger.info('%s 已就绪: %s', module, existing)
         return
@@ -2003,6 +2110,46 @@ def _resolve_ascend_models_with_ids(task: AlgorithmTask, target: str) -> List[Tu
     return resolved
 
 
+def _resolve_hisi_model(
+    model_id: int, model_dir: Path, target: str = RUNTIME_TARGET_HI3519DV500,
+) -> Tuple[str, str]:
+    from app.services.runtime_placement_service import resolve_local_native_model
+
+    resolved = resolve_local_native_model(model_id, target, model_dir)
+    if resolved:
+        return resolved
+    raise ValueError(f'海思模型 {model_id} 不可用，请登记与设备型号匹配的 SVP ATC .om 模型和类别标签')
+
+
+def _resolve_hisi_models_with_ids(task: AlgorithmTask, target: str) -> List[Tuple[int, str, str]]:
+    raw = getattr(task, 'model_ids', None)
+    validate_runtime_model_contract(target, raw)
+    model_ids = json.loads(raw) if isinstance(raw, str) else raw
+    module_name = runtime_module_name(target)
+    module = _repo_root() / module_name
+    if not module.is_dir():
+        module = Path('/opt/easyaiot') / module_name
+    key = _hisi_env_prefix(target)
+    resolved = []
+    for value in model_ids:
+        model_id = int(value)
+        if model_id == -2:
+            model = Path(os.getenv(f'{key}_MODEL_PATH') or module / 'models' / 'yolov8n.om')
+            names = Path(os.getenv(f'{key}_CLASSES_PATH') or module / 'models' / 'coco.names')
+            if model.suffix != '.om' or not model.is_file() or not model.stat().st_size:
+                raise ValueError(f'请先为 {module_name} 转换内置 YOLOv8n 的 SVP OM 模型，或配置 {key}_MODEL_PATH')
+            if not names.is_file() or not names.stat().st_size:
+                raise ValueError(f'内置海思模型缺少类别文件，请检查 {key}_CLASSES_PATH')
+            resolved.append((model_id, str(model.resolve()), str(names.resolve())))
+        else:
+            model_dir = _resolve_custom_model_dir(model_id, prefer_cluster=False)
+            if model_dir is None:
+                raise ValueError(f'无法定位海思模型 {model_id} 的本地模型目录')
+            model_path, names_path = _resolve_hisi_model(model_id, model_dir, target)
+            resolved.append((model_id, str(Path(model_path).resolve()), str(Path(names_path).resolve())))
+    return resolved
+
+
 def _resolve_model_paths(task: AlgorithmTask, prefer_cluster: bool = False) -> List[Tuple[str, str]]:
     """兼容旧调用方，仅返回模型文件和类别文件；业务模型 ID 由生成器单独透传。"""
     return [
@@ -2066,6 +2213,12 @@ def runtime_config_dir(target: Optional[str] = None) -> Path:
                 env_dir = shared
     elif resolved in ASCEND_RUNTIME_TARGETS:
         env_dir = (os.getenv(f'{_ascend_env_prefix(resolved)}_CONFIG_DIR') or '').strip()
+    elif resolved in HISI_RUNTIME_TARGETS:
+        env_dir = (os.getenv(f'{_hisi_env_prefix(resolved)}_CONFIG_DIR') or '').strip()
+        if not env_dir:
+            shared = (os.getenv('RUNTIME_CONFIG_DIR') or '').strip()
+            if shared and module in shared:
+                env_dir = shared
     else:
         env_dir = (os.getenv('RUNTIME_CONFIG_DIR') or '').strip()
 
@@ -2393,6 +2546,35 @@ bitrate_kbps={amd_bitrate_kbps}
 gop={amd_gop}
 draw_overlay=true
 """
+    elif runtime_target in HISI_RUNTIME_TARGETS:
+        hisi_infer_streams = _int_env('RUNTIME_HISI_INFER_STREAMS', 1)
+        hisi_output_width = _int_env('RUNTIME_HISI_OUTPUT_WIDTH', 1280, 2, 8192) & ~1
+        hisi_output_height = _int_env('RUNTIME_HISI_OUTPUT_HEIGHT', 720, 2, 8192) & ~1
+        hisi_bitrate_kbps = _int_env('RUNTIME_HISI_BITRATE_KBPS', 3500, 100, 100000)
+        hisi_gop = _int_env('RUNTIME_HISI_GOP', 50, 1, 1000)
+        ai_runtime_block = f"""threads={hisi_infer_streams}
+frame_skip={frame_skip}"""
+        hardware_block = f"""
+[hisi]
+device_id={gpu_device_id}
+infer_streams={hisi_infer_streams}
+decoder_surfaces=16
+decode_queue_depth=8
+infer_queue_depth=4
+result_queue_depth=64
+encode_queue_depth=4
+preallocate=true
+require_vdec=true
+require_svp=true
+require_venc=true
+encoder=h264_venc
+decoder=h264_vdec,hevc_vdec
+output_width={hisi_output_width}
+output_height={hisi_output_height}
+bitrate_kbps={hisi_bitrate_kbps}
+gop={hisi_gop}
+draw_overlay=true
+"""
     else:
         ai_runtime_block = f"""threads=2
 frame_skip={frame_skip}
@@ -2605,6 +2787,8 @@ def generate_runtime_inis(
             models = _resolve_amd_models_with_ids(
                 task, prefer_cluster=prefer_cluster_model, runtime_target=runtime_target,
             )
+        elif runtime_target in HISI_RUNTIME_TARGETS:
+            models = _resolve_hisi_models_with_ids(task, runtime_target)
         else:
             models = _resolve_ascend_models_with_ids(task, runtime_target)
     else:
@@ -3109,7 +3293,7 @@ def _deploy_env_library_paths(target: Optional[str] = None) -> List[str]:
     resolved = resolve_runtime_target(None, target)
     module = _runtime_module_name(resolved)
     deploy_env = _repo_root() / module / 'deploy.env'
-    if not deploy_env.is_file() and resolved in AMD_RUNTIME_TARGETS:
+    if not deploy_env.is_file() and resolved in (*AMD_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS):
         deploy_env = _repo_root() / module / 'env.sh'
         if not deploy_env.is_file():
             deploy_env = Path(remote_runtime_work_dir(resolved)) / 'env.sh'
@@ -3170,7 +3354,7 @@ def runtime_library_path_env(target: Optional[str] = None) -> str:
     resolved = resolve_runtime_target(None, target)
     apply_runtime_deploy_env(resolved)
     parts: List[str] = []
-    if resolved in (*ROCKCHIP_RUNTIME_TARGETS, *SOPHON_RUNTIME_TARGETS, *ASCEND_RUNTIME_TARGETS):
+    if resolved in (*ROCKCHIP_RUNTIME_TARGETS, *SOPHON_RUNTIME_TARGETS, *ASCEND_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS):
         parts.extend(_deploy_env_library_paths(resolved))
         module = _runtime_module_name(resolved)
         for lib_dir in (
@@ -3178,6 +3362,11 @@ def runtime_library_path_env(target: Optional[str] = None) -> str:
             str(_repo_root() / module / 'lib'),
         ):
             if os.path.isdir(lib_dir):
+                parts.append(lib_dir)
+        if resolved in HISI_RUNTIME_TARGETS:
+            for lib_dir in ('/opt/easyaiot/hisi-deps', '/opt/easyaiot/hisi-deps/lib'):
+                if not os.path.isdir(lib_dir):
+                    continue
                 parts.append(lib_dir)
         existing = (os.getenv('LD_LIBRARY_PATH') or '').strip()
         for segment in existing.split(':'):
