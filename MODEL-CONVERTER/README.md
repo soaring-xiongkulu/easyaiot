@@ -13,6 +13,8 @@
 | `ascend310p` | 支持昇腾 310P1（SoC `Ascend310P1`）的 CANN Toolkit / ATC | 含 NV12 AIPP、FP32 输出的 `.om` |
 | `ascend300v` | 支持目标 Atlas 300V（SoC `Ascend310P4`）的 CANN Toolkit / ATC | 含 NV12 AIPP、FP32 输出的 `.om` |
 | `ascend300iduo` | 支持目标 Atlas 300I Duo（SoC `Ascend310P3`）的 CANN Toolkit / ATC | 含 NV12 AIPP、FP32 输出的 `.om` |
+| `hi3519dv500` | 海思 SVP ATC（SoC `Hi3519DV500`） | 含 YUV420SP AIPP、SVP RPN 后处理的 INT8 `.om`，任务需提供 JPEG/PNG 校准样本 |
+| `hi3516dv500` | 海思 SVP ATC（SoC `Hi3516DV500`） | 含 YUV420SP AIPP、SVP RPN 后处理的 INT8 `.om`，任务需提供 JPEG/PNG 校准样本 |
 | `nvidia` | 对应部署 GPU 和版本的 TensorRT / CUDA | 静态 FP16 `.engine` |
 | `openvino` | Intel OpenVINO，PT 导出环境同时需 Ultralytics 与 PyTorch | FP32 IR 目录，下载为 ZIP |
 
@@ -35,6 +37,8 @@ export MODEL_CONVERTER_SOC=Ascend310B4
 ```
 
 Atlas 300V 的 SoC 为 `Ascend310P4`，构建 `ascend300v` 时设置 `export MODEL_CONVERTER_SOC=Ascend310P4`，转换脚本复用 `RUNTIME-ASCEND-310P` 的 ATC 配置。
+
+海思 Hi3519DV500 和 Hi3516DV500 共用一套 ATC 工具链，`env.sh` 可通过 `SVP_ATC_ROOT` 指向 CANN/SVP ATC 目录（默认依次查找 `/opt/easyaiot/svp-atc/x86_64-linux`、`~/edusight/canntoolkit/x86_64-linux`）。转换时模块会把通用 YOLO ONNX 改写为 SVP RPN 图，再按目标 SoC 编译 INT8 `.om`。
 
 BM1684 和 BM1688 可以分别在各自的 `env.sh` 中激活匹配的 TPU-MLIR 环境。NVIDIA 的 `env.sh` 应提供与部署节点匹配的 `trtexec` 和 GPU，使用 `CUDA_VISIBLE_DEVICES` 选择构建卡。RK3568、RK3576、RK3588 和 OpenVINO 可通过 `PATH` 指向各自的 Python 虚拟环境。OpenVINO 从 ONNX 转换时还需要 `onnx` 和 `PyYAML`。
 

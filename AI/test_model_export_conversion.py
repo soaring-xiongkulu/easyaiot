@@ -42,7 +42,7 @@ class ExportJobTest(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertEqual(
                 {item["target"] for item in response.json["data"]},
-                {"onnx", "openvino", "rk3568", "rk3576", "rk3588", "bm1684", "bm1688", "ascend310b", "ascend310p", "ascend300v", "ascend300iduo", "nvidia"},
+                {"onnx", "openvino", "rk3568", "rk3576", "rk3588", "bm1684", "bm1688", "ascend310b", "ascend310p", "ascend300v", "ascend300iduo", "hi3519dv500", "hi3516dv500", "nvidia"},
             )
             invoke.assert_not_called()
 
@@ -85,6 +85,18 @@ class ExportJobTest(unittest.TestCase):
         self.assertEqual(record.status, "COMPLETED")
         self.assertTrue(record.minio_path.endswith(".rknn"))
         self.assertEqual(list(self.root.glob("job-*")), [])
+
+    def test_hisi_svp_requires_calibration_and_keeps_its_chip_target(self):
+        self.assertEqual(self.run_job("hi3519dv500").status_code, 400)
+        image = io.BytesIO()
+        Image.new("RGB", (32, 32)).save(image, format="PNG")
+        image.seek(0)
+        response = self.run_job("hi3516dv500", {"calibration": (image, "calibration.png")})
+        self.assertEqual(response.status_code, 202)
+        record = db.session.get(ExportRecord, response.json["data"]["export_id"])
+        self.assertEqual(record.status, "COMPLETED")
+        self.assertEqual(record.format, "hi3516dv500")
+        self.assertTrue(record.minio_path.endswith(".om"))
 
     def test_openvino_directory_can_round_trip_in_local_storage(self):
         model_dir = self.root / "openvino"
@@ -162,7 +174,7 @@ class ExportJobTest(unittest.TestCase):
                 raise conversion.ConverterError(compiler_error)
             metadata = json.loads((job / "job.json").read_text())
             self.assertEqual(metadata["target"], chip)
-            if chip in ("rk3568", "rk3576", "rk3588"):
+            if chip in ("rk3568", "rk3576", "rk3588", "hi3519dv500", "hi3516dv500"):
                 self.assertEqual([file.name for file in (job / "calibration").iterdir()], ["000.png"])
             (job / f"model{conversion.TARGETS[chip][1]}").write_bytes(b"converted model")
 

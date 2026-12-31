@@ -39,6 +39,8 @@ HARDWARE_MODELS = {
     'ascend310p': HardwareModel(('.om',), ('model_path',)),
     'ascend300v': HardwareModel(('.om',), ('model_path',)),
     'ascend300iduo': HardwareModel(('.om',), ('model_path',)),
+    'hi3519dv500': HardwareModel(('.om',), ('model_path',)),
+    'hi3516dv500': HardwareModel(('.om',), ('model_path',)),
 }
 
 
@@ -235,7 +237,7 @@ def _local_model_exists(model_id, target, *, allow_cached_export=False):
     directory = config._resolve_custom_model_dir(model_id, prefer_cluster=False)
     if allow_cached_export and _cached_export(directory, target):
         return True
-    return any(target not in config.ASCEND_RUNTIME_TARGETS or _local_labels(path)
+    return any(target not in config.LABELLED_RUNTIME_TARGETS or _local_labels(path)
                for path in local_cached_models(directory, target))
 
 
@@ -259,12 +261,12 @@ def model_availability(target, model_ids, *, node_id=None, check=None):
         record = config._fetch_model_record(model_id) or {}
         exported = exported_artifact(record, target)
         cached = _remote_cached_model(check or {}, model_id, target)
-        if not exported and ((cached and (cached[1] or target not in config.ASCEND_RUNTIME_TARGETS)) or (
+        if not exported and ((cached and (cached[1] or target not in config.LABELLED_RUNTIME_TARGETS)) or (
             not node_id and _local_model_exists(model_id, target, allow_cached_export='runtime_artifacts' not in record)
         )):
             result[model_id] = 'cached'
             continue
-        has_labels = target not in config.ASCEND_RUNTIME_TARGETS or config._record_class_names(record)
+        has_labels = target not in config.LABELLED_RUNTIME_TARGETS or config._record_class_names(record)
         registered = any(
             (keys and has_labels) or (
                 not node_id and Path(ref).is_absolute() and Path(ref).is_file() and
@@ -304,15 +306,15 @@ def _remote_models(target, model_ids, check):
     for model_id in model_ids:
         record = (config._fetch_model_record(model_id) or {}) if model_id > 0 else {}
         cached = _remote_cached_model(check, model_id, target)
-        if not exported_artifact(record, target) and cached and (cached[1] or target not in config.ASCEND_RUNTIME_TARGETS):
+        if not exported_artifact(record, target) and cached and (cached[1] or target not in config.LABELLED_RUNTIME_TARGETS):
             weight, labels = cached
             models.append((model_id, weight, labels or module_labels))
             continue
         if model_id == -2:
             raise ValueError(f'目标节点缺少 {config.runtime_module_name(target)} 的内置模型或类别文件')
         labels = config._record_class_names(record)
-        if target in config.ASCEND_RUNTIME_TARGETS and not labels:
-            raise ValueError(f'昇腾模型 {model_id} 缺少按训练索引登记的类别标签')
+        if target in config.LABELLED_RUNTIME_TARGETS and not labels:
+            raise ValueError(f'{config.runtime_module_name(target)} 模型 {model_id} 缺少按训练索引登记的类别标签')
         for ref, suffix, keys in registered_artifacts(record, target):
             if not keys:
                 continue
@@ -365,6 +367,11 @@ def remote_runtime_command(runtime_bin, ini_paths, target, models=None):
                 if target == config.RUNTIME_TARGET_AMD
                 else '/etc/easyaiot/runtime-amd-npu/runtime.env'
             )
+            checks.append(
+                f'if [ -r {shlex.quote(installed_env)} ]; then set -a; source {shlex.quote(installed_env)}; set +a; fi'
+            )
+        elif target in config.HISI_RUNTIME_TARGETS:
+            installed_env = f'/etc/easyaiot/runtime-{target}/runtime.env'
             checks.append(
                 f'if [ -r {shlex.quote(installed_env)} ]; then set -a; source {shlex.quote(installed_env)}; set +a; fi'
             )

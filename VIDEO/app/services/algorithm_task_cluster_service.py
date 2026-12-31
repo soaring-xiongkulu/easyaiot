@@ -492,6 +492,7 @@ def _build_shard_env(
         from app.services.runtime_config_service import (
             AMD_RUNTIME_TARGETS,
             ASCEND_RUNTIME_TARGETS,
+            HISI_RUNTIME_TARGETS,
             remote_runtime_bin,
             remote_runtime_library_path,
             resolve_remote_runtime_target,
@@ -504,7 +505,7 @@ def _build_shard_env(
         if not local:
             env['RUNTIME_BIN'] = remote_runtime_bin(target)
             env['LD_LIBRARY_PATH'] = remote_runtime_library_path(target)
-        if target in ('rk3568', 'rk3576', 'rk3588', 'bm1684', 'bm1688', *ASCEND_RUNTIME_TARGETS):
+        if target in ('rk3568', 'rk3576', 'rk3588', 'bm1684', 'bm1688', *ASCEND_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS):
             env['USE_GPU'] = 'false'
             env['RUNTIME_PREFER_GPU'] = 'false'
         else:
@@ -523,6 +524,7 @@ def _deploy_shard_locally(
     from app.services.runtime_config_service import (
         AMD_RUNTIME_TARGETS,
         ASCEND_RUNTIME_TARGETS,
+        HISI_RUNTIME_TARGETS,
         ensure_runtime_bin_ready,
         generate_runtime_inis,
         resolve_placement_runtime_target,
@@ -564,10 +566,10 @@ def _deploy_shard_locally(
     ))
     env['RUNTIME_BIN'] = runtime_bin
     lib_path = runtime_library_path_env(runtime_target)
-    if runtime_target in ASCEND_RUNTIME_TARGETS:
+    if runtime_target in (*ASCEND_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS):
         env['LD_LIBRARY_PATH'] = lib_path
     elif lib_path:
-        if runtime_target in ('rk3568', 'rk3576', 'rk3588', 'bm1684', 'bm1688', 'nvidia', *AMD_RUNTIME_TARGETS):
+        if runtime_target in ('rk3568', 'rk3576', 'rk3588', 'bm1684', 'bm1688', 'nvidia', *AMD_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS):
             env['LD_LIBRARY_PATH'] = lib_path
         else:
             existing = (env.get('LD_LIBRARY_PATH') or '').strip()

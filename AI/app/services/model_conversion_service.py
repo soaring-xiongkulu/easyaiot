@@ -24,9 +24,12 @@ TARGETS = {
     "ascend310p": ("昇腾 310P", ".om"),
     "ascend300v": ("昇腾 300V", ".om"),
     "ascend300iduo": ("昇腾 300I DUO", ".om"),
+    "hi3519dv500": ("海思 Hi3519DV500", ".om"),
+    "hi3516dv500": ("海思 Hi3516DV500", ".om"),
     "nvidia": ("NVIDIA TensorRT", ".engine"),
 }
 HARDWARE_TARGETS = tuple(target for target in TARGETS if target not in ("onnx", "openvino"))
+CALIBRATED_TARGETS = ("rk3568", "rk3576", "rk3588", "hi3519dv500", "hi3516dv500")
 WORKSPACE_DEFAULT = Path(__file__).resolve().parents[2] / "data" / "model-conversion"
 MODULE_DEFAULT = "/opt/easyaiot/model-converters"
 LOCAL_BUILD = Path(__file__).resolve().parents[3] / "MODEL-CONVERTER" / "build"
@@ -98,14 +101,19 @@ def call_converter(target, job=None):
     return result.get("detail", "")
 
 
+def requires_calibration(target):
+    return target in CALIBRATED_TARGETS
+
+
 def target_capability(target, *, probe=False):
     label, extension = TARGETS[target]
     installed = target == "onnx" or converter_address(target) is not None
     capability = {
         "target": target, "label": label, "extension": extension,
-        "installed": installed, "requires_calibration": extension == ".rknn",
+        "installed": installed, "requires_calibration": requires_calibration(target),
         "precision": {"rk3568": "INT8", "rk3576": "INT8", "rk3588": "INT8", "bm1684": "FP32", "bm1688": "FP32",
                       "ascend310b": "FP32 输出", "ascend310p": "FP32 输出", "ascend300v": "FP32 输出", "ascend300iduo": "FP32 输出",
+                      "hi3519dv500": "INT8", "hi3516dv500": "INT8",
                       "nvidia": "FP16", "openvino": "FP32"}.get(target),
     }
     if target == "onnx":
@@ -122,7 +130,7 @@ def save_calibration(files, job):
     from PIL import Image, UnidentifiedImageError
 
     if not 1 <= len(files) <= 100:
-        raise ValueError("RKNN INT8 需要上传 1 至 100 张 JPEG 或 PNG 校准图片")
+        raise ValueError("INT8 量化需要上传 1 至 100 张 JPEG 或 PNG 校准图片")
     calibration = job / "calibration"
     calibration.mkdir()
     total = 0
