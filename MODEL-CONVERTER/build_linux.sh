@@ -3,9 +3,9 @@ set -euo pipefail
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 case "${1:-}" in
-  all) targets=(rk3568 rk3576 rk3588 bm1684 bm1688 ascend310b ascend310p ascend300v ascend300iduo hi3519dv500 hi3516dv500 nvidia openvino) ;;
-  rk3568|rk3576|rk3588|bm1684|bm1688|ascend310b|ascend310p|ascend300v|ascend300iduo|hi3519dv500|hi3516dv500|nvidia|openvino) targets=("$1") ;;
-  *) echo "Usage: $0 <all|rk3568|rk3576|rk3588|bm1684|bm1688|ascend310b|ascend310p|ascend300v|ascend300iduo|hi3519dv500|hi3516dv500|nvidia|openvino> [install-root]" >&2; exit 2 ;;
+  all) targets=(rk3568 rk3576 rk3588 bm1684 bm1688 ascend310b ascend310p ascend300v ascend300iduo hi3519dv500 hi3516dv500 sunrise5 nvidia openvino) ;;
+  rk3568|rk3576|rk3588|bm1684|bm1688|ascend310b|ascend310p|ascend300v|ascend300iduo|hi3519dv500|hi3516dv500|sunrise5|nvidia|openvino) targets=("$1") ;;
+  *) echo "Usage: $0 <all|rk3568|rk3576|rk3588|bm1684|bm1688|ascend310b|ascend310p|ascend300v|ascend300iduo|hi3519dv500|hi3516dv500|sunrise5|nvidia|openvino> [install-root]" >&2; exit 2 ;;
 esac
 prefix="${2:-$root/build}"
 staging="$(mktemp -d)"
@@ -35,6 +35,9 @@ for target in "${targets[@]}"; do
       install -m 0644 "$root/../$runtime_module/scripts/"{svp_env,convert_svp}.sh \
         "$root/../$runtime_module/scripts/"{svp_export_rpn,svp_prepare_calib}.py \
         "$root/../$runtime_module/scripts/svp_aipp.cfg" "$module/libexec/"
+      ;;
+    sunrise5)
+      install -m 0644 "$root/sunrise5/"{prepare_sunrise5,finalize_sunrise5}.py "$module/libexec/"
       ;;
     nvidia)
       install -m 0644 "$root/../RUNTIME-NVIDIA/scripts/build_engine.sh" "$module/libexec/"

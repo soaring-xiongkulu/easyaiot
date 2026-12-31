@@ -15,10 +15,13 @@
 | `ascend300iduo` | 支持目标 Atlas 300I Duo（SoC `Ascend310P3`）的 CANN Toolkit / ATC | 含 NV12 AIPP、FP32 输出的 `.om` |
 | `hi3519dv500` | 海思 SVP ATC（SoC `Hi3519DV500`） | 含 YUV420SP AIPP、SVP RPN 后处理的 INT8 `.om`，任务需提供 JPEG/PNG 校准样本 |
 | `hi3516dv500` | 海思 SVP ATC（SoC `Hi3516DV500`） | 含 YUV420SP AIPP、SVP RPN 后处理的 INT8 `.om`，任务需提供 JPEG/PNG 校准样本 |
+| `sunrise5` | 地瓜 RDK X5 OpenExplorer `hb_mapper`（`bayes-e`） | NV12 输入、6 个 NHWC 检测头的 INT8 `.bin`，任务需提供 JPEG/PNG 校准样本 |
 | `nvidia` | 对应部署 GPU 和版本的 TensorRT / CUDA | 静态 FP16 `.engine` |
 | `openvino` | Intel OpenVINO，PT 导出环境同时需 Ultralytics 与 PyTorch | FP32 IR 目录，下载为 ZIP |
 
 硬件转换支持静态 YOLO 检测模型。PT 权重先导出为 batch 1、640 像素、未融合 NMS 的 ONNX。直接上传 ONNX 时需登记完整类别，并使用静态 RGB FP32 NCHW 输入。选择 RK3568、RK3576 或 RK3588 时，模块会改写 YOLO 检测头，再按指定芯片编译独立的 RKNN 文件。
+
+选择地瓜 RDK X5（`sunrise5`）时，PT 先以 opset 11 导出 ONNX；模块会校验方形静态输入和 YOLOv8/YOLO11 三尺度检测头，剪掉后处理并改写为运行时约定的 6 个 NHWC 输出：`cls_s8, box_s8, cls_s16, box_s16, cls_s32, box_s32`（分类为 sigmoid 前 logits，回归为 64 通道 DFL）。校准图片按运行时相同的 letterbox（灰色填充 114）转成 RGB float32 NCHW，写成无文件头、未除以 255 的 `*.rgbchw`，再调用 `hb_mapper makertbin` 按 NV12 输入编译 X5 `.bin`；编译后用 `hb_model_modifier` 去掉 3 个 DFL 框回归输出上的反量化节点，使其以 INT32 + 每通道 SCALE 进入运行时。高于 opset 11 的标准 ONNX 会尝试自动降级（12 用版本转换，17–20 用审计过的算子降级规则）。
 
 ## 构建和探测
 
@@ -42,6 +45,8 @@ Atlas 300V 的 SoC 为 `Ascend310P4`，构建 `ascend300v` 时设置 `export MOD
 
 BM1684 和 BM1688 可以分别在各自的 `env.sh` 中激活匹配的 TPU-MLIR 环境。NVIDIA 的 `env.sh` 应提供与部署节点匹配的 `trtexec` 和 GPU，使用 `CUDA_VISIBLE_DEVICES` 选择构建卡。RK3568、RK3576、RK3588 和 OpenVINO 可通过 `PATH` 指向各自的 Python 虚拟环境。OpenVINO 从 ONNX 转换时还需要 `onnx` 和 `PyYAML`。
 
+Sunrise 5 的 `env.sh` 需要进入 RDK X5 OpenExplorer（OE v1.2.8 或兼容版本）环境，使 `hb_mapper`、`hb_model_modifier` 和自带 `python3` 可用；`python3` 需能导入 `onnx`、`numpy`，图像解码使用 `opencv-python`（`cv2`）或 `Pillow`。可以用 `hb_mapper --version` 验证环境是否生效。
+
 ## 接入 AI
 
 AI 原生部署会从 `MODEL_CONVERTER_ROOT` 查找可执行文件。未配置时，会查找 `/opt/easyaiot/model-converters/<目标>/CONVERTER` 和仓库内的 `MODEL-CONVERTER/build/<目标>/CONVERTER`。工作区由 `MODEL_CONVERTER_WORKSPACE` 指定，默认在 AI 的 `data/model-conversion` 下。
@@ -58,4 +63,4 @@ mkdir -p "$workspace"
 
 打开「模型训练 → 模型导出」，选择源模型和目标。页面会显示所选转换环境的探测结果，提交后可在导出记录中查看状态、失败原因和下载产物。选择算法任务时，VIDEO 使用该芯片对应的已登记产物。TensorRT 引擎和昇腾 OM 应在与其构建环境相匹配的节点使用。
 
-厂商参考：[RKNN Toolkit2](https://github.com/airockchip/rknn-toolkit2) · [算能 TPU-MLIR 编译 ONNX](https://doc.sophgo.com/bm1688_sdk-docs/v2.1/docs_latest_release/docs/tpu-mlir/quick_start_en/03_onnx.html) · [TensorRT trtexec](https://docs.nvidia.com/deeplearning/tensorrt/latest/reference/command-line-programs.html) · [OpenVINO 模型转换](https://docs.openvino.ai/2025/openvino-workflow/model-preparation/convert-model-to-ir.html)
+厂商参考：[RKNN Toolkit2](https://github.com/airockchip/rknn-toolkit2) · [算能 TPU-MLIR 编译 ONNX](https://doc.sophgo.com/bm1688_sdk-docs/v2.1/docs_latest_release/docs/tpu-mlir/quick_start_en/03_onnx.html) · [RDK X5 OpenExplorer 工具链](https://developer.d-robotics.cc/rdk_x_doc/Advanced_development/toolchain_development/rdk_x5/oe_toolchain_v1_2_8?v=3.5.0&p=RDK+X5+Module) · [TensorRT trtexec](https://docs.nvidia.com/deeplearning/tensorrt/latest/reference/command-line-programs.html) · [OpenVINO 模型转换](https://docs.openvino.ai/2025/openvino-workflow/model-preparation/convert-model-to-ir.html)
