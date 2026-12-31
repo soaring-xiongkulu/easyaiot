@@ -130,6 +130,10 @@ static void parseDevicesJson(const std::string& json, std::vector<DeviceStreamCo
         d.deviceId = item.get("device_id", "").asString();
         d.deviceName = item.get("device_name", d.deviceId).asString();
         d.rtspUrl = item.get("rtsp_url", "").asString();
+        d.rtspSubUrl = item.get("rtsp_url_sub", item.get("rtsp_sub_url", "")).asString();
+        d.snapshotUrl = item.get("snapshot_url", "").asString();
+        d.snapshotUser = item.get("snapshot_username", "").asString();
+        d.snapshotPass = item.get("snapshot_password", "").asString();
         if (!d.deviceId.empty() && !d.rtspUrl.empty()) {
             out.push_back(d);
         }
@@ -333,6 +337,13 @@ bool ConfigParser::parse(const std::string& filename, Config& config) {
                 if (config.frameSkip <= 0) config.frameSkip = 8;
             } else if (key == "alert_image_dir") {
                 config.alertImageDir = value;
+            } else if (key == "alert_image_max_width") {
+                config.alertImageMaxWidth = parseInt(value);
+                if (config.alertImageMaxWidth < 0) config.alertImageMaxWidth = 0;
+            } else if (key == "alert_image_jpeg_quality") {
+                config.alertImageJpegQuality = parseInt(value);
+                if (config.alertImageJpegQuality < 1) config.alertImageJpegQuality = 1;
+                if (config.alertImageJpegQuality > 100) config.alertImageJpegQuality = 100;
             } else if (key == "face_matching_enabled") {
                 config.faceMatchingEnabled = parseBool(value);
             } else if (key == "plate_matching_enabled") {
@@ -368,6 +379,26 @@ bool ConfigParser::parse(const std::string& filename, Config& config) {
                 config.mqttTenant = value;
             } else if (key == "algo_bus_transport" || key == "transport") {
                 config.algoBusTransport = value;
+            }
+        }
+        else if (currentSection == "capture") {
+            if (key == "api_base") {
+                config.captureApiBase = value;
+            } else if (key == "token") {
+                config.captureToken = value;
+            } else if (key == "root") {
+                config.captureRoot = value;
+            } else if (key == "policy_poll_sec") {
+                config.capturePolicyPollSec = parseInt(value);
+                if (config.capturePolicyPollSec <= 0) config.capturePolicyPollSec = 60;
+            } else if (key == "event_poll_sec") {
+                config.captureEventPollSec = parseInt(value);
+                if (config.captureEventPollSec <= 0) config.captureEventPollSec = 5;
+            } else if (key == "tick_ms") {
+                config.captureTickMs = parseInt(value);
+                if (config.captureTickMs < 200) config.captureTickMs = 200;
+            } else if (key == "ffmpeg_bin") {
+                config.captureFfmpegBin = value;
             }
         }
         else if (currentSection == "features") {
@@ -430,6 +461,14 @@ bool ConfigParser::parse(const std::string& filename, Config& config) {
         config.enableRtmp = true;
         LOG(INFO) << "[配置] 转发模式：AI/告警已禁用，RTMP 复制转发已启用";
     }
+    if (tt == "capture") {
+        // 抓拍存证与 AI 解耦：不推理、不推流、不告警
+        config.enableAI = false;
+        config.enableAlarm = false;
+        config.enableDrawRtmp = false;
+        config.enableRtmp = false;
+        LOG(INFO) << "[配置] 抓拍模式：AI/告警/推流已禁用，仅采集+打包+上传";
+    }
 
     if (config.enableAI && config.modelPaths.empty()) {
         LOG(ERROR) << "[错误] 已启用 AI 推理但未配置模型路径";
@@ -467,6 +506,24 @@ bool ConfigParser::parse(const std::string& filename, Config& config) {
     if (const char* v = std::getenv("ALERT_IMAGES_DIR")) {
         std::string dir = trim(v);
         if (!dir.empty()) config.alertImageDir = dir;
+    }
+    // 抓拍采集（capture task）环境变量：与 SENTINEL 的 Python agent 保持同名
+    if (const char* v = std::getenv("SNAP_CAPTURE_API_BASE")) {
+        if (config.captureApiBase.empty()) config.captureApiBase = trim(v);
+    }
+    if (const char* v = std::getenv("SNAP_CAPTURE_TOKEN")) {
+        if (config.captureToken.empty()) config.captureToken = trim(v);
+    } else if (const char* v = std::getenv("AGENT_TOKEN")) {
+        if (config.captureToken.empty()) config.captureToken = trim(v);
+    }
+    if (const char* v = std::getenv("SNAP_CAPTURE_ROOT")) {
+        std::string root = trim(v);
+        if (!root.empty()) config.captureRoot = root;
+    }
+    if (const char* v = std::getenv("FFMPEG_BIN")) {
+        if (config.captureFfmpegBin.empty() || config.captureFfmpegBin == "ffmpeg") {
+            config.captureFfmpegBin = trim(v);
+        }
     }
 
     const bool mqttBus = AlgoMqttBus::busEnabled(config);

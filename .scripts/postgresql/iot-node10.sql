@@ -380,6 +380,7 @@ CREATE TABLE public.node_metric_snapshot (
     gpu_info jsonb,
     active_tasks integer DEFAULT 0,
     bandwidth_mbps numeric(10,2),
+    bandwidth jsonb,
     collected_at timestamp without time zone NOT NULL,
     creator character varying(64),
     create_time timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
@@ -1053,3 +1054,41 @@ CREATE UNIQUE INDEX uk_node_workload ON public.node_workload_binding USING btree
 --
 
 \unrestrict MJjnjJPWB9I1OcTsavLQXvpf7mnpHqZDDenApGWlEvqsOycF8KdfCy2KCNcEsSJ
+
+--
+-- V2 增量：端侧带宽指标窄表（edge_bandwidth_metric）
+-- 增量脚本：.scripts/postgresql/20261230_edge_bandwidth_metric.sql
+--
+
+CREATE SEQUENCE public.edge_bandwidth_metric_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+CREATE TABLE public.edge_bandwidth_metric (
+    id bigint DEFAULT nextval('public.edge_bandwidth_metric_id_seq'::regclass) NOT NULL,
+    node_id bigint NOT NULL,
+    collected_at timestamp without time zone NOT NULL,
+    uplink_total_kbps integer,
+    uplink_dev character varying(64),
+    tx_kbps integer,
+    available_kbps integer,
+    pool_kbps integer,
+    tier integer,
+    tier_name character varying(64),
+    p2_mean_kbps integer,
+    p3_rate_kbps integer,
+    backfill_bytes bigint,
+    creator character varying(64),
+    create_time timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    updater character varying(64),
+    update_time timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    deleted smallint DEFAULT 0
+);
+
+ALTER TABLE ONLY public.edge_bandwidth_metric
+    ADD CONSTRAINT edge_bandwidth_metric_pkey PRIMARY KEY (id);
+
+CREATE INDEX idx_edge_bandwidth_metric_node_time ON public.edge_bandwidth_metric USING btree (node_id, collected_at DESC);

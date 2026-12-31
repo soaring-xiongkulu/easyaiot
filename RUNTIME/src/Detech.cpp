@@ -23,7 +23,9 @@
 #include <net/if.h>
 #include <ifaddrs.h>
 #include <opencv2/imgproc.hpp>
-#include <opencv2/geometry.hpp>
+#if __has_include(<opencv2/geometry.hpp>)
+#include <opencv2/geometry.hpp>  // OpenCV5 才有；JetPack5 的 OpenCV4.5 需跳过
+#endif
 #include <unistd.h>
 
 // Defined in Manage.cpp — request clean process exit on finite-source EOF
@@ -168,6 +170,10 @@ Detech::~Detech() {
         _patrolScheduler->join();
         _patrolScheduler.reset();
     }
+    if (_captureAgent) {
+        _captureAgent->join();
+        _captureAgent.reset();
+    }
 
     _stopHeartbeatThread();
     _stopControlServer();
@@ -198,9 +204,10 @@ int Detech::start() {
     _isRun = true;
     const std::string mode = _normalizedTaskType();
     const bool isForward = (mode == "forward");
+    const bool isCapture = (mode == "capture");
     LOG(INFO) << "[初始化] task_type=" << mode;
 
-    if (!isForward && !_init_yolo_detector()) {
+    if (!isForward && !isCapture && !_init_yolo_detector()) {
         LOG(ERROR) << "[初始化] YOLO 检测器初始化失败！";
         return -1;
     }
@@ -227,7 +234,7 @@ int Detech::start() {
         LOG(ERROR) << "[初始化] HTTP 客户端初始化失败！";
         return -3;
     }
-    if (!isForward && !_init_media_alarmer()) {
+    if (!isForward && !isCapture && !_init_media_alarmer()) {
         return -4;
     }
     if (mode == "realtime") {
@@ -239,7 +246,7 @@ int Detech::start() {
         return -6;
     }
 
-    if (!isForward) {
+    if (!isForward && !isCapture) {
         _startAlarmSenderThread();
     }
     _startControlServer();
@@ -255,6 +262,9 @@ int Detech::start() {
     } else if (mode == "patrol") {
         LOG(INFO) << "[视频] 巡检调度模式";
         _workerThread = std::thread([this]() { _run_patrol_loop(); });
+    } else if (isCapture) {
+        LOG(INFO) << "[视频] 抓拍存证模式（非 ONVIF：RTSP 单帧 → zip → 限速上传）";
+        _workerThread = std::thread([this]() { _run_capture_loop(); });
     } else if (_config.headless) {
         LOG(INFO) << "[视频] 无界面实时流水线";
         _workerThread = std::thread([this]() { _run_pipeline_loop(); });
@@ -280,6 +290,9 @@ int Detech::stop() {
     }
     if (_patrolScheduler) {
         _patrolScheduler->stop();
+    }
+    if (_captureAgent) {
+        _captureAgent->stop();
     }
     return 0;
 }
@@ -382,6 +395,21 @@ void Detech::_run_patrol_loop() {
         _patrolScheduler->stop();
         _patrolScheduler->join();
     }
+}
+
+void Detech::_run_capture_loop() {
+    // 抓拍存证（非 ONVIF）：与 AI 完全解耦，仅采集 + 打包 + 限速上传
+    _captureAgent = std::make_unique<runtime::capture::CaptureAgent>(_config);
+    _captureAgent->start();
+    while (_isRun && _captureAgent && _captureAgent->isRunning()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    }
+    if (_captureAgent) {
+        _captureAgent->stop();
+        _captureAgent->join();
+        _captureAgent.reset();
+    }
+    LOG(INFO) << "[抓拍] capture-agent 已退出";
 }
 
 // ==================== 动态推流控制实现 ====================
@@ -1432,11 +1460,13 @@ std::string Detech::_saveAlertImage(const cv::Mat& frame) {
     name << dir << "/alert_" << _config.taskId << "_" << _get_curtime_stamp_ms() << ".jpg";
     try {
         cv::Mat out = frame;
-        if (out.cols > 640) {
-            double scale = 640.0 / out.cols;
+        // 事件证据默认保留 1080p（alertImageMaxWidth 默认 1920），仅超宽时等比缩放
+        if (_config.alertImageMaxWidth > 0 && out.cols > _config.alertImageMaxWidth) {
+            double scale = static_cast<double>(_config.alertImageMaxWidth) / out.cols;
             cv::resize(frame, out, cv::Size(), scale, scale);
         }
-        if (cv::imwrite(name.str(), out)) {
+        std::vector<int> params{cv::IMWRITE_JPEG_QUALITY, _config.alertImageJpegQuality};
+        if (cv::imwrite(name.str(), out, params)) {
             return name.str();
         }
     } catch (...) {

@@ -713,6 +713,136 @@ export const getSnapPackageDownloadUrl = (package_id: number) => {
   return commonApi('get', `${SNAP_PREFIX}/package/download-url`, { package_id });
 };
 
+// ====================== 采集任务下发接口 ======================
+export interface SnapCaptureTarget {
+  node_id: string;
+  name: string;
+  host: string;
+  agent_port: number;
+  status: string;
+  enabled: boolean;
+  /** 是否已具备下发条件（host 且持有令牌） */
+  ready: boolean;
+  /** 是否已在 EdgeComputeNode 登记（未登记为仅设备接入） */
+  registered: boolean;
+}
+
+export interface SnapCaptureTargets {
+  items: SnapCaptureTarget[];
+  api_base: string;
+  agent_token_configured: boolean;
+}
+
+export interface SnapCaptureTaskAddress {
+  node_id?: string | number;
+  host?: string;
+  agent_port?: number;
+  /** 留空则平台按请求 Host 推导，盒子据此回连控制面 */
+  api_base?: string;
+}
+
+export interface SnapCaptureTaskStatus {
+  node_id: string;
+  workload_id: string;
+  running: boolean;
+  pid?: number | null;
+}
+
+export interface SnapCaptureTaskDispatchResult {
+  node_id: string;
+  host: string;
+  workload_id: string;
+  ini_path: string;
+  pid?: number | null;
+  api_base: string;
+}
+
+/**
+ * 可选下发节点（已登记 Agent 凭据的节点 + 有设备接入但未上报的节点）
+ */
+export const getSnapCaptureTargets = () => {
+  return commonApi('get', `${SNAP_PREFIX}/capture-task/targets`);
+};
+
+/**
+ * 预览下发到盒子的 [capture] 运行配置（不启动）
+ */
+export const getSnapCaptureTaskIni = (params: SnapCaptureTaskAddress) => {
+  const payload: Record<string, any> = { ...params };
+  Object.keys(payload).forEach((key) => {
+    if (payload[key] === '' || payload[key] === null || payload[key] === undefined) delete payload[key];
+  });
+  return commonApi('get', `${SNAP_PREFIX}/capture-task/ini`, payload);
+};
+
+/**
+ * 下发并启动节点上的抓拍采集任务
+ */
+export const dispatchSnapCaptureTask = (data: SnapCaptureTaskAddress) => {
+  return commonApi('post', `${SNAP_PREFIX}/capture-task/dispatch`, data);
+};
+
+/**
+ * 停止节点上的抓拍采集任务
+ */
+export const stopSnapCaptureTask = (data: SnapCaptureTaskAddress) => {
+  return commonApi('post', `${SNAP_PREFIX}/capture-task/stop`, data);
+};
+
+/**
+ * 查询节点上抓拍采集任务运行状态
+ */
+export const getSnapCaptureTaskStatus = (params: SnapCaptureTaskAddress) => {
+  const payload: Record<string, any> = { ...params };
+  Object.keys(payload).forEach((key) => {
+    if (payload[key] === '' || payload[key] === null || payload[key] === undefined) delete payload[key];
+  });
+  return commonApi('get', `${SNAP_PREFIX}/capture-task/status`, payload);
+};
+
+// ====================== 采集策略配置接口 ======================
+export interface SnapCapturePolicyConfig {
+  global_payload: Record<string, any>;
+  global_version: number;
+  effective_global: Record<string, any>;
+  defaults: Record<string, any>;
+  tiers: Record<string, number>;
+  budget_bytes_per_day: number;
+  nodes: Array<{ id: number; name: string; status: string }>;
+  node_id?: number;
+  node?: { id: number; name: string; status: string };
+  node_payload?: Record<string, any>;
+  node_version?: number;
+  effective?: Record<string, any>;
+  cameras?: Array<Record<string, any>>;
+  camera_count?: number;
+  budget?: {
+    daily_bytes: number;
+    budget_ratio: number;
+    package_bytes: number;
+    package_upload_seconds: number;
+  };
+  saved?: { scope: 'global' | 'node'; node_id: number | null; policy_version: number };
+}
+
+/**
+ * 读取采集策略配置（全局片段 + 节点覆盖片段 + 生效策略 + 预算）
+ */
+export const getSnapCapturePolicyConfig = (node_id?: number) => {
+  return commonApi('get', `${SNAP_PREFIX}/capture-policy/config`, node_id ? { node_id } : {});
+};
+
+/**
+ * 保存采集策略片段（服务端预算兜底：>90% 拒绝保存）
+ */
+export const saveSnapCapturePolicyConfig = (data: {
+  scope: 'global' | 'node';
+  node_id?: number | null;
+  payload: Record<string, any>;
+}) => {
+  return commonApi('put', `${SNAP_PREFIX}/capture-policy/config`, data);
+};
+
 // ====================== 包统计 / 批量策略 / 抽样分析 ======================
 
 export interface SnapPackageStatsBucket {

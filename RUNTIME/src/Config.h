@@ -15,6 +15,13 @@ struct DeviceStreamConfig {
     std::string deviceId;
     std::string deviceName;
     std::string rtspUrl;
+    /** 子码流地址（可选）：抓拍任务优先使用，降低 1080p 软解开销 */
+    std::string rtspSubUrl;
+    /** ONVIF 快照地址（可选）：优先于 RTSP 取帧，可完全避免解码 */
+    std::string snapshotUrl;
+    /** 快照地址认证信息（地址未内嵌 user:pass 时使用） */
+    std::string snapshotUser;
+    std::string snapshotPass;
 };
 
 typedef struct Config {
@@ -58,6 +65,10 @@ typedef struct Config {
     std::string alertHookUrl;  // deprecated: events use MQTT; kept for HTTP fallback
     std::string logPath;
     std::string alertImageDir;
+    /** 告警截图最大宽度：默认 1920（1080p 事件证据），仅超宽时等比缩放；<=0 表示保持原始分辨率 */
+    int alertImageMaxWidth{1920};
+    /** 告警截图 JPEG 质量（1-100），默认 90 */
+    int alertImageJpegQuality{90};
     /** 任务启用人脸匹配：MQTT/Infer 路径下额外向 alertHookUrl 投递 face_feed_only 告警，
      * 由 VIDEO /video/alert/hook 将整帧截图送入人脸抓取队列（RUNTIME 人脸链路桥）。 */
     bool faceMatchingEnabled{false};
@@ -87,6 +98,15 @@ typedef struct Config {
 
     // multi-device (snap/patrol; realtime may also list primary first)
     std::vector<DeviceStreamConfig> devices;
+
+    // capture task（非 ONVIF：RTSP 单帧 → 单路一包 zip → 限速上传；策略由云端下发）
+    std::string captureApiBase;                        // [capture] api_base
+    std::string captureToken;                          // [capture] token / AGENT_TOKEN
+    std::string captureRoot{"/var/lib/easyaiot/snap-capture"};
+    int capturePolicyPollSec{60};
+    int captureEventPollSec{5};
+    int captureTickMs{500};
+    std::string captureFfmpegBin{"ffmpeg"};
 
     // AI execution backend: prefer CUDA EP, fallback CPU
     bool preferGpu{true};

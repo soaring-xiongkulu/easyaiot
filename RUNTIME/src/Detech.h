@@ -21,6 +21,7 @@
 #include "pipeline/SnapScheduler.h"
 #include "pipeline/PatrolScheduler.h"
 #include "pipeline/StreamForwarder.h"
+#include "capture/CaptureAgent.h"
 
 extern "C" {
 #include "libavcodec/avcodec.h"
@@ -55,6 +56,7 @@ class Detech {
         void _run_forward_loop();
         void _run_snap_loop();
         void _run_patrol_loop();
+        void _run_capture_loop();
         void _display_video_loop();  // legacy; unused in headless production path
 
         bool _isInAlarmRegion(int centerX, int centerY, int frameW = 0, int frameH = 0);
@@ -137,6 +139,7 @@ class Detech {
         std::unique_ptr<runtime::StreamForwarder> _streamForwarder;
         std::unique_ptr<runtime::SnapScheduler> _snapScheduler;
         std::unique_ptr<runtime::PatrolScheduler> _patrolScheduler;
+        std::unique_ptr<runtime::capture::CaptureAgent> _captureAgent;
         std::thread _workerThread;
 };
 

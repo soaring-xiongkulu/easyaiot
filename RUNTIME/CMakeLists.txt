@@ -40,6 +40,12 @@ find_library(AVUTIL_LIBRARY NAMES avutil REQUIRED)
 find_library(SWSCALE_LIBRARY NAMES swscale REQUIRED)
 find_library(INIH_LIBRARY NAMES inih)
 find_library(PUGIXML_LIBRARY NAMES pugixml)
+# capture task（非 ONVIF 抓拍存证）的本地包队列
+find_library(SQLITE3_LIBRARY NAMES sqlite3)
+if(NOT SQLITE3_LIBRARY)
+    message(FATAL_ERROR "sqlite3 未找到：capture 模式需要 libsqlite3（apt install libsqlite3-dev）")
+endif()
+message(STATUS "sqlite3: ${SQLITE3_LIBRARY}")
 message(STATUS "jsoncpp: ${JSONCPP_LIBRARY}")
 message(STATUS "ffmpeg: ${AVFORMAT_LIBRARY} ${AVCODEC_LIBRARY}")
 
@@ -82,10 +88,15 @@ set(OPENCV_LINK_LIBS
     opencv_imgproc
     opencv_imgcodecs
     opencv_dnn
-    opencv_geometry
     opencv_highgui
     opencv_videoio
 )
+# opencv_geometry 仅 OpenCV5 提供；JetPack5 的 OpenCV4.5 没有该模块
+find_path(OPENCV_GEOMETRY_INCLUDE_DIR opencv2/geometry.hpp
+          HINTS $ENV{CONDA_PREFIX}/include/opencv5)
+if(OPENCV_GEOMETRY_INCLUDE_DIR)
+    list(APPEND OPENCV_LINK_LIBS opencv_geometry)
+endif()
 message(STATUS "OpenCV link libs (minimal): ${OPENCV_LINK_LIBS}")
 
 set(OPTIONAL_LIBS "")
@@ -104,6 +115,7 @@ target_link_libraries(${PROJECT_NAME}
     ${SWSCALE_LIBRARY}
     CURL::libcurl
     ${OPTIONAL_LIBS}
+    ${SQLITE3_LIBRARY}
     ${JSONCPP_LIBRARY}
     ${GLOG_LINK_LIBS}
     onnxruntime
@@ -113,6 +125,11 @@ target_link_libraries(${PROJECT_NAME}
 
 # glog >= 0.7 needs GLOG_USE_GLOG_EXPORT so GLOG_EXPORT is defined; glog 0.6 ignores it.
 target_compile_definitions(${PROJECT_NAME} PRIVATE GLOG_USE_GLOG_EXPORT)
+
+# GCC 9 的 std::filesystem 需显式链接 stdc++fs（capture 存证/包队列使用）
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 10)
+    target_link_libraries(${PROJECT_NAME} stdc++fs)
+endif()
 
 # Version string injected by install/build scripts (e.g. 0.1.0+gabcdef)
 if(NOT DEFINED RUNTIME_VERSION_STR OR RUNTIME_VERSION_STR STREQUAL "")

@@ -11,6 +11,8 @@ import com.basiclab.iot.node.domain.vo.NodeMediaRemoteDeployRespVO;
 import com.basiclab.iot.node.domain.vo.NodePortCheckRespVO;
 import com.basiclab.iot.node.domain.vo.NodeMetricTrendReqVO;
 import com.basiclab.iot.node.domain.vo.NodeMetricTrendRespVO;
+import com.basiclab.iot.node.domain.vo.NodeBandwidthTrendReqVO;
+import com.basiclab.iot.node.domain.vo.NodeBandwidthTrendRespVO;
 import com.basiclab.iot.node.domain.vo.PlatformAgentBootstrapRespVO;
 
 public interface ComputeNodeService {
@@ -52,5 +54,7 @@ public interface ComputeNodeService {
     void setMaintenance(Long id, boolean enabled);
 
     NodeMetricTrendRespVO getMetricTrend(NodeMetricTrendReqVO reqVO);
+
+    NodeBandwidthTrendRespVO getBandwidthTrend(NodeBandwidthTrendReqVO reqVO);
 
 }

@@ -6,8 +6,9 @@
 鉴权：盒子接口走内部令牌，管理页面接口沿用 VIDEO 现有网关鉴权（与 /video/snap/space 一致），
 盒子不持有对象存储凭证，上传走预签名 PUT 直连对象存储。
 
-范围说明：本模块只提供云端侧契约与索引（策略下发、上传凭证、包索引、包浏览/导出、抽样帧分析），
-盒子侧采集载体（SENTINEL snap_capture / RUNTIME capture）与采集任务下发接口不在本模块内。
+阶段④：采集任务下发（目标节点 / 配置预览 / 下发启动 / 停止 / 状态），
+由本模块把 `[capture]` 运行配置经节点 Agent 下发到盒子侧的采集载体
+（SENTINEL snap_capture 或 RUNTIME capture），不在云端做采集本身。
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ import os
 from flask import Blueprint, Response, jsonify, request
 
 from models import db
+from app.services import snap_capture_dispatch_service as dispatch_service
 from app.services import snap_package_service as service
 
 
@@ -336,6 +338,93 @@ def sample_analysis_list():
         return jsonify({'code': 400, 'msg': str(exc)}), 400
     except Exception as exc:
         logger.exception('查询抽样帧分析列表失败')
+        return jsonify({'code': 500, 'msg': str(exc)}), 500
+
+
+# --------------------------------------------------------------------------- 管理页面（采集任务下发）
+
+@snap_package_bp.route('/snap/capture-task/targets', methods=['GET'])
+def capture_task_targets():
+    """可选下发节点：已登记 Agent 凭据的节点 + 有设备接入但未上报的节点。"""
+    try:
+        data = dispatch_service.list_targets()
+        data['api_base'] = dispatch_service.api_base_for_host(request.host)
+        return jsonify({'code': 0, 'msg': 'success', 'data': data})
+    except Exception as exc:
+        logger.exception('查询采集任务节点失败')
+        return jsonify({'code': 500, 'msg': str(exc)}), 500
+
+
+@snap_package_bp.route('/snap/capture-task/ini', methods=['GET'])
+def capture_task_ini_preview():
+    """预览下发到盒子的 [capture] 运行配置（不触发启动）。"""
+    try:
+        target = dispatch_service.resolve_target({
+            'node_id': request.args.get('node_id'),
+            'host': request.args.get('host'),
+            'agent_port': request.args.get('agent_port'),
+            'agent_token': request.args.get('agent_token'),
+        })
+        api_base = request.args.get('api_base') or dispatch_service.api_base_for_host(request.host)
+        return jsonify({'code': 0, 'msg': 'success', 'data': {
+            'node_id': target.node_id,
+            'host': target.host,
+            'ini_path': dispatch_service.capture_ini_path(target.node_id),
+            'ini': dispatch_service.capture_ini_text(target.node_id, api_base),
+            'api_base': api_base,
+        }})
+    except ValueError as exc:
+        return jsonify({'code': 400, 'msg': str(exc)}), 400
+    except Exception as exc:
+        logger.exception('预览采集任务配置失败')
+        return jsonify({'code': 500, 'msg': str(exc)}), 500
+
+
+@snap_package_bp.route('/snap/capture-task/dispatch', methods=['POST'])
+def capture_task_dispatch():
+    """下发并启动节点上的抓拍采集任务（经节点 Agent /workload/deploy）。"""
+    data = request.get_json(silent=True) or {}
+    try:
+        if not str(data.get('api_base') or '').strip():
+            data['api_base'] = dispatch_service.api_base_for_host(request.host)
+        result = dispatch_service.dispatch_capture(data)
+        return jsonify({'code': 0, 'msg': 'success', 'data': result})
+    except ValueError as exc:
+        return jsonify({'code': 400, 'msg': str(exc)}), 400
+    except Exception as exc:
+        logger.exception('下发采集任务失败')
+        return jsonify({'code': 503, 'msg': str(exc)}), 503
+
+
+@snap_package_bp.route('/snap/capture-task/stop', methods=['POST'])
+def capture_task_stop():
+    """停止节点上的抓拍采集任务。"""
+    data = request.get_json(silent=True) or {}
+    try:
+        result = dispatch_service.stop_capture(data)
+        return jsonify({'code': 0, 'msg': 'success', 'data': result})
+    except ValueError as exc:
+        return jsonify({'code': 400, 'msg': str(exc)}), 400
+    except Exception as exc:
+        logger.exception('停止采集任务失败')
+        return jsonify({'code': 503, 'msg': str(exc)}), 503
+
+
+@snap_package_bp.route('/snap/capture-task/status', methods=['GET'])
+def capture_task_status():
+    """查询节点上抓拍采集任务是否在跑。"""
+    try:
+        result = dispatch_service.capture_status({
+            'node_id': request.args.get('node_id'),
+            'host': request.args.get('host'),
+            'agent_port': request.args.get('agent_port'),
+            'agent_token': request.args.get('agent_token'),
+        })
+        return jsonify({'code': 0, 'msg': 'success', 'data': result})
+    except ValueError as exc:
+        return jsonify({'code': 400, 'msg': str(exc)}), 400
+    except Exception as exc:
+        logger.exception('查询采集任务状态失败')
         return jsonify({'code': 500, 'msg': str(exc)}), 500
 
 

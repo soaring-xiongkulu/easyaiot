@@ -94,6 +94,8 @@
     </div>
 
     <SnapPackageViewer v-model:open="viewerOpen" :package-id="activePackageId" />
+    <SnapCapturePolicyDrawer v-model:open="policyOpen" :node-id="policyNodeId" />
+    <SnapCaptureTaskDrawer v-model:open="taskOpen" :node-id="policyNodeId" @changed="handleRefresh" />
   </div>
 </template>
 
@@ -114,6 +116,8 @@ import {
   type SnapPackageStatus,
 } from '@/api/device/snap';
 import SnapPackageViewer from './SnapPackageViewer.vue';
+import SnapCapturePolicyDrawer from './SnapCapturePolicyDrawer.vue';
+import SnapCaptureTaskDrawer from './SnapCaptureTaskDrawer.vue';
 
 defineOptions({ name: 'SnapPackageGallery' });
 

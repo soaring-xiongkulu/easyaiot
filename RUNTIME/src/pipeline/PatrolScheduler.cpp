@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <chrono>
 #include <glog/logging.h>
-#include <opencv2/geometry.hpp>
+#if __has_include(<opencv2/geometry.hpp>)
+#include <opencv2/geometry.hpp>  // OpenCV5 才有；JetPack5 的 OpenCV4.5 需跳过
+#endif
 
 #include "AlgoMqttBus.h"
 #include "YoloThreadPool.h"

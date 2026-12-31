@@ -2,8 +2,10 @@ package com.basiclab.iot.node.service.impl;
 
 import cn.hutool.core.util.StrUtil;
 import com.basiclab.iot.node.dal.dataobject.ComputeNodeDO;
+import com.basiclab.iot.node.dal.dataobject.EdgeBandwidthMetricDO;
 import com.basiclab.iot.node.dal.dataobject.NodeMetricSnapshotDO;
 import com.basiclab.iot.node.dal.pgsql.ComputeNodeMapper;
+import com.basiclab.iot.node.dal.pgsql.EdgeBandwidthMetricMapper;
 import com.basiclab.iot.node.dal.pgsql.NodeMetricSnapshotMapper;
 import com.basiclab.iot.node.domain.vo.NodeAgentHeartbeatReqVO;
 import com.basiclab.iot.node.domain.vo.NodeAgentRegisterReqVO;
@@ -16,12 +18,15 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.validation.annotation.Validated;
 
 import javax.annotation.Resource;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 import static com.basiclab.iot.common.exception.util.ServiceExceptionUtil.exception;
@@ -39,6 +44,8 @@ public class NodeAgentServiceImpl implements NodeAgentService {
     /** 已绑定的内存容量指纹，用于拦截同 NODE_ID 下两套硬件交叉上报 */
     private static final String CAPACITY_KEY_PREFIX = "node:agent:cap:";
     private static final long HEARTBEAT_TTL_SECONDS = 60;
+    /** 带宽窄表采样间隔：心跳 10 秒一条，窄表固定 60 秒抽稀一条 */
+    private static final long BANDWIDTH_SAMPLE_INTERVAL_MS = 60_000L;
     /** 容量差异超过该比例视为冲突（宿主机 61G vs 容器 30G ≈ 50%） */
     private static final double CAPACITY_MISMATCH_RATIO = 0.20;
     /**
@@ -54,6 +61,10 @@ public class NodeAgentServiceImpl implements NodeAgentService {
     private ComputeNodeMapper computeNodeMapper;
     @Resource
     private NodeMetricSnapshotMapper nodeMetricSnapshotMapper;
+    @Resource
+    private EdgeBandwidthMetricMapper edgeBandwidthMetricMapper;
+    /** nodeId -> 上次带宽窄表采样时间（毫秒），仅本实例内存态，多副本最多重复采样 */
+    private final Map<Long, Long> lastBandwidthSampleAt = new ConcurrentHashMap<>();
     @Resource
     private StringRedisTemplate stringRedisTemplate;
     @Resource
@@ -121,11 +132,13 @@ public class NodeAgentServiceImpl implements NodeAgentService {
                 .diskUsedBytes(reqVO.getDiskUsedBytes())
                 .diskTotalBytes(reqVO.getDiskTotalBytes())
                 .bandwidthMbps(reqVO.getBandwidthMbps())
+                .bandwidth(reqVO.getBandwidth())
                 .activeTasks(reqVO.getActiveTasks())
                 .gpuInfo(reqVO.getGpuInfo())
                 .collectedAt(LocalDateTime.now())
                 .build();
         nodeMetricSnapshotMapper.insert(snapshot);
+        sampleBandwidthIfDue(node.getId(), reqVO.getBandwidth());
         touchHeartbeat(node.getId());
         nodeSentinelService.ingestHeartbeat(node.getId(), reqVO.getSentinel());
         nodeClusterMetricsBroadcaster.broadcastNodeUpdate(node, snapshot);
@@ -148,6 +161,94 @@ public class NodeAgentServiceImpl implements NodeAgentService {
                 String.valueOf(System.currentTimeMillis()),
                 HEARTBEAT_TTL_SECONDS,
                 TimeUnit.SECONDS);
+    }
+
+    /**
+     * 带宽窄表 60 秒抽稀写入。
+     * <p>
+     * 事务提交后再写：窄表与心跳主链路解耦，插入失败不会污染心跳事务（PG 语句失败会使整个事务中止）。
+     */
+    private void sampleBandwidthIfDue(Long nodeId, Map<String, Object> bandwidth) {
+        if (bandwidth == null || bandwidth.isEmpty()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        Long last = lastBandwidthSampleAt.get(nodeId);
+        if (last != null && now - last < BANDWIDTH_SAMPLE_INTERVAL_MS) {
+            return;
+        }
+        lastBandwidthSampleAt.put(nodeId, now);
+        EdgeBandwidthMetricDO metric = toBandwidthMetric(nodeId, bandwidth);
+        Runnable insertTask = () -> {
+            try {
+                edgeBandwidthMetricMapper.insert(metric);
+            } catch (Exception ex) {
+                log.warn("带宽窄表写入失败: nodeId={}, err={}", nodeId, ex.getMessage());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    insertTask.run();
+                }
+            });
+        } else {
+            insertTask.run();
+        }
+    }
+
+    private EdgeBandwidthMetricDO toBandwidthMetric(Long nodeId, Map<String, Object> bandwidth) {
+        return EdgeBandwidthMetricDO.builder()
+                .nodeId(nodeId)
+                .collectedAt(LocalDateTime.now())
+                .uplinkTotalKbps(toInteger(bandwidth.get("uplinkTotalKbps")))
+                .uplinkDev(toText(bandwidth.get("uplinkDev")))
+                .txKbps(toInteger(bandwidth.get("txKbps")))
+                .availableKbps(toInteger(bandwidth.get("availableKbps")))
+                .poolKbps(toInteger(bandwidth.get("poolKbps")))
+                .tier(toInteger(bandwidth.get("tier")))
+                .tierName(toText(bandwidth.get("tierName")))
+                .p2MeanKbps(toInteger(bandwidth.get("p2MeanKbps")))
+                .p3RateKbps(toInteger(bandwidth.get("p3RateKbps")))
+                .backfillBytes(toLong(bandwidth.get("backfillBytes")))
+                .build();
+    }
+
+    private Integer toInteger(Object value) {
+        if (value instanceof Number) {
+            return ((Number) value).intValue();
+        }
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(String.valueOf(value).trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private Long toLong(Object value) {
+        if (value instanceof Number) {
+            return ((Number) value).longValue();
+        }
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Long.valueOf(String.valueOf(value).trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private String toText(Object value) {
+        if (value == null) {
+            return null;
+        }
+        String text = String.valueOf(value).trim();
+        return text.isEmpty() ? null : text;
     }
 
     /**

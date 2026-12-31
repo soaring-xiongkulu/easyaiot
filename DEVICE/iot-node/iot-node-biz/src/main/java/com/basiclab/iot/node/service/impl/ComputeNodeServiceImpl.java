@@ -6,9 +6,11 @@ import com.basiclab.iot.common.core.query.LambdaQueryWrapperX;
 import com.basiclab.iot.common.domain.PageResult;
 import com.basiclab.iot.common.utils.object.BeanUtils;
 import com.basiclab.iot.node.dal.dataobject.ComputeNodeDO;
+import com.basiclab.iot.node.dal.dataobject.EdgeBandwidthMetricDO;
 import com.basiclab.iot.node.dal.dataobject.NodeMetricSnapshotDO;
 import com.basiclab.iot.node.dal.dataobject.NodeSshCredentialDO;
 import com.basiclab.iot.node.dal.pgsql.ComputeNodeMapper;
+import com.basiclab.iot.node.dal.pgsql.EdgeBandwidthMetricMapper;
 import com.basiclab.iot.node.dal.pgsql.NodeMetricSnapshotMapper;
 import com.basiclab.iot.node.dal.pgsql.NodeSshCredentialMapper;
 import com.basiclab.iot.node.dal.pgsql.NodeWorkloadBindingMapper;
@@ -22,6 +24,9 @@ import com.basiclab.iot.node.domain.vo.NodePortCheckRespVO;
 import com.basiclab.iot.node.domain.vo.NodeMetricTrendPointRespVO;
 import com.basiclab.iot.node.domain.vo.NodeMetricTrendReqVO;
 import com.basiclab.iot.node.domain.vo.NodeMetricTrendRespVO;
+import com.basiclab.iot.node.domain.vo.NodeBandwidthTrendPointRespVO;
+import com.basiclab.iot.node.domain.vo.NodeBandwidthTrendReqVO;
+import com.basiclab.iot.node.domain.vo.NodeBandwidthTrendRespVO;
 import com.basiclab.iot.node.domain.vo.PlatformAgentBootstrapRespVO;
 import com.basiclab.iot.node.domain.vo.NodeMetricTrendSeriesRespVO;
 import com.basiclab.iot.node.enums.NodeStatusEnum;
@@ -97,6 +102,8 @@ public class ComputeNodeServiceImpl implements ComputeNodeService {
     private NodeSshCredentialMapper nodeSshCredentialMapper;
     @Resource
     private NodeMetricSnapshotMapper nodeMetricSnapshotMapper;
+    @Resource
+    private EdgeBandwidthMetricMapper edgeBandwidthMetricMapper;
     @Resource
     private NodeWorkloadBindingMapper nodeWorkloadBindingMapper;
     @Resource
@@ -925,6 +932,77 @@ public class ComputeNodeServiceImpl implements ComputeNodeService {
         NodeMetricTrendRespVO resp = new NodeMetricTrendRespVO();
         resp.setSeries(seriesList);
         return resp;
+    }
+
+    @Override
+    public NodeBandwidthTrendRespVO getBandwidthTrend(NodeBandwidthTrendReqVO reqVO) {
+        int minutes = reqVO.getMinutes() != null ? reqVO.getMinutes() : 60;
+        int maxPoints = reqVO.getMaxPoints() != null ? reqVO.getMaxPoints() : 120;
+        LocalDateTime since = LocalDateTime.now().minusMinutes(minutes);
+
+        NodeBandwidthTrendRespVO resp = new NodeBandwidthTrendRespVO();
+        resp.setNodeId(reqVO.getNodeId());
+        ComputeNodeDO node = computeNodeMapper.selectById(reqVO.getNodeId());
+        if (node != null) {
+            resp.setNodeName(node.getName());
+            resp.setHost(node.getHost());
+        }
+
+        List<EdgeBandwidthMetricDO> rows = edgeBandwidthMetricMapper.selectByNodeIdSince(reqVO.getNodeId(), since);
+        List<EdgeBandwidthMetricDO> limited = rows.size() > maxPoints
+                ? rows.subList(rows.size() - maxPoints, rows.size())
+                : rows;
+        resp.setPoints(limited.stream().map(this::toBandwidthPoint).collect(Collectors.toList()));
+
+        // 容量/网卡名取窗口内最近的非空值：agent 首次采样 txKbps 为空，容量仍应展示
+        for (int i = limited.size() - 1; i >= 0; i--) {
+            EdgeBandwidthMetricDO row = limited.get(i);
+            if (resp.getUplinkTotalKbps() == null && row.getUplinkTotalKbps() != null) {
+                resp.setUplinkTotalKbps(row.getUplinkTotalKbps());
+            }
+            if (resp.getUplinkDev() == null && row.getUplinkDev() != null) {
+                resp.setUplinkDev(row.getUplinkDev());
+            }
+        }
+        if (!limited.isEmpty()) {
+            EdgeBandwidthMetricDO latest = limited.get(limited.size() - 1);
+            resp.setCollectedAt(latest.getCollectedAt());
+            resp.setTxKbps(latest.getTxKbps());
+            resp.setAvailableKbps(latest.getAvailableKbps());
+            resp.setPoolKbps(latest.getPoolKbps());
+            resp.setTier(latest.getTier());
+            resp.setTierName(latest.getTierName());
+            resp.setP3RateKbps(latest.getP3RateKbps());
+            resp.setBackfillBytes(latest.getBackfillBytes());
+        }
+        if (resp.getUplinkTotalKbps() == null) {
+            resp.setUplinkTotalKbps(resolveLatestUplinkTotalKbps(reqVO.getNodeId(), limited));
+        }
+        return resp;
+    }
+
+    /** 窗口内无流量数据时，回退到历史最近一条非空容量（盒子上行整形配置不常变） */
+    private Integer resolveLatestUplinkTotalKbps(Long nodeId, List<EdgeBandwidthMetricDO> window) {
+        if (!window.isEmpty()) {
+            return null;
+        }
+        EdgeBandwidthMetricDO latest = edgeBandwidthMetricMapper.selectLatestByNodeId(nodeId);
+        return latest != null ? latest.getUplinkTotalKbps() : null;
+    }
+
+    private NodeBandwidthTrendPointRespVO toBandwidthPoint(EdgeBandwidthMetricDO row) {
+        NodeBandwidthTrendPointRespVO point = new NodeBandwidthTrendPointRespVO();
+        point.setCollectedAt(row.getCollectedAt());
+        point.setUplinkTotalKbps(row.getUplinkTotalKbps());
+        point.setTxKbps(row.getTxKbps());
+        point.setAvailableKbps(row.getAvailableKbps());
+        point.setPoolKbps(row.getPoolKbps());
+        point.setTier(row.getTier());
+        point.setTierName(row.getTierName());
+        point.setP2MeanKbps(row.getP2MeanKbps());
+        point.setP3RateKbps(row.getP3RateKbps());
+        point.setBackfillBytes(row.getBackfillBytes());
+        return point;
     }
 
     private List<ComputeNodeDO> resolveTrendTargetNodes(List<Long> nodeIds) {
