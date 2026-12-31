@@ -6,8 +6,10 @@
 """
 import logging
 import os
+import threading
+import time
 from datetime import datetime, timedelta, timezone
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, current_app
 
 from models import (
     db,
@@ -89,15 +91,118 @@ def list_tasks():
         return jsonify({'code': 500, 'msg': f'服务器内部错误: {str(e)}'}), 500
 
 
+@algorithm_task_bp.route('/task/merged-groups', methods=['GET'])
+def list_merged_groups():
+    """合并流水线分组概要（只读）。
+
+    合并组由环境变量 ALGORITHM_MERGED_GROUPS 定义，同组任务共享一次解码、
+    一次模型加载与一路编码，进程由组内首个任务承载。该接口仅用于界面展示。
+    """
+    try:
+        from app.utils.algorithm_merge_groups import merged_group_snapshot
+
+        task_ids = request.args.get('task_ids', '').strip()
+        ids = [token for token in task_ids.split(',') if token.strip().isdigit()] if task_ids else None
+        return jsonify({
+            'code': 0,
+            'msg': 'success',
+            'data': merged_group_snapshot(ids),
+        })
+    except Exception as e:
+        logger.error('查询合并流水线分组失败: %s', e, exc_info=True)
+        return jsonify({'code': 500, 'msg': f'服务器内部错误: {str(e)}'}), 500
+
+
+@algorithm_task_bp.route('/task/merged-groups', methods=['POST'])
+def upsert_merged_group():
+    """创建或更新合并流水线（按摄像头维度唯一）。
+
+    合并关系写入 algorithm_task_merged_group，保存后后台重启受影响流水线，
+    接口立即返回，避免 HTTP 超时。
+    """
+    data = request.get_json(silent=True) or {}
+    task_ids = data.get('task_ids') or []
+    group_name = (data.get('group_name') or '').strip() or None
+    device_id = (data.get('device_id') or '').strip() or None
+    try:
+        from app.utils.algorithm_merge_groups import upsert_group, merged_group_for
+
+        affected = set()
+        for task_id in task_ids:
+            group = merged_group_for(task_id)
+            if group:
+                affected.add(int(group[0]))
+
+        group = upsert_group(task_ids, group_name, device_id)
+        primary_id = int(group['task_ids'][0])
+        affected.add(primary_id)
+        _restart_merged_pipelines(sorted(affected), reason='合并流水线配置变更')
+        return jsonify({
+            'code': 0,
+            'msg': '已保存，正在后台重启该合并流水线（约 30-60 秒）',
+            'data': group,
+        })
+    except ValueError as e:
+        return jsonify({'code': 400, 'msg': str(e)}), 400
+    except Exception as e:
+        logger.error('保存合并流水线失败: %s', e, exc_info=True)
+        return jsonify({'code': 500, 'msg': f'服务器内部错误: {str(e)}'}), 500
+
+
+@algorithm_task_bp.route('/task/merged-groups/<int:group_id>', methods=['DELETE'])
+def delete_merged_group(group_id):
+    """解散合并流水线：成员任务恢复为独立进程。"""
+    try:
+        from app.utils.algorithm_merge_groups import dissolve_group
+
+        members = dissolve_group(group_id)
+        _restart_merged_pipelines(sorted(set(members)), reason='合并流水线解散')
+        return jsonify({
+            'code': 0,
+            'msg': '已解散，正在后台重启为独立进程（约 30-60 秒）',
+            'data': {'task_ids': members},
+        })
+    except ValueError as e:
+        return jsonify({'code': 400, 'msg': str(e)}), 400
+    except Exception as e:
+        logger.error('解散合并流水线失败: %s', e, exc_info=True)
+        return jsonify({'code': 500, 'msg': f'服务器内部错误: {str(e)}'}), 500
+
+
+def _restart_merged_pipelines(task_ids, reason: str = ''):
+    """后台重启受合并组变更影响的任务流水线。"""
+    if not task_ids:
+        return
+    app = current_app._get_current_object()
+
+    def _worker():
+        from app.services.algorithm_task_launcher_service import restart_task_services
+
+        with app.app_context():
+            for task_id in task_ids:
+                try:
+                    restart_task_services(int(task_id))
+                    logger.info('[合并流水线] %s，任务 %s 已重启', reason, task_id)
+                except Exception as e:
+                    logger.error('[合并流水线] %s，任务 %s 重启失败: %s', reason, task_id, e, exc_info=True)
+
+    threading.Thread(target=_worker, name=f'merged-restart-{int(time.time())}', daemon=True).start()
+
+
 @algorithm_task_bp.route('/task/<int:task_id>', methods=['GET'])
 def get_task(task_id):
     """获取算法任务详情"""
     try:
         task = get_algorithm_task(task_id)
+        data = task.to_dict()
+        # 与列表保持一致：详情同样返回合并流水线只读字段
+        from app.utils.algorithm_merge_groups import decorate_task_items
+
+        decorate_task_items([data])
         return jsonify({
             'code': 0,
             'msg': 'success',
-            'data': task.to_dict()
+            'data': data
         })
     except ValueError as e:
         return jsonify({'code': 400, 'msg': str(e)}), 400

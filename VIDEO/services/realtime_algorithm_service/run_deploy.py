@@ -414,8 +414,34 @@ else:
 # 时区设置（使用Asia/Shanghai，与Java端保持一致）
 BEIJING_TZ = pytz.timezone('Asia/Shanghai')
 
+def _parse_merged_task_ids(raw: str) -> List[int]:
+    """解析 ALGORITHM_MERGED_TASK_IDS（逗号分隔），保持声明顺序并去重。"""
+    task_ids: List[int] = []
+    for item in str(raw or '').split(','):
+        text = item.strip()
+        if not text:
+            continue
+        try:
+            task_id = int(text)
+        except (TypeError, ValueError):
+            logger.warning('忽略非法的合并任务ID: %s', text)
+            continue
+        if task_id <= 0 or task_id in task_ids:
+            continue
+        task_ids.append(task_id)
+    return task_ids
+
+
 # 全局变量
 TASK_ID = int(os.getenv('TASK_ID', '0'))
+# 合并流水线：同一摄像头的多个算法任务共享一次解码、一次模型加载与一路编码。
+# 未设置 ALGORITHM_MERGED_TASK_IDS 时该列表为空，所有合并分支均不生效。
+MERGED_TASK_IDS = _parse_merged_task_ids(os.getenv('ALGORITHM_MERGED_TASK_IDS', ''))
+if TASK_ID <= 0 and MERGED_TASK_IDS:
+    # 合并模式下用列表首元素兜底主任务，使流 key、日志与心跳沿用单任务语义
+    TASK_ID = MERGED_TASK_IDS[0]
+# 设备级流 key 使用的任务ID：默认取合并列表第一个任务
+MERGED_STREAM_TASK_ID = MERGED_TASK_IDS[0] if MERGED_TASK_IDS else TASK_ID
 # 同一任务的每次进程启动都使用独立实例标识；并行推理证据依赖该值区分
 # 旧进程、健康恢复后的新进程，以及同摄像头上的其他任务进程。
 WORKER_INSTANCE = f'{TASK_ID}-{os.getpid()}-{uuid.uuid4().hex[:8]}'
@@ -434,6 +460,18 @@ db_session = scoped_session(SessionLocal)
 # 全局变量
 stop_event = threading.Event()
 task_config = None
+# 合并流水线运行态：{task_id: AlgorithmTask}，按 ALGORITHM_MERGED_TASK_IDS 顺序
+_merged_task_configs = {}
+# 合并流水线模型归属：{model_id: [AlgorithmTask, ...]}，告警据此回溯来源任务
+_merged_model_owners = {}
+# 合并流水线模型置信度：{model_id: float}，沿用各归属任务的 detect_conf
+_merged_model_detect_conf = {}
+# 合并流水线按任务的告警采样间隔：{task_id: 间隔帧数}，各任务可不同
+_merged_task_alert_intervals = {}
+# 合并流水线被多个任务共同使用的模型：{model_id}，其告警跨任务去重
+_merged_shared_model_ids = set()
+# 合并流水线采样配置签名，仅在变化时打印日志
+_merged_sampling_signature = None
 yolo_models = {}
 yolo_model_devices = {}  # {model_id: 'cpu' | 'cuda:N'}
 yolo_model_meta = {}  # {model_id: {'yolo26': bool, 'end2end': bool, 'path': str}}
@@ -486,12 +524,163 @@ _sam_client = None
 device_latest_overlay_locks = {}  # {device_id: threading.Lock()}
 
 
+def _merged_active() -> bool:
+    """合并流水线是否真正生效（成功加载的合并任务数大于 1）。"""
+    return len(_merged_task_configs) > 1
+
+
+def _task_id_of(task) -> int:
+    """取告警归属任务ID；单任务模式下等价于 TASK_ID。"""
+    raw = getattr(task, 'id', None)
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return TASK_ID
+
+
+def _any_task_flag(flag: str) -> bool:
+    """任务级开关的进程级聚合：合并模式下任一子任务开启即视为开启。"""
+    if _merged_active():
+        return any(
+            bool(getattr(task, flag, False)) for task in _merged_task_configs.values()
+        )
+    return bool(task_config and getattr(task_config, flag, False))
+
+
+def _alerts_enabled() -> bool:
+    """当前进程是否需要告警链路（合并模式下任一子任务启用即启用）。"""
+    return _any_task_flag('alert_event_enabled')
+
+
+def _build_device_stream_key(device_id: str) -> str:
+    """构建设备级 SRS stream key。
+
+    合并流水线只用一路流，因此用列表首个任务ID生成；ALGORITHM_MERGED_STREAM_KEY
+    可整体覆盖（支持 {device_id} 占位符），便于控制面按既有约定挂流。
+    """
+    override = (os.getenv('ALGORITHM_MERGED_STREAM_KEY') or '').strip()
+    if MERGED_TASK_IDS and override:
+        try:
+            return override.format(device_id=device_id)
+        except (KeyError, IndexError, ValueError):
+            return override
+    return build_task_stream_key(MERGED_STREAM_TASK_ID or TASK_ID, device_id)
+
+
+def _model_owner_task_ids(model_id) -> set:
+    """模型ID对应的归属任务ID集合；无法判定时返回空集合。"""
+    try:
+        key = int(model_id) if model_id is not None else None
+    except (TypeError, ValueError):
+        key = None
+    if key is None:
+        return set()
+    owners = _merged_model_owners.get(key) or []
+    return {_task_id_of(owner) for owner in owners}
+
+
+def _task_detection_groups(detections: list) -> List[tuple]:
+    """按模型归属任务拆分检测结果，返回 [(task, detections), ...]。
+
+    单任务模式原样返回一份结果，行为与拆分前完全一致。
+    """
+    if not _merged_active():
+        return [(task_config, detections)]
+    grouped: Dict[int, tuple] = {}
+    for detection in detections or []:
+        owner_ids = _model_owner_task_ids(detection.get('model_id'))
+        owners = [
+            _merged_task_configs[task_id]
+            for task_id in sorted(owner_ids)
+            if task_id in _merged_task_configs
+        ]
+        if not owners:
+            # 无法判定归属（例如 SAM 补充结果）时归主任务，避免告警丢失
+            owners = [task_config]
+        for owner in owners:
+            owner_id = _task_id_of(owner)
+            entry = grouped.get(owner_id)
+            if entry is None:
+                entry = (owner, [])
+                grouped[owner_id] = entry
+            entry[1].append(detection)
+    return [tuple(entry) for entry in grouped.values()]
+
+
+def _task_tracked_detections(tracked_detections: list, task) -> list:
+    """按任务过滤追踪结果，供后处理脚本使用；单任务模式原样返回。"""
+    if not _merged_active():
+        return tracked_detections
+    target_task_id = _task_id_of(task)
+    filtered = []
+    for detection in tracked_detections or []:
+        owner_ids = _model_owner_task_ids(detection.get('model_id'))
+        if not owner_ids or target_task_id in owner_ids:
+            filtered.append(detection)
+    return filtered
+
+
+def _merged_task_alert_interval(task) -> int:
+    """该任务的告警采样间隔（帧）；非合并模式或未配置时返回 0 表示不额外限制。"""
+    if not _merged_active():
+        return 0
+    try:
+        return int(_merged_task_alert_intervals.get(_task_id_of(task), 0) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _task_alert_sampled(task, frame_number: int) -> bool:
+    """当前帧是否到达该任务自己的告警采样点。
+
+    合并流水线只用一路解码，检测按组内全部任务采样点的并集触发；
+    每个任务再按自己的 extract_interval 筛选，实现逐任务抽帧节奏。
+    """
+    interval = _merged_task_alert_interval(task)
+    if interval <= 1:
+        return True
+    return frame_number == 1 or frame_number % interval == 0
+
+
+def _alert_suppression_key(device_id, event_identity, task, detections=None) -> tuple:
+    """告警抑制键；合并模式下追加任务维度，避免不同任务的同类事件互相压制。
+
+    同一模型被多个任务共用时，同一事件只应产生一条告警，因此这类事件的
+    抑制窗口跨任务共享（去掉任务维度），由首个命中的任务负责发送。
+    """
+    if not _merged_active():
+        return (str(device_id), event_identity)
+    if _merged_shared_model_ids and detections:
+        for detection in detections:
+            try:
+                model_id = int(detection.get('model_id'))
+            except (TypeError, ValueError):
+                continue
+            if model_id in _merged_shared_model_ids:
+                return (str(device_id), '__shared__', str(event_identity))
+    return (str(device_id), str(_task_id_of(task)), str(event_identity))
+
+
+def _detect_conf_for_model(model_id, default: float) -> float:
+    """合并模式下按模型归属任务取置信度阈值，单任务模式返回默认值。"""
+    if not _merged_active():
+        return default
+    return _merged_model_detect_conf.get(model_id, default)
+
+
+def _heartbeat_tasks() -> list:
+    """需要上报心跳的任务列表：合并模式下逐个上报，避免控制面误判其余任务离线。"""
+    if _merged_active():
+        return list(_merged_task_configs.values())
+    return [task_config] if task_config is not None else []
+
+
 def _update_device_runtime(device_id: str, **changes) -> None:
     """线程安全更新任务设备运行状态。"""
     with device_runtime_status_lock:
         runtime = device_runtime_status.setdefault(str(device_id), {
             'device_id': str(device_id),
-            'stream_key': build_task_stream_key(TASK_ID, device_id),
+            'stream_key': _build_device_stream_key(device_id),
             'source_mode': 'pending',
             'status': 'starting',
         })
@@ -577,11 +766,12 @@ def _log_parallel_inference_progress(device_id: str, frame_number: int) -> None:
     logger.info(format_observability_event('PARALLEL_INFERENCE', evidence))
 
 
-def _alert_event_suppress_seconds() -> float:
+def _alert_event_suppress_seconds(task=None) -> float:
     """从任务配置读取告警事件抑制间隔（秒），减轻 hook/Kafka 压力。"""
-    if task_config is None:
+    task = task if task is not None else task_config
+    if task is None:
         return float(os.getenv('ALERT_EVENT_SUPPRESS_INTERVAL', '5'))
-    raw = getattr(task_config, 'alert_event_suppress_time', None)
+    raw = getattr(task, 'alert_event_suppress_time', None)
     if raw is None:
         return 5.0
     try:
@@ -1209,7 +1399,7 @@ def _run_yolo_on_frame(
             model_dets = run_model_detection(
                 yolo_model,
                 frame,
-                conf=detect_conf,
+                conf=_detect_conf_for_model(model_id, detect_conf),
                 iou=YOLO_DETECT_IOU,
                 imgsz=effective_imgsz,
                 infer_device=infer_device,
@@ -1348,6 +1538,52 @@ def _apply_runtime_sampling_config(task):
         motion_gate = None
 
 
+def _apply_merged_sampling_config(tasks):
+    """合并流水线采样配置：一路解码下按各任务自己的抽帧间隔筛选告警。
+
+    - 投递到告警队列的帧 = 组内所有任务采样点的并集（不漏掉任何任务的节奏）；
+    - 每个任务发告警前再用自己的间隔过滤，等价于逐任务 extract_interval；
+    - 运动门控依赖共享解码帧，仍按主任务配置（无法逐任务独立门控）。
+    """
+    global _runtime_extract_interval, _runtime_overlay_extract_interval, _runtime_alert_extract_interval
+    global _merged_task_alert_intervals, _merged_sampling_signature, motion_gate
+
+    alert_env = os.getenv('ALERT_EXTRACT_INTERVAL', '').strip()
+    per_task: Dict[int, int] = {}
+    task_extract_intervals: List[int] = []
+    for task in tasks:
+        base = _resolve_runtime_extract_interval(task)
+        task_extract_intervals.append(base)
+        interval = max(base, int(alert_env)) if alert_env else base * 2
+        per_task[_task_id_of(task)] = max(1, interval)
+    _merged_task_alert_intervals = per_task
+
+    _runtime_extract_interval = min(task_extract_intervals) if task_extract_intervals else EXTRACT_INTERVAL
+    _runtime_overlay_extract_interval = max(
+        1, int(os.getenv('OVERLAY_EXTRACT_INTERVAL', str(OVERLAY_EXTRACT_INTERVAL)))
+    )
+    # 仅用于日志与单任务兜底；合并模式实际投递按 per_task 并集判断
+    _runtime_alert_extract_interval = min(per_task.values()) if per_task else _runtime_extract_interval
+
+    primary = tasks[0] if tasks else None
+    try:
+        from app.utils.motion_gate import MotionGate, MotionGateConfig
+        base_cfg = MotionGateConfig.from_env()
+        cfg = MotionGateConfig.from_task(primary, base=base_cfg)
+        motion_gate = MotionGate(cfg) if cfg.enabled else None
+    except Exception as exc:
+        logger.warning('运动门控初始化失败: %s', exc)
+        motion_gate = None
+
+    signature = (tuple(sorted(per_task.items())), _runtime_overlay_extract_interval, bool(motion_gate))
+    if signature != _merged_sampling_signature:
+        _merged_sampling_signature = signature
+        logger.info(
+            '合并流水线检测采样: 各任务告警间隔=%s（并集投递）, overlay_interval=%s, motion_gate=%s(主任务)',
+            per_task, _runtime_overlay_extract_interval, bool(motion_gate),
+        )
+
+
 def _feed_stream_detection_queues(device_id: str, frame, frame_number: int, timestamp: float):
     """缓流器内投递 overlay/告警双队列（仅 AI 推理采样，与观感推流帧率完全分离）。"""
     alert_interval = max(1, _runtime_alert_extract_interval)
@@ -1355,6 +1591,13 @@ def _feed_stream_detection_queues(device_id: str, frame, frame_number: int, time
     # 首帧立即采样，避免启动后长时间无检测框
     is_overlay_sample = (frame_number == 1) or (frame_number % overlay_interval == 0)
     is_alert_sample = (frame_number == 1) or (frame_number % alert_interval == 0)
+    # 合并流水线：各任务抽帧间隔可能不同，投递全部任务采样点的并集，
+    # 任务级过滤在告警发送前按各自间隔完成（见 _task_alert_sampled）。
+    if _merged_active() and _merged_task_alert_intervals:
+        is_alert_sample = (frame_number == 1) or any(
+            frame_number % interval == 0
+            for interval in set(_merged_task_alert_intervals.values())
+        )
 
     motion_result = None
     if (is_overlay_sample or is_alert_sample) and motion_gate is not None:
@@ -1380,7 +1623,7 @@ def _feed_stream_detection_queues(device_id: str, frame, frame_number: int, time
             queue_label='overlay',
         )
 
-    if task_config and task_config.alert_event_enabled:
+    if _alerts_enabled():
         enqueue_alert = is_alert_sample
         if (
             not enqueue_alert
@@ -1949,8 +2192,136 @@ def load_yolo_models(model_ids: List[int]):
         return {}, {}, {}
 
 
+def _load_sam_supplement_config(task) -> None:
+    """按任务配置初始化 SAM 补充识别（合并流水线沿用主任务配置）。"""
+    global _sam_config, _sam_client
+    try:
+        from app.utils.sam_supplement import load_sam_config_from_env, SamClient
+        _sam_config = load_sam_config_from_env()
+        if not _sam_config.get('enabled') and getattr(task, 'sam_supplement_enabled', False):
+            raw = getattr(task, 'sam_supplement_config', None)
+            cfg = json.loads(raw) if raw and isinstance(raw, str) else (raw or {})
+            _sam_config = {
+                'enabled': True,
+                'pipeline_mode': cfg.get('pipeline_mode', 'none'),
+                'text_prompts': cfg.get('text_prompts') or [],
+                'conf': float(cfg.get('conf', 0.45)),
+                'trigger': cfg.get('trigger', 'on_interval'),
+                'interval_frames': int(cfg.get('interval_frames', 25)),
+                'merge_iou': float(cfg.get('merge_iou', 0.5)),
+                'return_masks': bool(cfg.get('return_masks', True)),
+            }
+        _sam_client = SamClient() if _sam_config.get('enabled') else None
+        if _sam_config.get('enabled'):
+            logger.info(f"✅ SAM 补充识别已启用: mode={_sam_config.get('pipeline_mode')}")
+    except Exception as e:
+        logger.warning(f"SAM 补充配置加载失败: {e}")
+        _sam_config = {'enabled': False}
+        _sam_client = None
+
+
+def _build_task_device_streams(task) -> Dict[str, dict]:
+    """解析任务下摄像头的输入/推流地址（含 DEVICE_IDS 分片过滤与 GB28181 解析）。"""
+    device_streams = {}
+    if not task.devices:
+        return device_streams
+    # 刷新设备关联关系，确保获取最新的设备信息
+    db_session.refresh(task)
+    allowed_raw = (os.getenv('DEVICE_IDS') or os.getenv('ALGORITHM_SHARD_DEVICE_IDS') or '').strip()
+    allowed = {x.strip() for x in allowed_raw.split(',') if x.strip()} if allowed_raw else None
+    if allowed:
+        logger.info('实时算法分片设备过滤 DEVICE_IDS=%s', allowed_raw)
+    for device in task.devices:
+        if allowed is not None and str(device.id) not in allowed:
+            continue
+        # 刷新设备对象，确保获取最新的source和ai_rtmp_stream
+        db_session.refresh(device)
+        # 共享模式下保留 GB28181 虚拟源，由 CameraSourceManager 唯一发起点播。
+        is_gb28181 = bool(
+            device.source
+            and device.source.strip().lower().startswith('gb28181://')
+        )
+        if is_gb28181 and camera_source_mode() == 'shared':
+            rtsp_url = device.source
+        else:
+            rtsp_url = (
+                resolve_gb28181_source(device.source, logger=logger)
+                if device.source else None
+            )
+        if not rtsp_url:
+            logger.warning(f"设备 {device.id} 未获取到可用输入流地址，跳过该设备")
+            continue
+        # AI RTMP 输出流（国标设备同步时可能仅留空 live 地址，此处含按 device_id 生成的兜底）
+        playback_rtmp_url = resolve_device_ai_rtmp_stream(device)
+        rtmp_url = _resolve_ai_rtmp_push_url(device.id, playback_rtmp_url)
+        device_streams[device.id] = {
+            'rtsp_url': rtsp_url,  # 输入流地址
+            'rtmp_url': rtmp_url,  # AI FFmpeg 推流地址（本机推 127.0.0.1/ai）
+            'playback_rtmp_url': playback_rtmp_url,  # 播放地址（外网 IP，供日志对照）
+            'device_name': device.name or device.id,
+            'is_gb28181': is_gb28181,
+            'original_source': device.source,  # 原始源地址（用于GB28181重连时重新解析）
+        }
+        input_type = "RTSP" if rtsp_url and rtsp_url.startswith(
+            'rtsp://') else "RTMP" if rtsp_url and rtsp_url.startswith('rtmp://') else "输入流"
+        safe_input_url = redact_url_credentials(rtsp_url)
+        safe_rtmp_url = redact_url_credentials(rtmp_url)
+        safe_playback_url = redact_url_credentials(playback_rtmp_url)
+        if playback_rtmp_url and playback_rtmp_url != rtmp_url:
+            logger.info(
+                f"📹 设备 {device.id} ({device.name or device.id}): {input_type}={safe_input_url}, "
+                f"AI推流={safe_rtmp_url}, 播放地址={safe_playback_url}")
+        else:
+            logger.info(
+                f"📹 设备 {device.id} ({device.name or device.id}): {input_type}={safe_input_url}, "
+                f"AI RTMP输出={safe_rtmp_url}")
+    return device_streams
+
+
+def _init_device_runtime_resources(task, device_streams: Dict[str, dict]) -> None:
+    """为每个摄像头初始化帧计数、检测队列与追踪器（热更新时不重置，避免检测中断）。"""
+    for device_id in device_streams:
+        if device_id not in frame_counts:
+            frame_counts[device_id] = 0
+        if device_id not in overlay_detection_queues:
+            overlay_detection_queues[device_id] = queue.Queue(maxsize=OVERLAY_DETECTION_QUEUE_SIZE)
+        if device_id not in alert_detection_queues:
+            alert_detection_queues[device_id] = queue.Queue(maxsize=ALERT_DETECTION_QUEUE_SIZE)
+        if device_id not in device_latest_overlay_locks:
+            device_latest_overlay_locks[device_id] = threading.Lock()
+
+        # 初始化追踪器（叠框/告警共用；OVERLAY_USE_TRACKING 默认开启）
+        if (task.tracking_enabled or OVERLAY_USE_TRACKING) and device_id not in trackers:
+            with trackers_lock:
+                if device_id not in trackers:
+                    trackers[device_id] = _build_device_tracker(task)
+                    logger.info(f"设备 {device_id} 追踪器初始化成功")
+
+
+def _parse_task_model_ids(task) -> List[int]:
+    """解析任务配置的 model_ids（字符串 JSON 或列表），忽略非法值。"""
+    raw = getattr(task, 'model_ids', None)
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) else list(raw)
+    except Exception:
+        return []
+    model_ids = []
+    for item in parsed or []:
+        try:
+            model_ids.append(int(item))
+        except (TypeError, ValueError):
+            logger.warning('任务 %s 存在非法模型ID: %s', _task_id_of(task), item)
+    return model_ids
+
+
 def load_task_config():
     """从数据库加载任务配置（重启时会重新加载，确保获取最新的摄像头信息）"""
+    # 合并流水线：同一摄像头的多个任务共用一个进程，走独立加载路径
+    if len(MERGED_TASK_IDS) > 1:
+        return load_merged_task_configs()
+
     global task_config, yolo_models, yolo_model_devices, yolo_model_meta
     global tracker, _sam_config, _sam_client
     global motion_gate
@@ -1975,29 +2346,7 @@ def load_task_config():
         _apply_runtime_sampling_config(task)
 
         # SAM 补充识别配置
-        try:
-            from app.utils.sam_supplement import load_sam_config_from_env, SamClient
-            _sam_config = load_sam_config_from_env()
-            if not _sam_config.get('enabled') and getattr(task, 'sam_supplement_enabled', False):
-                raw = getattr(task, 'sam_supplement_config', None)
-                cfg = json.loads(raw) if raw and isinstance(raw, str) else (raw or {})
-                _sam_config = {
-                    'enabled': True,
-                    'pipeline_mode': cfg.get('pipeline_mode', 'none'),
-                    'text_prompts': cfg.get('text_prompts') or [],
-                    'conf': float(cfg.get('conf', 0.45)),
-                    'trigger': cfg.get('trigger', 'on_interval'),
-                    'interval_frames': int(cfg.get('interval_frames', 25)),
-                    'merge_iou': float(cfg.get('merge_iou', 0.5)),
-                    'return_masks': bool(cfg.get('return_masks', True)),
-                }
-            _sam_client = SamClient() if _sam_config.get('enabled') else None
-            if _sam_config.get('enabled'):
-                logger.info(f"✅ SAM 补充识别已启用: mode={_sam_config.get('pipeline_mode')}")
-        except Exception as e:
-            logger.warning(f"SAM 补充配置加载失败: {e}")
-            _sam_config = {'enabled': False}
-            _sam_client = None
+        _load_sam_supplement_config(task)
 
         # 解析模型ID列表
         model_ids = []
@@ -2034,79 +2383,13 @@ def load_task_config():
 
         # 从摄像头列表获取输入流地址（支持RTSP和RTMP）和RTMP输出流地址（重新加载，确保获取最新地址）
         # 注意：rtmp_input_url和rtmp_output_url字段已废弃，改为从摄像头列表获取
-        device_streams = {}
-        if task.devices:
-            # 刷新设备关联关系，确保获取最新的设备信息
-            db_session.refresh(task)
-            allowed_raw = (os.getenv('DEVICE_IDS') or os.getenv('ALGORITHM_SHARD_DEVICE_IDS') or '').strip()
-            allowed = {x.strip() for x in allowed_raw.split(',') if x.strip()} if allowed_raw else None
-            if allowed:
-                logger.info('实时算法分片设备过滤 DEVICE_IDS=%s', allowed_raw)
-            for device in task.devices:
-                if allowed is not None and str(device.id) not in allowed:
-                    continue
-                # 刷新设备对象，确保获取最新的source和ai_rtmp_stream
-                db_session.refresh(device)
-                # 共享模式下保留 GB28181 虚拟源，由 CameraSourceManager 唯一发起点播。
-                is_gb28181 = bool(
-                    device.source
-                    and device.source.strip().lower().startswith('gb28181://')
-                )
-                if is_gb28181 and camera_source_mode() == 'shared':
-                    rtsp_url = device.source
-                else:
-                    rtsp_url = (
-                        resolve_gb28181_source(device.source, logger=logger)
-                        if device.source else None
-                    )
-                if not rtsp_url:
-                    logger.warning(f"设备 {device.id} 未获取到可用输入流地址，跳过该设备")
-                    continue
-                # AI RTMP 输出流（国标设备同步时可能仅留空 live 地址，此处含按 device_id 生成的兜底）
-                playback_rtmp_url = resolve_device_ai_rtmp_stream(device)
-                rtmp_url = _resolve_ai_rtmp_push_url(device.id, playback_rtmp_url)
-                device_streams[device.id] = {
-                    'rtsp_url': rtsp_url,  # 输入流地址
-                    'rtmp_url': rtmp_url,  # AI FFmpeg 推流地址（本机推 127.0.0.1/ai）
-                    'playback_rtmp_url': playback_rtmp_url,  # 播放地址（外网 IP，供日志对照）
-                    'device_name': device.name or device.id,
-                    'is_gb28181': is_gb28181,
-                    'original_source': device.source,  # 原始源地址（用于GB28181重连时重新解析）
-                }
-                input_type = "RTSP" if rtsp_url and rtsp_url.startswith(
-                    'rtsp://') else "RTMP" if rtsp_url and rtsp_url.startswith('rtmp://') else "输入流"
-                safe_input_url = redact_url_credentials(rtsp_url)
-                safe_rtmp_url = redact_url_credentials(rtmp_url)
-                safe_playback_url = redact_url_credentials(playback_rtmp_url)
-                if playback_rtmp_url and playback_rtmp_url != rtmp_url:
-                    logger.info(
-                        f"📹 设备 {device.id} ({device.name or device.id}): {input_type}={safe_input_url}, "
-                        f"AI推流={safe_rtmp_url}, 播放地址={safe_playback_url}")
-                else:
-                    logger.info(
-                        f"📹 设备 {device.id} ({device.name or device.id}): {input_type}={safe_input_url}, "
-                        f"AI RTMP输出={safe_rtmp_url}")
+        device_streams = _build_task_device_streams(task)
 
         # 将设备流地址信息存储到task_config中（通过动态属性）
         task_config.device_streams = device_streams
 
         # 为每个摄像头初始化独立资源（热更新时不重置帧计数与检测队列，避免检测中断）
-        for device_id, stream_info in device_streams.items():
-            if device_id not in frame_counts:
-                frame_counts[device_id] = 0
-            if device_id not in overlay_detection_queues:
-                overlay_detection_queues[device_id] = queue.Queue(maxsize=OVERLAY_DETECTION_QUEUE_SIZE)
-            if device_id not in alert_detection_queues:
-                alert_detection_queues[device_id] = queue.Queue(maxsize=ALERT_DETECTION_QUEUE_SIZE)
-            if device_id not in device_latest_overlay_locks:
-                device_latest_overlay_locks[device_id] = threading.Lock()
-
-            # 初始化追踪器（叠框/告警共用；OVERLAY_USE_TRACKING 默认开启）
-            if (task.tracking_enabled or OVERLAY_USE_TRACKING) and device_id not in trackers:
-                with trackers_lock:
-                    if device_id not in trackers:
-                        trackers[device_id] = _build_device_tracker(task)
-                        logger.info(f"设备 {device_id} 追踪器初始化成功")
+        _init_device_runtime_resources(task, device_streams)
 
         logger.info(f"任务配置加载成功: {task.task_name}, 模型IDs: {model_ids}, 关联设备数: {len(device_streams)}")
         pod_ip = os.getenv('POD_IP', '').strip()
@@ -2138,12 +2421,173 @@ def load_task_config():
         return False
 
 
+def load_merged_task_configs():
+    """加载合并流水线配置：同一摄像头的多个算法任务共享解码、模型与编码。
+
+    与 load_task_config 的差异：
+    - task_config 取列表首个任务（兼容所有单任务字段读取），各任务对象挂到 _merged_task_configs；
+    - 模型取所有任务的并集并按 model_id 去重，同一模型只加载一份权重；
+    - device_streams 取所有任务设备的并集，同一设备只建一路解码与一路编码；
+    - 告警按模型归属（_merged_model_owners）回溯各自任务的配置。
+    """
+    global task_config, yolo_models, yolo_model_devices, yolo_model_meta
+    global _merged_task_configs, _merged_model_owners, _merged_model_detect_conf
+    global _merged_shared_model_ids
+    global motion_gate
+
+    try:
+        logger.info(f"🔄 正在加载合并流水线配置: task_ids={MERGED_TASK_IDS}")
+        # 与单任务加载一致：先结束上一次可能处于 aborted 的事务
+        db_session.rollback()
+        db_session.expire_all()
+
+        tasks = db_session.query(AlgorithmTask).filter(
+            AlgorithmTask.id.in_(MERGED_TASK_IDS)
+        ).all()
+        tasks_by_id = {int(task.id): task for task in tasks}
+        ordered_tasks = [tasks_by_id[task_id] for task_id in MERGED_TASK_IDS if task_id in tasks_by_id]
+        missing_ids = [task_id for task_id in MERGED_TASK_IDS if task_id not in tasks_by_id]
+        if missing_ids:
+            logger.error('合并流水线任务不存在，已跳过: %s', missing_ids)
+        if not ordered_tasks:
+            logger.error('合并流水线没有可用任务: task_ids=%s', MERGED_TASK_IDS)
+            return False
+
+        primary_task = tasks_by_id.get(TASK_ID) or ordered_tasks[0]
+        task_config = primary_task
+
+        # 抽帧按各任务自己的 extract_interval 生效；运动门控沿用主任务配置
+        _apply_merged_sampling_config(ordered_tasks)
+        _load_sam_supplement_config(primary_task)
+
+        # 设备地址先按任务各自解析（保留设备名/GB28181 语义），再按设备去重合并
+        device_streams = {}
+        for task in ordered_tasks:
+            task_streams = _build_task_device_streams(task)
+            # 供按任务查询设备名（告警 device_name、后处理上下文）
+            task.device_streams = task_streams
+            for device_id, stream_info in task_streams.items():
+                merged_info = device_streams.get(device_id)
+                if merged_info is None:
+                    device_streams[device_id] = dict(stream_info, owner_task_ids=[int(task.id)])
+                    continue
+                merged_info.setdefault('owner_task_ids', []).append(int(task.id))
+                logger.warning(
+                    '设备 %s 同时归属合并任务 %s，只保留首个任务的取流地址',
+                    device_id, merged_info['owner_task_ids'],
+                )
+        primary_task.device_streams = device_streams
+
+        # 模型并集（按声明顺序去重），并记录每个模型的归属任务
+        model_ids: List[int] = []
+        model_owners: Dict[int, list] = {}
+        for task in ordered_tasks:
+            task_model_ids = _parse_task_model_ids(task)
+            if not task_model_ids:
+                logger.warning('合并任务 %s 没有可用模型ID，跳过其模型贡献', _task_id_of(task))
+            for model_id in task_model_ids:
+                if model_id not in model_owners:
+                    model_ids.append(model_id)
+                    model_owners[model_id] = []
+                existing_ids = {_task_id_of(owner) for owner in model_owners[model_id]}
+                if _task_id_of(task) not in existing_ids:
+                    model_owners[model_id].append(task)
+
+        if not model_ids:
+            logger.error('合并流水线没有任何可用模型ID: task_ids=%s', MERGED_TASK_IDS)
+            return False
+
+        # 同一模型被多个任务复用时，同一事件只发一条告警（抑制窗口跨任务共享）
+        shared_model_ids = {
+            model_id for model_id, owners in model_owners.items() if len(owners) > 1
+        }
+        for model_id in sorted(shared_model_ids):
+            logger.warning(
+                '模型 %s 被多个合并任务共同使用，同一事件告警跨任务去重: tasks=%s',
+                model_id,
+                sorted(_task_id_of(owner) for owner in model_owners[model_id]),
+            )
+
+        # 模型级置信度阈值：沿用该模型首个归属任务的 detect_conf
+        model_detect_conf = {}
+        for model_id, owners in model_owners.items():
+            task_conf = getattr(owners[0], 'detect_conf', None)
+            if task_conf is None:
+                continue
+            try:
+                model_detect_conf[model_id] = float(task_conf)
+            except (TypeError, ValueError):
+                continue
+
+        # 只有模型集合变化时才重新加载，避免每次配置轮询都阻塞 GPU 推理。
+        if should_reload_algorithm_models(yolo_models.keys(), model_ids):
+            loaded_models, loaded_devices, loaded_meta = load_yolo_models(model_ids)
+            expected_model_ids = set(model_ids)
+            if set(loaded_models) != expected_model_ids:
+                logger.error(
+                    "合并流水线模型加载不完整，保留原模型: expected=%s, loaded=%s",
+                    sorted(expected_model_ids),
+                    sorted(loaded_models),
+                )
+                return False
+            with model_state_lock:
+                yolo_models = loaded_models
+                yolo_model_devices = loaded_devices
+                yolo_model_meta = loaded_meta
+            logger.info(
+                "✅ 合并流水线成功加载 %s 个模型（任务数 %s）",
+                len(yolo_models), len(ordered_tasks),
+            )
+        else:
+            logger.info("合并流水线模型配置未变化，跳过模型重新加载: model_ids=%s", model_ids)
+
+        _init_device_runtime_resources(primary_task, device_streams)
+
+        # 全部准备完成后再切换运行态，避免告警线程读到半成品归属关系
+        _merged_task_configs = {int(task.id): task for task in ordered_tasks}
+        _merged_model_owners = model_owners
+        _merged_model_detect_conf = model_detect_conf
+        _merged_shared_model_ids = shared_model_ids
+
+        logger.info(
+            '合并流水线配置加载成功: 任务=%s, 主任务=%s, 模型IDs=%s, 关联设备数=%s',
+            sorted(_merged_task_configs), _task_id_of(primary_task), model_ids, len(device_streams),
+        )
+        pod_ip = os.getenv('POD_IP', '').strip()
+        logger.info(
+            'AI推流目标解析: POD_IP=%s, SRS_RTMP=%s, SRS_API=%s',
+            pod_ip or '(未设置，将使用 device.ai_rtmp_stream 外网地址)',
+            _srs_rtmp_port(),
+            _srs_api_port(),
+        )
+        for dev_id, info in device_streams.items():
+            logger.info('  设备 %s AI推流 -> %s', dev_id, info.get('rtmp_url'))
+        logger.info(
+            f"   YOLO检测阈值: conf={_get_detect_conf(end2end=_any_loaded_model_is_end2end(), yolo26=_any_loaded_model_is_yolo26())} "
+            f"(env YOLO_DETECT_CONF), iou=YOLO_DETECT_IOU, imgsz={YOLO_IMG_SIZE}, "
+            f"yolo26_1080p_imgsz={os.getenv('YOLO26_IMG_SIZE', '1280')}"
+        )
+
+        if primary_task.tracking_enabled or OVERLAY_USE_TRACKING:
+            logger.info(f"已为 {len(trackers)} 个设备初始化追踪器")
+
+        return True
+    except Exception as e:
+        logger.error(f"加载合并流水线配置失败: {str(e)}", exc_info=True)
+        try:
+            db_session.rollback()
+        except Exception as rollback_error:
+            logger.error(f"合并流水线配置加载失败后回滚数据库事务失败: {rollback_error}", exc_info=True)
+            db_session.remove()
+        return False
+
+
 def _ensure_alert_workers_started():
     """告警事件启用后动态拉起告警检测线程（配置热更新）。"""
     global alert_executor
     if alert_executor is not None:
         return
-    if not task_config or not task_config.alert_event_enabled:
+    if not _alerts_enabled():
         return
     logger.info(f"🔔 检测到告警事件已启用，启动 {ALERT_WORKER_THREADS} 个告警检测线程...")
     alert_executor = concurrent.futures.ThreadPoolExecutor(
@@ -2163,10 +2607,10 @@ def _task_config_reload_worker(interval_sec: int = 30):
                 return
             time.sleep(1)
         try:
-            prev_alert_enabled = bool(task_config and task_config.alert_event_enabled)
+            prev_alert_enabled = _alerts_enabled()
             if not load_task_config():
                 continue
-            now_alert_enabled = bool(task_config and task_config.alert_event_enabled)
+            now_alert_enabled = _alerts_enabled()
             if now_alert_enabled and not prev_alert_enabled:
                 _ensure_alert_workers_started()
             elif now_alert_enabled != prev_alert_enabled:
@@ -2181,8 +2625,11 @@ def send_alert_event_async(
         alert_data: Dict,
         *,
         on_failure: Optional[Callable[[], None]] = None,
+        task=None,
 ):
     """异步发送告警事件到 MQTT 算法总线（iot-sink）。"""
+
+    task = task if task is not None else task_config
 
     def _notify_failure() -> None:
         if on_failure is None:
@@ -2194,8 +2641,8 @@ def send_alert_event_async(
 
     def _send():
         try:
-            if not task_config or not task_config.alert_event_enabled:
-                logger.warning(f"⚠️ 告警事件发送被跳过：task_config={task_config is not None}, alert_event_enabled={task_config.alert_event_enabled if task_config else None}, device_id={alert_data.get('device_id')}")
+            if not task or not getattr(task, 'alert_event_enabled', False):
+                logger.warning(f"⚠️ 告警事件发送被跳过：task={task is not None}, alert_event_enabled={getattr(task, 'alert_event_enabled', None)}, device_id={alert_data.get('device_id')}")
                 _notify_failure()
                 return
             
@@ -2205,11 +2652,11 @@ def send_alert_event_async(
             alert_data['task_type'] = 'realtime'
             if 'face_detection_enabled' not in alert_data:
                 alert_data['face_detection_enabled'] = bool(
-                    getattr(task_config, 'face_detection_enabled', False)
+                    getattr(task, 'face_detection_enabled', False)
                 )
             if 'plate_detection_enabled' not in alert_data:
                 alert_data['plate_detection_enabled'] = bool(
-                    getattr(task_config, 'plate_detection_enabled', False)
+                    getattr(task, 'plate_detection_enabled', False)
                 )
 
             try:
@@ -2263,27 +2710,30 @@ _keepalive_last_sent = {}  # {device_id: monotonic seconds}
 _keepalive_lock = threading.Lock()
 
 
-def _maybe_send_continuous_keepalive(device_id, device_name, frame_number, frame, timestamp):
+def _maybe_send_continuous_keepalive(device_id, device_name, frame_number, frame, timestamp, task=None):
     """空检测帧心跳（仅连续轨迹插件任务）。
 
     区域进出等时序插件依赖持续观测驱动状态过期清理；画面无人时不再有
     InferEvent，已进入区域的目标无法补发“离开”事件，进出统计会长期缺
     口。这里按固定间隔发送空观测，让 POST 侧能及时收尾。
     """
-    if not task_config or not task_config.alert_event_enabled:
+    task = task if task is not None else task_config
+    if not task or not getattr(task, 'alert_event_enabled', False):
         return
     from app.utils.post_pipeline_runtime import needs_continuous_observations
-    if not needs_continuous_observations(task_config):
+    if not needs_continuous_observations(task):
         return
     try:
         interval = max(1.0, float(os.getenv('POST_KEEPALIVE_INTERVAL', '5')))
     except (TypeError, ValueError):
         interval = 5.0
     now = time.time()
+    # 合并流水线下每个任务独立心跳，避免多任务共用同一节流槽
+    keepalive_key = str(device_id) if not _merged_active() else f'{_task_id_of(task)}:{device_id}'
     with _keepalive_lock:
-        if now - _keepalive_last_sent.get(device_id, 0.0) < interval:
+        if now - _keepalive_last_sent.get(keepalive_key, 0.0) < interval:
             return
-        _keepalive_last_sent[device_id] = now
+        _keepalive_last_sent[keepalive_key] = now
     try:
         from app.utils.algo_mqtt_bus import (
             ensure_post_health_probe,
@@ -2299,12 +2749,12 @@ def _maybe_send_continuous_keepalive(device_id, device_name, frame_number, frame
             frame_height = int(frame.shape[0])
             frame_width = int(frame.shape[1])
         infer_event = build_infer_event(
-            task_id=int(TASK_ID),
+            task_id=int(_task_id_of(task)),
             task_type='realtime',
             device_id=device_id,
             detections=[],
             event_kind='infer',
-            task_name=task_config.task_name if hasattr(task_config, 'task_name') else '',
+            task_name=getattr(task, 'task_name', '') if hasattr(task, 'task_name') else '',
             device_name=device_name,
             frame_number=frame_number,
             frame_width=frame_width,
@@ -2328,46 +2778,77 @@ def try_send_alert_for_detections(
     current_timestamp: float,
     *,
     log_suffix: str = "",
+    task=None,
 ) -> None:
     """按模型类别拆分真实检测结果，并使用独立抑制窗口发送告警。"""
     from app.utils.alert_class_filter import filter_detections_for_alert, get_task_alert_class_names
 
+    # 合并流水线：同一帧可能包含多个任务的模型结果，必须按归属任务分别发告警，
+    # 否则 task_id / 类别过滤 / 抑制时间会全部套用主任务配置。
+    if task is None and _merged_active():
+        groups = _task_detection_groups(detections)
+        if not groups:
+            # 无检测时仍需逐任务发送空观测心跳，供 POST 时序插件收尾
+            groups = [(owner, []) for owner in _merged_task_configs.values()]
+        for owner_task, owner_detections in groups:
+            try_send_alert_for_detections(
+                device_id,
+                device_name,
+                frame_number,
+                owner_detections,
+                frame_for_image,
+                current_timestamp,
+                log_suffix=log_suffix,
+                task=owner_task,
+            )
+        return
+
+    task = task if task is not None else task_config
+    task_id = _task_id_of(task)
     detections = filter_detections_for_alert(
         detections,
-        get_task_alert_class_names(task_config),
+        get_task_alert_class_names(task),
     )
-    if not detections or not task_config or not task_config.alert_event_enabled:
-        _maybe_send_continuous_keepalive(device_id, device_name, frame_number, frame_for_image, current_timestamp)
+    if detections and not _task_alert_sampled(task, frame_number):
+        # 合并流水线：该任务自己的抽帧间隔未到点，本帧不发告警（仍保留观测心跳）
+        _maybe_send_continuous_keepalive(
+            device_id, device_name, frame_number, frame_for_image, current_timestamp, task=task,
+        )
+        return
+    if not detections or not task or not getattr(task, 'alert_event_enabled', False):
+        _maybe_send_continuous_keepalive(
+            device_id, device_name, frame_number, frame_for_image, current_timestamp, task=task,
+        )
         return
     # Temporal plugins must see observations before alert throttling. Otherwise
     # a five-minute suppression window hides both sides of an entrance crossing.
     from app.utils.post_pipeline_runtime import needs_continuous_observations
     continuous_post = False
-    if needs_continuous_observations(task_config):
+    if needs_continuous_observations(task):
         from app.utils.algo_mqtt_bus import ensure_post_health_probe, should_publish_infer_event
         ensure_post_health_probe()
         continuous_post = should_publish_infer_event()
     event_groups = build_alert_event_groups(detections)
     sent_correlation_ids = []
-    algorithm_name = task_config.task_name if hasattr(task_config, 'task_name') else 'detection'
+    algorithm_name = getattr(task, 'task_name', 'detection') if hasattr(task, 'task_name') else 'detection'
 
     for event_identity, event_detections in event_groups.items():
         current_time = time.time()
-        suppression_key = (str(device_id), event_identity)
+        suppression_key = _alert_suppression_key(device_id, event_identity, task, event_detections)
         with alert_time_lock:
             last_time = last_alert_time.get(suppression_key, 0)
             time_since_last_alert = current_time - last_time
-            suppress_interval = 0 if continuous_post else _alert_event_suppress_seconds()
+            suppress_interval = 0 if continuous_post else _alert_event_suppress_seconds(task)
             if suppress_interval > 0 and time_since_last_alert < suppress_interval:
                 logger.info(
-                    f"⏸️  任务 {TASK_ID} 设备 {device_id} 事件 {event_identity} 告警抑制{log_suffix}："
+                    f"⏸️  任务 {task_id} 设备 {device_id} 事件 {event_identity} 告警抑制{log_suffix}："
                     f"距离上次推送仅 {time_since_last_alert:.2f} 秒，跳过（需间隔 {suppress_interval} 秒），"
                     f"帧 {frame_number}，{len(event_detections)} 个目标"
                 )
                 continue
             last_alert_time[suppression_key] = current_time
             logger.info(
-                f"🔔 任务 {TASK_ID} 设备 {device_id} 事件 {event_identity} 准备发送告警{log_suffix}："
+                f"🔔 任务 {task_id} 设备 {device_id} 事件 {event_identity} 准备发送告警{log_suffix}："
                 f"帧 {frame_number}，{len(event_detections)} 个目标，距上次告警 {time_since_last_alert:.2f} 秒"
             )
 
@@ -2397,6 +2878,7 @@ def try_send_alert_for_detections(
                 frame_number,
                 event_detections[0] if event_detections else {},
                 event_id=correlation_id,
+                task_id=task_id,
             )
             model_ids = sorted({
                 int(det.get('model_id'))
@@ -2412,7 +2894,7 @@ def try_send_alert_for_detections(
                 'event': algorithm_name,
                 # hook / iot-sink 只认顶层 task_id；缺省时按“设备 + 任务类型”匹配。
                 # 手工运行时 TASK_ID 为 0，iot-sink 会把 0 当成既有任务号而不再回填，所以写成 None（等价于缺省）
-                'task_id': TASK_ID or None,
+                'task_id': task_id or None,
                 'task_name': algorithm_name,
                 'device_id': device_id,
                 'device_name': device_name,
@@ -2423,14 +2905,14 @@ def try_send_alert_for_detections(
                 'occurred_at': occurred_at,
                 'detections': all_detections_info,
                 'correlation_id': correlation_id,
-                'face_detection_enabled': bool(getattr(task_config, 'face_detection_enabled', False)),
-                'plate_detection_enabled': bool(getattr(task_config, 'plate_detection_enabled', False)),
+                'face_detection_enabled': bool(getattr(task, 'face_detection_enabled', False)),
+                'plate_detection_enabled': bool(getattr(task, 'plate_detection_enabled', False)),
                 'time': datetime.fromtimestamp(current_timestamp, tz=BEIJING_TZ).strftime('%Y-%m-%d %H:%M:%S'),
                 'information': json.dumps({
                     'schema_version': 2,
                     'event_id': correlation_id,
                     'event_identity': event_identity,
-                    'task_id': TASK_ID,
+                    'task_id': task_id,
                     'model_ids': model_ids,
                     'total_count': len(event_detections),
                     'object_counts': object_counts,
@@ -2466,7 +2948,7 @@ def try_send_alert_for_detections(
                     frame_height = int(frame_for_image.shape[0])
                     frame_width = int(frame_for_image.shape[1])
                 infer_event = build_infer_event(
-                    task_id=int(TASK_ID),
+                    task_id=int(task_id),
                     task_type='realtime',
                     device_id=device_id,
                     detections=event_detections,
@@ -2480,7 +2962,7 @@ def try_send_alert_for_detections(
                     model_ids=model_ids,
                     correlation_id=correlation_id,
                     hints={
-                        'alert_class_names': get_task_alert_class_names(task_config),
+                        'alert_class_names': get_task_alert_class_names(task),
                         'event_identity': event_identity,
                     },
                 )
@@ -2494,7 +2976,7 @@ def try_send_alert_for_detections(
                 _release_alert_suppression_slot(suppression_key, current_time)
                 logger.warning(
                     'POST 不可用且策略为 closed，抑制直发告警 task=%s device=%s',
-                    TASK_ID,
+                    task_id,
                     device_id,
                 )
                 continue
@@ -2506,6 +2988,7 @@ def try_send_alert_for_detections(
                 on_failure=lambda key=suppression_key, reserved=current_time: (
                     _release_alert_suppression_slot(key, reserved)
                 ),
+                task=task,
             )
             sent_correlation_ids.append(correlation_id)
             _update_device_runtime(device_id, last_alert_time=current_timestamp)
@@ -2534,6 +3017,7 @@ def try_send_alert_for_detections(
             frame_number=frame_number,
             correlation_id=correlation_id,
             source_event=algorithm_name,
+            task=task,
         )
         try_send_plate_matching_for_frame(
             device_id=device_id,
@@ -2541,25 +3025,27 @@ def try_send_alert_for_detections(
             frame_for_image=frame_for_image,
             frame_number=frame_number,
             correlation_id=correlation_id,
+            task=task,
         )
     except Exception as e:
         logger.error(f"发送帧级匹配任务失败{log_suffix}: {str(e)}", exc_info=True)
 
 
-def claim_post_process_alert_events(device_id: str, detections: list) -> tuple[list, float]:
+def claim_post_process_alert_events(device_id: str, detections: list, *, task=None) -> tuple[list, float]:
     """占用到期的后处理事件槽，返回事件身份和本次占用时间。"""
     from app.utils.alert_class_filter import filter_detections_for_alert, get_task_alert_class_names
 
+    task = task if task is not None else task_config
     filtered = filter_detections_for_alert(
         detections,
-        get_task_alert_class_names(task_config),
+        get_task_alert_class_names(task),
     )
     groups = build_alert_event_groups(filtered)
     if not groups:
         return [], 0.0
 
     current_time = time.time()
-    suppress_interval = _alert_event_suppress_seconds()
+    suppress_interval = _alert_event_suppress_seconds(task)
     claimed_event_identities = []
     with post_process_dispatch_lock:
         claimed_event_identities = claim_due_alert_event_identities(
@@ -2665,6 +3151,7 @@ def save_alert_image(
         detection: Dict,
         *,
         event_id: Optional[str] = None,
+        task_id: Optional[int] = None,
 ) -> Optional[str]:
     """保存告警图片到本地目录
 
@@ -2673,6 +3160,7 @@ def save_alert_image(
         device_id: 设备ID
         frame_number: 帧号
         detection: 检测结果字典
+        task_id: 告警归属任务ID（合并流水线下按任务分目录；缺省用进程主任务）
 
     Returns:
         图片保存路径，如果保存失败返回None
@@ -2681,7 +3169,8 @@ def save_alert_image(
         # 创建告警图片保存目录（ALERT_IMAGES_DIR=/app/alert_images 与 iot-sink 挂载对齐）
         video_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         images_root = resolve_alert_images_root(video_root)
-        alert_image_dir = os.path.join(images_root, f'task_{TASK_ID}', device_id)
+        owner_task_id = TASK_ID if task_id is None else task_id
+        alert_image_dir = os.path.join(images_root, f'task_{owner_task_id}', device_id)
         os.makedirs(alert_image_dir, exist_ok=True)
 
         # 文件名包含模型和事件身份，同帧同类别的多模型告警不会互相覆盖。
@@ -2709,14 +3198,15 @@ def save_alert_image(
         return None
 
 
-def _resolve_face_matching_threshold() -> Optional[float]:
-    if not task_config:
+def _resolve_face_matching_threshold(task=None) -> Optional[float]:
+    task = task if task is not None else task_config
+    if not task:
         return None
-    threshold = getattr(task_config, 'face_matching_threshold', None)
+    threshold = getattr(task, 'face_matching_threshold', None)
     if threshold is not None:
         return float(threshold)
     from models import AlgorithmTask, FaceLibrary
-    lib_ids = AlgorithmTask._parse_library_ids(getattr(task_config, 'face_library_ids', None))
+    lib_ids = AlgorithmTask._parse_library_ids(getattr(task, 'face_library_ids', None))
     if lib_ids:
         library = FaceLibrary.query.get(lib_ids[0])
         if library is not None and getattr(library, 'similarity_threshold', None) is not None:
@@ -2731,12 +3221,14 @@ def try_send_face_matching_for_frame(
     frame_number: int,
     correlation_id: Optional[str] = None,
     source_event: Optional[str] = None,
+    task=None,
 ) -> None:
     """启用人脸匹配时，将帧送入独立人脸抓取队列（不阻塞主算法链路）"""
-    if not task_config or not bool(getattr(task_config, 'face_matching_enabled', False)):
+    task = task if task is not None else task_config
+    if not task or not bool(getattr(task, 'face_matching_enabled', False)):
         return
     from models import AlgorithmTask
-    library_ids = AlgorithmTask._parse_library_ids(getattr(task_config, 'face_library_ids', None))
+    library_ids = AlgorithmTask._parse_library_ids(getattr(task, 'face_library_ids', None))
     if not library_ids:
         logger.warning("人脸匹配已开启但未配置人脸库，跳过投递")
         return
@@ -2749,11 +3241,11 @@ def try_send_face_matching_for_frame(
         device_id=device_id,
         device_name=device_name,
         frame_number=frame_number,
-        task_id=TASK_ID,
-        task_name=getattr(task_config, 'task_name', ''),
+        task_id=_task_id_of(task),
+        task_name=getattr(task, 'task_name', ''),
         task_type='realtime',
         library_ids=library_ids,
-        threshold=_resolve_face_matching_threshold(),
+        threshold=_resolve_face_matching_threshold(task),
         publish_url=FACE_MATCHING_PUBLISH_URL,
         correlation_id=correlation_id,
         source_event=source_event,
@@ -2766,12 +3258,14 @@ def try_send_plate_matching_for_frame(
     frame_for_image: np.ndarray,
     frame_number: int,
     correlation_id: Optional[str] = None,
+    task=None,
 ) -> None:
     """启用车牌匹配时，将帧送入独立车牌抓取队列（不阻塞主算法链路）"""
-    if not task_config or not bool(getattr(task_config, 'plate_matching_enabled', False)):
+    task = task if task is not None else task_config
+    if not task or not bool(getattr(task, 'plate_matching_enabled', False)):
         return
     from models import AlgorithmTask
-    library_ids = AlgorithmTask._parse_library_ids(getattr(task_config, 'plate_library_ids', None))
+    library_ids = AlgorithmTask._parse_library_ids(getattr(task, 'plate_library_ids', None))
     if not library_ids:
         logger.warning("车牌匹配已开启但未配置车牌库，跳过投递")
         return
@@ -2784,8 +3278,8 @@ def try_send_plate_matching_for_frame(
         device_id=device_id,
         device_name=device_name,
         frame_number=frame_number,
-        task_id=TASK_ID,
-        task_name=getattr(task_config, 'task_name', ''),
+        task_id=_task_id_of(task),
+        task_name=getattr(task, 'task_name', ''),
         task_type='realtime',
         library_ids=library_ids,
         publish_url=PLATE_MATCHING_PUBLISH_URL,
@@ -2794,7 +3288,7 @@ def try_send_plate_matching_for_frame(
 
 
 def send_heartbeat():
-    """发送心跳到VIDEO服务"""
+    """发送心跳到VIDEO服务（合并流水线逐个任务上报，避免控制面误判其余任务离线）"""
     try:
         import socket
         import os as os_module
@@ -2816,7 +3310,6 @@ def send_heartbeat():
         # 构建日志路径
         video_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         log_base_dir = os.path.join(video_root, 'logs')
-        log_path = os.path.join(log_base_dir, f'task_{TASK_ID}')
 
         heartbeat_url = os_module.getenv('VIDEO_HEARTBEAT_URL')
         if not heartbeat_url:
@@ -2827,20 +3320,27 @@ def send_heartbeat():
                 heartbeat_url = f"http://localhost:{VIDEO_SERVICE_PORT}/video/algorithm/heartbeat/realtime"
 
         # 发送心跳
-        response = requests.post(
-            heartbeat_url,
-            json={
-                'task_id': TASK_ID,
-                'server_ip': server_ip,
-                'port': None,  # 实时算法服务不监听端口
-                'process_id': process_id,
-                'log_path': log_path,
-                'stream_runtime': _device_runtime_snapshot(),
-            },
-            timeout=5
-        )
-        response.raise_for_status()
-        logger.debug(f"心跳上报成功: task_id={TASK_ID}")
+        for task in (_heartbeat_tasks() or [None]):
+            task_id = _task_id_of(task) if task is not None else TASK_ID
+            log_path = os.path.join(log_base_dir, f'task_{task_id}')
+            try:
+                response = requests.post(
+                    heartbeat_url,
+                    json={
+                        'task_id': task_id,
+                        'server_ip': server_ip,
+                        'port': None,  # 实时算法服务不监听端口
+                        'process_id': process_id,
+                        'log_path': log_path,
+                        'stream_runtime': _device_runtime_snapshot(),
+                    },
+                    timeout=5
+                )
+                response.raise_for_status()
+                logger.debug(f"心跳上报成功: task_id={task_id}")
+            except Exception as task_error:
+                # 单个任务上报失败不能影响其余任务的心跳
+                logger.warning(f"心跳上报失败: {str(task_error)}")
     except Exception as e:
         logger.warning(f"心跳上报失败: {str(e)}")
 
@@ -3303,7 +3803,7 @@ def _resolve_ai_rtmp_push_url(device_id: str, device_ai_rtmp_stream: Optional[st
     远程分片在节点本机推 SRS，固定走 127.0.0.1（避免外网 IP 回环/on_publish 误判）；
     播放地址仍由 stream_url_sync_service 写入 device.ai_rtmp_stream（外网 IP）。
     """
-    stream_key = build_task_stream_key(TASK_ID, device_id)
+    stream_key = _build_device_stream_key(device_id)
     push_host = (os.getenv('STREAM_FORWARD_PUSH_HOST') or os.getenv('SRS_HOST') or '').strip()
     if push_host:
         raw_port = (os.getenv('STREAM_FORWARD_PUSH_PORT') or os.getenv('SRS_RTMP_PORT') or '1935').strip()
@@ -3319,7 +3819,17 @@ def _resolve_ai_rtmp_push_url(device_id: str, device_ai_rtmp_stream: Optional[st
         return f'rtmp://127.0.0.1:{rtmp_port}/ai/{stream_key}'
 
     rtmp_url = (device_ai_rtmp_stream or '').strip()
-    return rewrite_task_stream_url(rtmp_url, TASK_ID, device_id) if rtmp_url else None
+    if not rtmp_url:
+        return None
+    if MERGED_TASK_IDS and (os.getenv('ALGORITHM_MERGED_STREAM_KEY') or '').strip():
+        # 覆盖 stream key 时直接替换路径末段，保持协议/主机/应用名不变
+        parsed = urllib.parse.urlsplit(rtmp_url)
+        path_parts = [part for part in parsed.path.split('/') if part]
+        app_name = path_parts[0] if path_parts else 'ai'
+        return urllib.parse.urlunsplit(
+            (parsed.scheme, parsed.netloc, f'/{app_name}/{stream_key}', parsed.query, parsed.fragment)
+        )
+    return rewrite_task_stream_url(rtmp_url, MERGED_STREAM_TASK_ID or TASK_ID, device_id)
 
 
 def check_rtmp_server_connection(rtmp_url: str) -> bool:
@@ -3943,7 +4453,7 @@ def buffer_streamer_worker(device_id: str):
                     cap, source_access_mode = open_task_camera_stream(
                         rtsp_url,
                         device_id,
-                        task_id=TASK_ID,
+                        task_id=MERGED_STREAM_TASK_ID or TASK_ID,
                         original_source=_original_source,
                         is_gb28181=_is_gb28181,
                         open_timeout_msec=rtsp_open_timeout_msec,
@@ -4625,7 +5135,7 @@ def buffer_streamer_worker(device_id: str):
                         shared_recovery_candidate = open_shared_camera_stream(
                             rtsp_url,
                             device_id,
-                            task_id=TASK_ID,
+                            task_id=MERGED_STREAM_TASK_ID or TASK_ID,
                             original_source=_original_source,
                             is_gb28181=_is_gb28181,
                             open_timeout_msec=200,
@@ -4860,47 +5370,54 @@ def overlay_detection_worker(worker_id: int):
                         frame_number,
                         tracking_enabled=bool(task_config and task_config.tracking_enabled),
                     ) if tracked_detections else frame.copy()
-                    if task_needs_sink_processing(task_config):
-                        claimed_events, reserved_at = claim_post_process_alert_events(
-                            device_id_from_data,
-                            fresh_detections,
-                        )
-                        if claimed_events:
-                            alert_image_path = save_alert_image(
-                                alert_frame,
+                    # 合并流水线：按模型归属任务分别投递后处理/告警，单任务模式只有一组
+                    for task_item, task_detections in _task_detection_groups(fresh_detections):
+                        if task_needs_sink_processing(task_item):
+                            claimed_events, reserved_at = claim_post_process_alert_events(
                                 device_id_from_data,
-                                frame_number,
-                                fresh_detections[0],
-                                event_id=str(uuid.uuid4()),
+                                task_detections,
+                                task=task_item,
                             )
-                            try:
-                                from app.utils.post_process_runner import enqueue_post_process_request
-                                enqueue_post_process_request(
-                                    task_config,
-                                    device_id=device_id_from_data,
-                                    device_name=device_name,
-                                    frame_number=frame_number,
-                                    timestamp=timestamp,
-                                    detections=fresh_detections,
-                                    tracked_detections=tracked_detections,
-                                    alert_image_path=alert_image_path,
-                                    on_failure=lambda device=device_id_from_data,
-                                    events=claimed_events, reserved=reserved_at: (
-                                        release_post_process_alert_events(device, events, reserved)
-                                    ),
+                            if claimed_events:
+                                alert_image_path = save_alert_image(
+                                    alert_frame,
+                                    device_id_from_data,
+                                    frame_number,
+                                    task_detections[0],
+                                    event_id=str(uuid.uuid4()),
+                                    task_id=_task_id_of(task_item),
                                 )
-                            except Exception as pp_exc:
-                                logger.warning('Overlay 后处理请求投递异常: %s', pp_exc)
-                    else:
-                        try_send_alert_for_detections(
-                            device_id_from_data,
-                            device_name,
-                            frame_number,
-                            fresh_detections,
-                            alert_frame,
-                            timestamp,
-                            log_suffix='overlay命中',
-                        )
+                                try:
+                                    from app.utils.post_process_runner import enqueue_post_process_request
+                                    enqueue_post_process_request(
+                                        task_item,
+                                        device_id=device_id_from_data,
+                                        device_name=device_name,
+                                        frame_number=frame_number,
+                                        timestamp=timestamp,
+                                        detections=task_detections,
+                                        tracked_detections=_task_tracked_detections(
+                                            tracked_detections, task_item,
+                                        ),
+                                        alert_image_path=alert_image_path,
+                                        on_failure=lambda device=device_id_from_data,
+                                        events=claimed_events, reserved=reserved_at: (
+                                            release_post_process_alert_events(device, events, reserved)
+                                        ),
+                                    )
+                                except Exception as pp_exc:
+                                    logger.warning('Overlay 后处理请求投递异常: %s', pp_exc)
+                        else:
+                            try_send_alert_for_detections(
+                                device_id_from_data,
+                                device_name,
+                                frame_number,
+                                task_detections,
+                                alert_frame,
+                                timestamp,
+                                log_suffix='overlay命中',
+                                task=task_item,
+                            )
 
                 if frame_number % 10 == 0:
                     lag = frame_counts.get(device_id_from_data, frame_number) - frame_number
@@ -4914,7 +5431,7 @@ def overlay_detection_worker(worker_id: int):
                     )
             else:
                 idle_count += 1
-                sleep_time = min(0.05 * (2 ** idle_count), 1.0)
+                sleep_time = min(0.05 * (2 ** min(idle_count, 5)), 1.0)
                 time.sleep(sleep_time)
 
         except Exception as e:
@@ -5006,50 +5523,56 @@ def alert_detection_worker(worker_id: int):
                     device_name = stream_info.get('device_name', device_id_from_data)
 
                 from app.utils.post_process_runner import task_needs_sink_processing
-                sink_enabled = task_needs_sink_processing(task_config)
-                if sink_enabled:
-                    alert_image_path = None
-                    claimed_events, reserved_at = claim_post_process_alert_events(
-                        device_id_from_data,
-                        fresh_detections,
-                    ) if fresh_detections else ([], 0.0)
-                    if claimed_events:
-                        alert_image_path = save_alert_image(
-                            alert_frame,
+                # 合并流水线：按模型归属任务分别投递后处理/告警，单任务模式只有一组
+                for task_item, task_detections in _task_detection_groups(fresh_detections):
+                    if task_needs_sink_processing(task_item):
+                        alert_image_path = None
+                        claimed_events, reserved_at = claim_post_process_alert_events(
                             device_id_from_data,
-                            frame_number,
-                            fresh_detections[0],
-                            event_id=str(uuid.uuid4()),
-                        )
-                        try:
-                            from app.utils.post_process_runner import enqueue_post_process_request
-                            enqueue_post_process_request(
-                                task_config,
-                                device_id=device_id_from_data,
-                                device_name=device_name,
-                                frame_number=frame_number,
-                                timestamp=timestamp,
-                                detections=fresh_detections,
-                                tracked_detections=tracked_detections,
-                                alert_image_path=alert_image_path,
-                                on_failure=lambda device=device_id_from_data,
-                                events=claimed_events, reserved=reserved_at: (
-                                    release_post_process_alert_events(device, events, reserved)
-                                ),
+                            task_detections,
+                            task=task_item,
+                        ) if task_detections else ([], 0.0)
+                        if claimed_events:
+                            alert_image_path = save_alert_image(
+                                alert_frame,
+                                device_id_from_data,
+                                frame_number,
+                                task_detections[0],
+                                event_id=str(uuid.uuid4()),
+                                task_id=_task_id_of(task_item),
                             )
-                        except Exception as pp_exc:
-                            logger.warning('后处理请求投递异常: %s', pp_exc)
-                else:
-                    # 缓存轨迹只用于画面连续展示，不能单独触发新的业务事件。
-                    if fresh_detections:
-                        try_send_alert_for_detections(
-                            device_id_from_data,
-                            device_name,
-                            frame_number,
-                            fresh_detections,
-                            alert_frame,
-                            timestamp,
-                        )
+                            try:
+                                from app.utils.post_process_runner import enqueue_post_process_request
+                                enqueue_post_process_request(
+                                    task_item,
+                                    device_id=device_id_from_data,
+                                    device_name=device_name,
+                                    frame_number=frame_number,
+                                    timestamp=timestamp,
+                                    detections=task_detections,
+                                    tracked_detections=_task_tracked_detections(
+                                        tracked_detections, task_item,
+                                    ),
+                                    alert_image_path=alert_image_path,
+                                    on_failure=lambda device=device_id_from_data,
+                                    events=claimed_events, reserved=reserved_at: (
+                                        release_post_process_alert_events(device, events, reserved)
+                                    ),
+                                )
+                            except Exception as pp_exc:
+                                logger.warning('后处理请求投递异常: %s', pp_exc)
+                    else:
+                        # 缓存轨迹只用于画面连续展示，不能单独触发新的业务事件。
+                        if task_detections:
+                            try_send_alert_for_detections(
+                                device_id_from_data,
+                                device_name,
+                                frame_number,
+                                task_detections,
+                                alert_frame,
+                                timestamp,
+                                task=task_item,
+                            )
 
                 if frame_number % 10 == 0:
                     logger.info(
@@ -5063,7 +5586,7 @@ def alert_detection_worker(worker_id: int):
                     )
             else:
                 idle_count += 1
-                sleep_time = min(0.05 * (2 ** idle_count), 1.0)
+                sleep_time = min(0.05 * (2 ** min(idle_count, 5)), 1.0)
                 time.sleep(sleep_time)
 
         except Exception as e:
@@ -5295,7 +5818,7 @@ def main():
         overlay_executor.submit(overlay_detection_worker, worker_id)
         logger.info(f"   ✅ Overlay检测线程 {worker_id} 已启动")
 
-    if task_config and task_config.alert_event_enabled:
+    if _alerts_enabled():
         logger.info(f"🔔 启动 {ALERT_WORKER_THREADS} 个告警检测线程...")
         alert_executor = concurrent.futures.ThreadPoolExecutor(
             max_workers=ALERT_WORKER_THREADS,
@@ -5318,31 +5841,25 @@ def main():
             start_infer_heartbeat = None  # type: ignore
     if post_enabled() and start_infer_heartbeat:
         def _hb_ctx():
-            if not task_config:
-                return None
-            model_ids = []
-            try:
-                raw = getattr(task_config, 'model_ids', None)
-                if raw:
-                    model_ids = json.loads(raw) if isinstance(raw, str) else list(raw)
-            except Exception:
-                model_ids = []
             items = []
-            streams = getattr(task_config, 'device_streams', None) or {}
-            for did in streams.keys():
-                items.append({
-                    'task_id': int(TASK_ID),
-                    'task_type': 'realtime',
-                    'task_name': getattr(task_config, 'task_name', '') or '',
-                    'device_id': did,
-                    'device_name': '',
-                    'model_ids': model_ids,
-                })
+            # 合并流水线：逐个任务上报 Infer 心跳，任务模板 TTL 才不会互相顶掉
+            for task in _heartbeat_tasks():
+                model_ids = _parse_task_model_ids(task)
+                streams = getattr(task, 'device_streams', None) or {}
+                for did in streams.keys():
+                    items.append({
+                        'task_id': _task_id_of(task),
+                        'task_type': 'realtime',
+                        'task_name': getattr(task, 'task_name', '') or '',
+                        'device_id': did,
+                        'device_name': '',
+                        'model_ids': model_ids,
+                    })
             return items or None
         start_infer_heartbeat(stop_event=stop_event, get_context=_hb_ctx)
         logger.info("❤️  POST Infer 心跳已启动")
 
-    if task_config and bool(getattr(task_config, 'face_matching_enabled', False)):
+    if _any_task_flag('face_matching_enabled'):
         logger.info(
             f"👤 启动人脸抓取独立队列: size={FACE_CAPTURE_QUEUE_SIZE}, "
             f"workers={FACE_CAPTURE_WORKER_THREADS}"
@@ -5351,7 +5868,7 @@ def main():
     else:
         logger.info("👤 人脸匹配未启用，跳过人脸抓取队列")
 
-    if task_config and bool(getattr(task_config, 'plate_matching_enabled', False)):
+    if _any_task_flag('plate_matching_enabled'):
         logger.info(
             f"🚗 启动车牌抓取独立队列: size={PLATE_CAPTURE_QUEUE_SIZE}, "
             f"workers={PLATE_CAPTURE_WORKER_THREADS}"
@@ -5381,7 +5898,7 @@ def main():
     srs_cleanup_thread.start()
 
     # 启动追踪目标保存线程（如果启用追踪）
-    if task_config and task_config.tracking_enabled:
+    if _any_task_flag('tracking_enabled'):
         logger.info("💾 启动追踪目标保存线程...")
         tracking_save_thread = threading.Thread(target=save_tracking_targets_periodically, daemon=True)
         tracking_save_thread.start()

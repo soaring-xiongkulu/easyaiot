@@ -651,6 +651,20 @@ class AlgorithmTaskDaemon:
         # 重要：设置 PYTHONUNBUFFERED，确保输出实时（与 AI 模块保持一致）
         env['PYTHONUNBUFFERED'] = '1'
         env['TASK_ID'] = str(self._task_id)
+        # 合并流水线：同组任务共用一个进程，进程按组内首个任务承载
+        try:
+            from app.services.algorithm_task_launcher_service import merged_group_for
+            merged_group = merged_group_for(self._task_id)
+        except Exception as merge_error:
+            merged_group = None
+            self._log(f'解析合并流水线分组失败: {merge_error}', 'WARNING')
+        if merged_group:
+            env['TASK_ID'] = str(merged_group[0])
+            env['ALGORITHM_MERGED_TASK_IDS'] = ','.join(str(item) for item in merged_group)
+            self._log(
+                f'合并流水线: 任务 {self._task_id} 由主任务 {merged_group[0]} 承载，组内任务 {list(merged_group)}',
+                'INFO',
+            )
         # 确保关键环境变量被传递
         if 'DATABASE_URL' not in env:
             self._log('DATABASE_URL环境变量未设置，服务可能无法连接数据库', 'WARNING')

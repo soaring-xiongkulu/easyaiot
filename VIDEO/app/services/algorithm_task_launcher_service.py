@@ -19,6 +19,7 @@ from datetime import datetime
 from urllib.request import urlopen
 
 from models import db, AlgorithmTask
+from app.utils.algorithm_merge_groups import merged_group_for
 from app.utils.node_remote_python import resolve_video_bundle_python
 from .algorithm_task_daemon import AlgorithmTaskDaemon
 from .snap_space_service import get_snap_space_by_device_id, create_snap_space_for_device
@@ -371,8 +372,31 @@ def _local_algorithm_daemon_running(task_id: int) -> bool:
         )
 
 
+def _mark_merged_members_running(group) -> None:
+    """合并组内成员不单独起进程，统一标记为运行中，保持界面状态与主任务一致。"""
+    try:
+        members = [item for item in group if int(item) != int(group[0])]
+        if not members:
+            return
+        AlgorithmTask.query.filter(AlgorithmTask.id.in_(members)).update(
+            {
+                AlgorithmTask.is_enabled: True,
+                AlgorithmTask.run_status: 'running',
+            },
+            synchronize_session=False,
+        )
+        db.session.commit()
+    except Exception as e:
+        logger.warning('标记合并组成员运行状态失败: %s', e)
+
+
 def _algorithm_task_service_healthy(task: AlgorithmTask) -> bool:
     """判断算法任务服务是否仍在运行（本机守护进程 / 分片部署 / 远程心跳）。"""
+    # 合并组内非主任务不单独起进程，健康状态以主任务为准，避免恢复线程反复拉起
+    merged_group = merged_group_for(task.id)
+    if merged_group and int(task.id) != int(merged_group[0]):
+        primary = AlgorithmTask.query.get(merged_group[0])
+        return bool(primary) and _algorithm_task_service_healthy(primary)
     if _local_algorithm_daemon_running(task.id):
         return True
 
@@ -597,6 +621,11 @@ def _build_task_deploy_env(task_id: int, task_type: str, log_path: str, server_h
     video_service_port = os.getenv('FLASK_RUN_PORT', '6000')
     env['PYTHONUNBUFFERED'] = '1'
     env['TASK_ID'] = str(task_id)
+    merged_group = merged_group_for(task_id)
+    if merged_group:
+        # 合并流水线：同组任务共用一个进程，进程按组内首个任务承载
+        env['TASK_ID'] = str(merged_group[0])
+        env['ALGORITHM_MERGED_TASK_IDS'] = ','.join(str(item) for item in merged_group)
     env['VIDEO_SERVICE_PORT'] = video_service_port
     env['VIDEO_CONTROL_URL'] = video_control_url
     if task_type == 'patrol':
@@ -1261,6 +1290,15 @@ def stop_all_task_services(task_id: int, stop_request_id: int = None):
         task_id: 算法任务ID
         stop_request_id: 异步停止请求代次；若已过期则跳过
     """
+    group = merged_group_for(task_id)
+    if group and int(task_id) != int(group[0]):
+        # 合并组内非主任务：进程由主任务承载，停主任务即停整组
+        logger.info(
+            '任务 %s 属于合并组 %s，停止合并进程（主任务 %s）',
+            task_id, list(group), group[0],
+        )
+        stop_service_process(group[0], 'realtime', stop_request_id=stop_request_id)
+        return
     stop_service_process(task_id, 'realtime', stop_request_id=stop_request_id)
 
 
@@ -1329,6 +1367,18 @@ def start_task_services(task_id: int, task: AlgorithmTask) -> Tuple[bool, str, b
             - 消息: 描述性消息
             - 是否已运行: True表示服务已在运行，False表示新启动
     """
+    group = merged_group_for(task_id)
+    if group and int(task_id) != int(group[0]):
+        # 合并组内非主任务：统一由主任务的进程承载，避免重复拉起
+        primary_task = AlgorithmTask.query.get(group[0])
+        if primary_task is None:
+            return (False, f'合并组主任务 {group[0]} 不存在', False)
+        logger.info(
+            '任务 %s 属于合并组 %s，交由主任务 %s 承载启动',
+            task_id, list(group), group[0],
+        )
+        return start_task_services(group[0], primary_task)
+
     # 获取或创建任务专用的启动锁（防止并发启动）
     with _starting_lock:
         if task_id not in _starting_tasks:
@@ -1647,7 +1697,19 @@ def _auto_start_all_tasks_internal():
         logger.info(f"发现 {len(tasks)} 个启用的算法任务，开始启动服务...")
         
         success_count = 0
+        merged_skipped_count = 0
+        merged_groups_started = []
         for task in tasks:
+            merged_group = merged_group_for(task.id)
+            if merged_group and int(task.id) != int(merged_group[0]):
+                logger.info(
+                    '任务 %s 属于合并组 %s，跳过单任务启动（由主任务 %s 承载）',
+                    task.id, list(merged_group), merged_group[0],
+                )
+                merged_skipped_count += 1
+                if merged_group not in merged_groups_started:
+                    merged_groups_started.append(merged_group)
+                continue
             try:
                 # 检查任务是否有必需的配置
                 if task.task_type == 'realtime':
@@ -1688,7 +1750,14 @@ def _auto_start_all_tasks_internal():
             except Exception as e:
                 logger.error(f"❌ 启动任务 {task.id} 的服务时出错: {str(e)}", exc_info=True)
         
-        logger.info(f"✅ 自动启动完成: {success_count}/{len(tasks)} 个任务的服务启动成功")
+        for group in merged_groups_started:
+            _mark_merged_members_running(group)
+
+        logger.info(
+            "✅ 自动启动完成: %s/%s 个任务的服务启动成功（另有 %s 个合并组成员由主任务承载，共 %s 个合并组）",
+            success_count, len(tasks) - merged_skipped_count, merged_skipped_count,
+            len(merged_groups_started),
+        )
         
     except Exception as e:
         logger.error(f"❌ 自动启动算法任务服务失败: {str(e)}", exc_info=True)

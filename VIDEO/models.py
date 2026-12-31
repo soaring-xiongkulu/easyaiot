@@ -3879,3 +3879,45 @@ class ImageAnalysisItem(db.Model):
             'finished_at': utc_naive_to_shanghai_isoformat(self.finished_at) if self.finished_at else None,
             'created_at': utc_naive_to_shanghai_isoformat(self.created_at) if self.created_at else None,
         }
+
+class AlgorithmTaskMergedGroup(db.Model):
+    """算法任务合并流水线分组。
+
+    组内任务共享一次解码、一次模型加载与一路编码，进程由组内首个任务（主任务）承载。
+    数据库配置优先于环境变量 ALGORITHM_MERGED_GROUPS，后者仅作为未迁移时的兜底。
+    """
+    __tablename__ = 'algorithm_task_merged_group'
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    group_name = db.Column(db.String(64), nullable=True, comment='分组名称')
+    device_id = db.Column(db.String(100), nullable=True, index=True, comment='关联摄像头ID')
+    task_ids = db.Column(db.Text, nullable=False, comment='任务ID列表(JSON，首项为主任务)')
+    enabled = db.Column(db.Boolean, nullable=False, default=True, comment='是否启用')
+    created_at = db.Column(db.DateTime, default=lambda: datetime.utcnow())
+    updated_at = db.Column(db.DateTime, default=lambda: datetime.utcnow(), onupdate=lambda: datetime.utcnow())
+
+    def parsed_task_ids(self) -> list:
+        try:
+            raw = json.loads(self.task_ids or '[]')
+        except (TypeError, ValueError):
+            return []
+        result = []
+        for item in raw or []:
+            try:
+                value = int(item)
+            except (TypeError, ValueError):
+                continue
+            if value > 0 and value not in result:
+                result.append(value)
+        return result
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'group_name': self.group_name,
+            'device_id': self.device_id,
+            'task_ids': self.parsed_task_ids(),
+            'enabled': bool(self.enabled),
+            'created_at': utc_isoformat_z(self.created_at),
+            'updated_at': utc_isoformat_z(self.updated_at),
+        }
