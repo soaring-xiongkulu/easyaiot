@@ -1380,6 +1380,16 @@ def create_app(start_background_tasks=None):
         traceback.print_exc()
 
     try:
+        # 端侧算法管线（自研 GPU-PIPELINE，JetPack 5.x/Orin 等无 NVIDIA RUNTIME 契约的盒子 opt-in 使用）
+        from app.blueprints import gpu_pipeline
+        app.register_blueprint(gpu_pipeline.gpu_pipeline_bp, url_prefix='/video/gpu-pipeline')
+        print(f"✅ Gpu Pipeline Blueprint 注册成功")
+    except Exception as e:
+        print(f"❌ Gpu Pipeline Blueprint 注册失败: {str(e)}")
+        import traceback
+        traceback.print_exc()
+
+    try:
         app.register_blueprint(face.face_bp, url_prefix='/video/face')
         print(f"✅ Face Blueprint 注册成功")
     except Exception as e:
