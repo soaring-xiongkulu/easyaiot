@@ -1,0 +1,17 @@
+[Unit]
+Description=EasyAIoT RUNTIME-HI3516DV500 task %i (MPP + SVP ACL OM)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@PREFIX@
+EnvironmentFile=@ENV_FILE@
+ExecStart=@PREFIX@/bin/RUNTIME @CONFIG_DIR@/%i.ini
+Restart=always
+RestartSec=3
+LimitNOFILE=1048576
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

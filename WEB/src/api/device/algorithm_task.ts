@@ -36,7 +36,7 @@ export interface AlgorithmTask {
   /** 执行后端：python（默认）| cpp（本机 RUNTIME） */
   executor?: 'python' | 'cpp' | string;
   /** 芯片运行时适配器 */
-  runtime_target?: 'auto' | 'generic' | 'rk3568' | 'rk3576' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'amd' | 'amd-npu' | 'ascend310b' | 'ascend310p' | 'ascend300v' | 'ascend300iduo' | string;
+  runtime_target?: 'auto' | 'generic' | 'rk3568' | 'rk3576' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'amd' | 'amd-npu' | 'ascend310b' | 'ascend310p' | 'ascend300v' | 'ascend300iduo' | 'hi3519dv500' | 'hi3516dv500' | string;
   runtime_bin_path?: string;
   runtime_control_port?: number;
   device_ids?: string[];
@@ -243,8 +243,8 @@ export const deleteMergedPipeline = (group_id: number) => {
 /** 任务执行位置（本机 / 指定节点 / 自动调度）的 RUNTIME 版本与就绪状态 */
 export interface RuntimeInfo {
   ready?: boolean;
-  target?: 'generic' | 'rk3568' | 'rk3576' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'amd' | 'amd-npu' | string;
-  module?: 'RUNTIME' | 'RUNTIME-RK3568' | 'RUNTIME-RK3576' | 'RUNTIME-RK3588' | 'RUNTIME-BM1684' | 'RUNTIME-BM1688' | 'RUNTIME-NVIDIA' | 'RUNTIME-AMD-GPU' | 'RUNTIME-AMD-NPU' | 'RUNTIME-ASCEND-310B' | 'RUNTIME-ASCEND-310P' | 'RUNTIME-ASCEND-300I-DUO' | string;
+  target?: 'generic' | 'rk3568' | 'rk3576' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'amd' | 'amd-npu' | 'hi3519dv500' | 'hi3516dv500' | string;
+  module?: 'RUNTIME' | 'RUNTIME-RK3568' | 'RUNTIME-RK3576' | 'RUNTIME-RK3588' | 'RUNTIME-BM1684' | 'RUNTIME-BM1688' | 'RUNTIME-NVIDIA' | 'RUNTIME-AMD-GPU' | 'RUNTIME-AMD-NPU' | 'RUNTIME-ASCEND-310B' | 'RUNTIME-ASCEND-310P' | 'RUNTIME-ASCEND-300I-DUO' | 'RUNTIME-HI3519DV500' | 'RUNTIME-HI3516DV500' | string;
   hardwareOnly?: boolean;
   /** 探测范围：local=本机、node=指定节点、auto=调度后解析 */
   scope?: 'local' | 'node' | 'auto';
@@ -341,7 +341,7 @@ export const createAlgorithmTask = (data: {
   /** 执行器：python（全功能）/ cpp（低时延 RUNTIME） */
   executor?: 'python' | 'cpp';
   /** 芯片算法运行时 */
-  runtime_target?: 'auto' | 'generic' | 'rk3568' | 'rk3576' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'amd' | 'amd-npu' | 'ascend310b' | 'ascend310p' | 'ascend300v' | 'ascend300iduo';
+  runtime_target?: 'auto' | 'generic' | 'rk3568' | 'rk3576' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'amd' | 'amd-npu' | 'ascend310b' | 'ascend310p' | 'ascend300v' | 'ascend300iduo' | 'hi3519dv500' | 'hi3516dv500';
   runtime_bin_path?: string;
   runtime_control_port?: number;
   /** 调度策略：local / auto / node */

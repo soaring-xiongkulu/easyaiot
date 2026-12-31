@@ -12,6 +12,8 @@
 | Atlas 300I Duo | `RUNTIME-ASCEND-300I-DUO` | `ascend300iduo` | 逐路安装的 INI，默认两颗芯片 |
 | NVIDIA 独显、Jetson | `RUNTIME-NVIDIA` | `nvidia` | 逐路安装的 INI |
 | AMD GPU、Ryzen AI NPU | `RUNTIME-AMD-GPU`、`RUNTIME-AMD-NPU` | 暂未接入边缘 Agent 纳管 | 通过独立 `install_linux.sh` 或站点本机 VIDEO 编排管理与监控 |
+| 海思 Hi3519DV500 | `RUNTIME-HI3519DV500` | 暂未接入边缘 Agent 纳管 | 逐路安装的 INI，通过独立 `install_linux.sh` 或站点本机 VIDEO 编排管理与监控 |
+| 海思 Hi3516DV500 | `RUNTIME-HI3516DV500` | 暂未接入边缘 Agent 纳管 | 逐路安装的 INI，通过独立 `install_linux.sh` 或站点本机 VIDEO 编排管理与监控 |
 | 通用主机 | `RUNTIME` | `generic` | 安装目录的 `config/*.ini`，仅监控，本机管理进程 |
 
 Atlas 300V 也可在准备好下文的 `edge.json` 后，通过统一安装脚本显式指定型号。服务沿用 310P 的任务目录和 systemd 模板。

@@ -10,6 +10,8 @@ export const exportFormats: Record<string, { label: string; extension: string }>
   ascend310p: { label: '昇腾 310P · OM', extension: '.om' },
   ascend300v: { label: '昇腾 300V · OM', extension: '.om' },
   ascend300iduo: { label: '昇腾 300I DUO · OM', extension: '.om' },
+  hi3519dv500: { label: 'Hi3519DV500 · SVP OM', extension: '.om' },
+  hi3516dv500: { label: 'Hi3516DV500 · SVP OM', extension: '.om' },
   nvidia: { label: 'NVIDIA · TensorRT', extension: '.engine' },
 };
 

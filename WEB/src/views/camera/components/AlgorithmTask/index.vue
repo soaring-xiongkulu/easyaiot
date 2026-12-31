@@ -404,6 +404,8 @@ function formatTaskTypeLabel(item: { task_type?: string; executor?: string; runt
       const label = target === 'ascend300iduo' ? '300I DUO' : target.slice(-4).toUpperCase();
       return `${base}（低时延 · 昇腾 ${label}）`;
     }
+    if (target === 'hi3519dv500') return `${base}（低时延 · Hi3519DV500）`;
+    if (target === 'hi3516dv500') return `${base}（低时延 · Hi3516DV500）`;
     return `${base}（低时延）`;
   }
   return `${base}（全功能）`;

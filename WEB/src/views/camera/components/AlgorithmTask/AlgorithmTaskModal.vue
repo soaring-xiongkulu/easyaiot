@@ -185,7 +185,8 @@ const runtimeInfoTaskMode = ref<string>('realtime_cpp');
  * 编辑已有任务时查询的是任务自身 target，不能覆盖宿主机检测结果。
  */
 type AscendRuntime = 'ascend310b' | 'ascend310p' | 'ascend300v' | 'ascend300iduo';
-type RuntimeProfile = 'rk3568' | 'rk3576' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'amd' | 'amd-npu' | AscendRuntime | 'generic' | '';
+type HisiRuntime = 'hi3519dv500' | 'hi3516dv500';
+type RuntimeProfile = 'rk3568' | 'rk3576' | 'rk3588' | 'bm1684' | 'bm1688' | 'nvidia' | 'amd' | 'amd-npu' | AscendRuntime | HisiRuntime | 'generic' | '';
 const hostRuntimeTarget = ref<RuntimeProfile>('');
 function isRockchipRuntime(target: string): boolean {
   return target === 'rk3568' || target === 'rk3576' || target === 'rk3588';
@@ -200,7 +201,11 @@ function isAmdRuntime(target: string): boolean {
 }
 
 function isRealtimeOnlyRuntime(target: string): boolean {
-  return ['bm1684', 'bm1688', 'nvidia', 'amd', 'amd-npu'].includes(target) || isAscendRuntime(target) || target === 'ascend';
+  return ['bm1684', 'bm1688', 'nvidia', 'amd', 'amd-npu'].includes(target) || isAscendRuntime(target) || isHisiRuntime(target) || target === 'ascend';
+}
+
+function isHisiRuntime(target?: string): target is HisiRuntime {
+  return target === 'hi3519dv500' || target === 'hi3516dv500';
 }
 
 function isSophonRuntime(target: string): boolean {
@@ -213,6 +218,7 @@ function isAscendRuntime(target?: string): target is AscendRuntime {
 
 function hardwareRuntimeLabel(target: string): string {
   if (isAscendRuntime(target)) return ({ ascend310b: '昇腾 310B', ascend310p: '昇腾 310P', ascend300v: '昇腾 300V', ascend300iduo: '昇腾 300I DUO' } as Record<AscendRuntime, string>)[target];
+  if (isHisiRuntime(target)) return ({ hi3519dv500: '海思 Hi3519DV500', hi3516dv500: '海思 Hi3516DV500' } as Record<HisiRuntime, string>)[target];
   if (target === 'ascend') return '昇腾（历史任务）';
   if (isSophonRuntime(target)) return target.toUpperCase();
   if (target === 'nvidia') return 'NVIDIA';
@@ -244,7 +250,7 @@ const hardwareProfileNotice = computed(() => {
   const target = placementRuntimeTarget(formValues.value);
   const model = isSophonRuntime(target) ? 'BModel'
     : target === 'nvidia' ? 'TensorRT engine' : isAmdRuntime(target) ? 'ONNX'
-    : (isAscendRuntime(target) || target === 'ascend') ? 'OM' : 'RKNN';
+    : (isAscendRuntime(target) || isHisiRuntime(target) || target === 'ascend') ? 'OM' : 'RKNN';
   return `请选择为 ${hardwareRuntimeLabel(target)} 编译的 ${model} 权重，并在实际执行节点安装对应运行时。`;
 });
 const schedulePolicyHelp = '边缘接入的摄像头在同一接入节点执行。芯片任务支持本机部署和指定节点，自动调度使用通用运行时。';
@@ -401,6 +407,8 @@ const runtimeTargetOptions = [
   { label: 'NVIDIA · NVDEC + CUDA Graph + TensorRT', value: 'nvidia' },
   { label: 'AMD GPU · VAAPI + HIP + MIGraphX', value: 'amd' },
   { label: 'AMD NPU · Ryzen AI + VAAPI + HIP + VitisAI', value: 'amd-npu' },
+  { label: 'Hi3519DV500 · MPP + SVP NPU', value: 'hi3519dv500' },
+  { label: 'Hi3516DV500 · MPP + SVP NPU', value: 'hi3516dv500' },
   ascend310bRuntimeOption,
   ascend310pRuntimeOption,
   ascend300vRuntimeOption,
@@ -498,7 +506,7 @@ function isModelCompatibleWithProfile(model: any, profile: string): boolean {
   const hasTensorRt = modelHasTensorRtWeights(model);
   const hasGeneric = modelHasGenericWeights(model);
   const hasOm = modelHasOmWeights(model);
-  if (isAscendRuntime(profile)) return hasOm;
+  if (isAscendRuntime(profile) || isHisiRuntime(profile)) return hasOm;
   // 模型元数据缺失时不做猜测，交给后端契约校验
   if (!hasRknn && !hasBmodel && !hasTensorRt && !hasGeneric && !hasOm) return true;
   if (isRockchipRuntime(profile)) return hasRknn;
@@ -535,7 +543,7 @@ function modelOptionLabel(model: any, profile: string): string {
   if (isAmdRuntime(profile) && modelHasOnnxWeights(model)) {
     return `${base}（ONNX）`;
   }
-  if (isAscendRuntime(profile) && modelHasOmWeights(model)) {
+  if ((isAscendRuntime(profile) || isHisiRuntime(profile)) && modelHasOmWeights(model)) {
     return `${base}（OM）`;
   }
   if (profile && !isModelCompatibleWithProfile(model, profile)) {
@@ -568,6 +576,9 @@ function modelHelpForProfile(profile: RuntimeProfile): string {
   if (isAscendRuntime(profile)) {
     return '请选择与当前芯片匹配的 ATC .om 权重。使用内置 YOLOv8n 前需先生成该芯片的 OM 文件。';
   }
+  if (isHisiRuntime(profile)) {
+    return '请选择与当前芯片匹配的 SVP ATC .om 权重（模型导出选择 Hi3519DV500 / Hi3516DV500）。使用内置 YOLOv8n 前需先生成该芯片的 OM 文件。';
+  }
   return '选择要使用的模型列表，模型文件本地没有会自动下载';
 }
 
@@ -579,7 +590,7 @@ function activeModelProfile(target?: string): RuntimeProfile {
     ...formValues.value,
     runtime_target: target ?? formValues.value?.runtime_target,
   });
-  return ['rk3568', 'rk3576', 'rk3588', 'bm1684', 'bm1688', 'nvidia', 'amd', 'amd-npu', 'ascend310b', 'ascend310p', 'ascend300v', 'ascend300iduo', 'generic'].includes(effective)
+  return ['rk3568', 'rk3576', 'rk3588', 'bm1684', 'bm1688', 'nvidia', 'amd', 'amd-npu', 'ascend310b', 'ascend310p', 'ascend300v', 'ascend300iduo', 'hi3519dv500', 'hi3516dv500', 'generic'].includes(effective)
     ? effective as RuntimeProfile
     : '';
 }

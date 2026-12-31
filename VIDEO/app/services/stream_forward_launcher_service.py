@@ -543,6 +543,7 @@ def _build_stream_forward_deploy_env(
     from app.services.runtime_config_service import (
         AMD_RUNTIME_TARGETS,
         ASCEND_RUNTIME_TARGETS,
+        HISI_RUNTIME_TARGETS,
         normalize_executor,
         resolve_runtime_bin,
         resolve_runtime_target,
@@ -665,7 +666,7 @@ def _build_stream_forward_deploy_env(
             env['LD_LIBRARY_PATH'] = REMOTE_RUNTIME_LD_LIBRARY_PATH
         else:
             runtime_target = resolve_runtime_target(task)
-            if runtime_target in ASCEND_RUNTIME_TARGETS or runtime_target in AMD_RUNTIME_TARGETS:
+            if runtime_target in (*ASCEND_RUNTIME_TARGETS, *AMD_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS):
                 runtime_target = 'generic'
             env['EASYAIOT_RUNTIME_TARGET'] = runtime_target
             env['RUNTIME_BIN'] = resolve_runtime_bin(task, runtime_target=runtime_target)
@@ -1685,7 +1686,8 @@ def restart_stream_forward_task_services(task_id: int) -> bool:
 def start_stream_forward_task(task_id: int):
     """启动推流转发任务（本机守护进程或远程节点/设备级分片）"""
     from app.services.runtime_config_service import (
-        AMD_RUNTIME_TARGETS, ASCEND_RUNTIME_TARGETS, ensure_runtime_bin_ready, resolve_runtime_target,
+        AMD_RUNTIME_TARGETS, ASCEND_RUNTIME_TARGETS, HISI_RUNTIME_TARGETS,
+        ensure_runtime_bin_ready, resolve_runtime_target,
     )
 
     task = StreamForwardTask.query.get(task_id)
@@ -1700,7 +1702,7 @@ def start_stream_forward_task(task_id: int):
                 task,
                 runtime_target=(
                     'generic'
-                    if runtime_target in ASCEND_RUNTIME_TARGETS or runtime_target in AMD_RUNTIME_TARGETS
+                    if runtime_target in (*ASCEND_RUNTIME_TARGETS, *AMD_RUNTIME_TARGETS, *HISI_RUNTIME_TARGETS)
                     else runtime_target
                 ),
             )

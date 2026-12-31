@@ -53,6 +53,13 @@ class RuntimeTargetParsingTest(unittest.TestCase):
         self.assertEqual(rcs.parse_runtime_target('runtime-amd-npu'), 'amd-npu')
         self.assertEqual(rcs.parse_runtime_target('RyzenAI'), 'amd-npu')
         self.assertEqual(rcs.parse_runtime_target('vitisai'), 'amd-npu')
+        self.assertEqual(rcs.parse_runtime_target('hi3519dv500'), 'hi3519dv500')
+        self.assertEqual(rcs.parse_runtime_target('HI3519DV500'), 'hi3519dv500')
+        self.assertEqual(rcs.parse_runtime_target('runtime-hi3519dv500'), 'hi3519dv500')
+        self.assertEqual(rcs.parse_runtime_target('hisi-hi3519dv500'), 'hi3519dv500')
+        self.assertEqual(rcs.parse_runtime_target('hi3516dv500'), 'hi3516dv500')
+        self.assertEqual(rcs.parse_runtime_target('hi3516'), 'hi3516dv500')
+        self.assertEqual(rcs.parse_runtime_target('hisilicon-hi3516dv500'), 'hi3516dv500')
 
     def test_parse_unknown_target_fails_loudly(self):
         with self.assertRaises(ValueError):
@@ -77,6 +84,12 @@ class RuntimeTargetParsingTest(unittest.TestCase):
         self.assertEqual(rcs.runtime_bin_env_key('amd'), 'RUNTIME_AMD_BIN')
         self.assertEqual(rcs.runtime_bin_env_key('amd-npu'), 'RUNTIME_AMD_NPU_BIN')
         self.assertEqual(rcs.runtime_bin_env_key('generic'), 'RUNTIME_BIN')
+        for target, prefix, module in (
+            ('hi3519dv500', 'RUNTIME_HI3519DV500', 'RUNTIME-HI3519DV500'),
+            ('hi3516dv500', 'RUNTIME_HI3516DV500', 'RUNTIME-HI3516DV500'),
+        ):
+            self.assertEqual(rcs.runtime_module_name(target), module)
+            self.assertEqual(rcs.runtime_bin_env_key(target), f'{prefix}_BIN')
 
 
 class RuntimeTargetResolutionTest(unittest.TestCase):
@@ -184,6 +197,50 @@ class RuntimeTargetResolutionTest(unittest.TestCase):
             for policy in ('local', 'node'):
                 with self.assertRaisesRegex(ValueError, '只开放实时'):
                     rcs.validate_runtime_task_policy(target, 'snap', policy)
+
+    def test_auto_detects_hisi_soc_from_device_tree(self):
+        for chip in ('hi3519dv500', 'hi3516dv500'):
+            with self.subTest(chip=chip), tempfile.NamedTemporaryFile('wb', delete=False) as fh:
+                fh.write(f'hisilicon,{chip}\0{chip}\0'.encode('ascii'))
+                probe_path = fh.name
+            try:
+                with patch.dict(os.environ, {}, clear=True), patch.object(
+                    rcs, '_HOST_CHIP_PROBE_PATHS', (probe_path,)
+                ), patch.object(rcs, '_host_is_rk3588', return_value=False), \
+                        patch.object(rcs, '_host_is_bm1684', return_value=False), \
+                        patch.object(rcs, '_host_is_bm1688', return_value=False), \
+                        patch.object(rcs, '_host_is_nvidia', return_value=False), \
+                        patch.object(rcs, '_host_is_amd', return_value=False), \
+                        patch.object(rcs, '_host_ascend_targets', return_value=frozenset()):
+                    self.assertEqual(rcs._host_hisi_targets(), frozenset({chip}))
+                    self.assertEqual(rcs.resolve_runtime_target(None, 'auto'), chip)
+            finally:
+                os.unlink(probe_path)
+
+    def test_legacy_hisi_requires_an_unambiguous_chip(self):
+        task = SimpleNamespace(runtime_target='hisi')
+        with patch.dict(os.environ, {}, clear=True), patch.object(
+            rcs, '_host_hisi_targets', return_value={'hi3519dv500', 'hi3516dv500'}
+        ):
+            with self.assertRaisesRegex(ValueError, '明确选择'):
+                rcs.resolve_runtime_target(task)
+            with patch.object(rcs, '_host_hisi_targets', return_value={'hi3516dv500'}):
+                self.assertEqual(rcs.resolve_runtime_target(task), 'hi3516dv500')
+            with patch.dict(os.environ, {'EASYAIOT_RUNTIME_TARGET': 'hi3519dv500'}):
+                self.assertEqual(rcs.resolve_runtime_target(task), 'hi3519dv500')
+        with self.assertRaisesRegex(ValueError, '明确选择'):
+            rcs.resolve_remote_runtime_target(task)
+
+    def test_hisi_placement_is_realtime_only_and_supports_both_chips(self):
+        for target in ('hi3519dv500', 'hi3516dv500'):
+            self.assertEqual(
+                rcs.resolve_remote_runtime_target(
+                    SimpleNamespace(runtime_target=target, schedule_policy='node')
+                ),
+                target,
+            )
+            with self.assertRaisesRegex(ValueError, '只开放实时'):
+                rcs.validate_runtime_task_policy(target, 'snap', 'local')
 
 
 class RuntimePlacementTest(unittest.TestCase):
@@ -881,6 +938,93 @@ class AmdRuntimeIniTest(unittest.TestCase):
             for target in ('amd', 'amd-npu'):
                 self.assertEqual(placement.model_availability(target, [12]), {})
                 placement.validate_task_runtime(target, 'realtime', 'local', None, [12])
+
+
+class HisiRuntimeIniTest(unittest.TestCase):
+    def test_hisi_ini_uses_per_chip_module_and_target_env(self):
+        task = RknnRuntimeIniTest()._task()
+        task.runtime_target = 'hi3519dv500'
+        task.task_type = 'realtime'
+        task.model_names = 'hisi'
+        task.devices[0].id = 'cam-hisi'
+        with tempfile.TemporaryDirectory() as tmp:
+            model_path = Path(tmp) / 'models' / 'yolov8n.om'
+            model_path.parent.mkdir()
+            model_path.write_bytes(b'om')
+            names_path = model_path.parent / 'coco.names'
+            names_path.write_text('person\n', encoding='utf-8')
+            with patch.dict(
+                os.environ,
+                {
+                    'RUNTIME_HI3519DV500_CONFIG_DIR': tmp,
+                    'RUNTIME_HI3519DV500_MODEL_PATH': str(model_path),
+                    'RUNTIME_HI3519DV500_CLASSES_PATH': str(names_path),
+                    'RUNTIME_GPU_DEVICE_ID': '1',
+                    'RUNTIME_HI3516DV500_MODEL_PATH': str(Path(tmp) / 'wrong-chip.om'),
+                    'RUNTIME_HISI_INFER_STREAMS': '2',
+                    'RUNTIME_HISI_OUTPUT_WIDTH': '1280',
+                    'RUNTIME_HISI_OUTPUT_HEIGHT': '721',
+                    'RUNTIME_HISI_BITRATE_KBPS': '3500',
+                    'RUNTIME_HISI_GOP': '50',
+                },
+                clear=True,
+            ):
+                paths = rcs.generate_runtime_inis(
+                    task, log_path=os.path.join(tmp, 'log'), write_local=True
+                )
+                content = Path(paths[0]).read_text(encoding='utf-8')
+        self.assertIn('target=hi3519dv500', content)
+        self.assertIn(f'model_path={model_path}', content)
+        self.assertIn('threads=2', content)
+        self.assertIn('[hisi]', content)
+        self.assertIn('device_id=1', content)
+        self.assertIn('infer_streams=2', content)
+        self.assertIn('require_vdec=true', content)
+        self.assertIn('require_svp=true', content)
+        self.assertIn('require_venc=true', content)
+        self.assertIn('encoder=h264_venc', content)
+        self.assertIn('output_width=1280', content)
+        self.assertIn('output_height=720', content)
+        self.assertIn('bitrate_kbps=3500', content)
+        self.assertIn('gop=50', content)
+        self.assertIn('enable_rtmp=true', content)
+        self.assertNotIn('[npu]', content)
+        self.assertNotIn('prefer_gpu=', content)
+
+    def test_hisi_uses_its_own_config_dir_library_path_and_env_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(
+                os.environ,
+                {
+                    'RUNTIME_HI3519DV500_CONFIG_DIR': tmp,
+                    'RUNTIME_HI3516DV500_CONFIG_DIR': str(Path(tmp) / 'other'),
+                },
+                clear=True,
+            ):
+                self.assertEqual(rcs.runtime_config_dir('hi3519dv500'), Path(tmp))
+                self.assertEqual(rcs.runtime_config_dir('hi3516dv500'), Path(tmp) / 'other')
+            with patch.object(
+                rcs.os.path, 'isdir',
+                side_effect=lambda path: str(path).startswith(
+                    (
+                        '/opt/easyaiot/RUNTIME-HI3519DV500',
+                        '/opt/easyaiot/RUNTIME-HI3516DV500',
+                        '/opt/easyaiot/hisi-deps',
+                    )
+                ),
+            ):
+                lib_path = rcs.runtime_library_path_env('hi3519dv500')
+            self.assertIn('/opt/easyaiot/RUNTIME-HI3519DV500/lib', lib_path)
+            self.assertIn('/opt/easyaiot/hisi-deps', lib_path)
+            self.assertIn('/opt/easyaiot/hisi-deps/lib', lib_path)
+            remote = rcs.remote_runtime_library_path('hi3519dv500')
+            self.assertIn('/opt/easyaiot/RUNTIME-HI3519DV500/lib:/opt/easyaiot/hisi-deps', remote)
+
+    def test_hisi_rejects_snapshot_contract_instead_of_falling_back(self):
+        task = RknnRuntimeIniTest()._task()
+        task.runtime_target = 'hi3519dv500'
+        with self.assertRaisesRegex(ValueError, 'realtime'):
+            rcs.generate_runtime_inis(task, log_path='', write_local=False)
 
 
 class AscendRuntimeTaskTest(unittest.TestCase):

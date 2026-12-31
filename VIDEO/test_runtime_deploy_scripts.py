@@ -480,6 +480,134 @@ class AmdComposeMountTest(unittest.TestCase):
                 self.assertEqual(values.get(key), '', key)
 
 
+class HisiComposeMountTest(unittest.TestCase):
+    def _prepare_tree(self, root: Path):
+        script = root / 'VIDEO' / 'scripts' / 'ensure_runtime_cpp.sh'
+        script.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(VIDEO_DIR / 'scripts' / script.name, script)
+        for module_name in ('RUNTIME-HI3519DV500', 'RUNTIME-HI3516DV500'):
+            module = root / module_name
+            _write_executable(module / 'build' / 'RUNTIME')
+            (module / 'models').mkdir(parents=True)
+            (module / 'models' / 'coco.names').write_text('person\n', encoding='utf-8')
+        deps = root / 'hisi-deps'
+        (deps / 'lib').mkdir(parents=True)
+        return script, deps
+
+    def test_hisi_wire_mounts_per_chip_module(self):
+        for target, prefix, module_name in (
+            ('hi3519dv500', 'RUNTIME_HI3519DV500', 'RUNTIME-HI3519DV500'),
+            ('hi3516dv500', 'RUNTIME_HI3516DV500', 'RUNTIME-HI3516DV500'),
+        ):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                script, deps = self._prepare_tree(root)
+                module = root / module_name
+                env = {
+                    **os.environ,
+                    'EASYAIOT_ROOT': str(root),
+                    'EASYAIOT_RUNTIME_TARGET': target,
+                    'EASYAIOT_HISI_DEPS_DIR': str(deps),
+                }
+                subprocess.run(['bash', str(script), 'wire'], check=True, env=env, capture_output=True, text=True)
+                override = (root / 'VIDEO' / '.docker-compose.runtime.override.yaml').read_text(encoding='utf-8')
+                env_docker = (root / 'VIDEO' / '.env.docker').read_text(encoding='utf-8')
+                self.assertIn(f'{module}:/opt/easyaiot/{module_name}:ro', override)
+                self.assertIn(f'{module}/config:/opt/easyaiot/{module_name}/config:rw', override)
+                self.assertIn(f'{deps}:/opt/easyaiot/hisi-deps:ro', override)
+                self.assertNotIn('/opt/easyaiot/RUNTIME:ro', override)
+                self.assertIn(f'EASYAIOT_RUNTIME_TARGET={target}', override)
+                self.assertIn(f'{prefix}_BIN=/opt/easyaiot/{module_name}/build/RUNTIME', override)
+                self.assertIn(f'{prefix}_CONFIG_DIR=/opt/easyaiot/{module_name}/config', override)
+                self.assertIn(
+                    f'{prefix}_CLASSES_PATH=/opt/easyaiot/{module_name}/models/coco.names', override,
+                )
+                self.assertIn('EASYAIOT_HISI_DEPS_DIR=/opt/easyaiot/hisi-deps', override)
+                self.assertIn('RUNTIME_BIN=\n', override)
+                self.assertIn('USE_GPU=false', override)
+                self.assertNotIn('LD_LIBRARY_PATH', override)
+                self.assertIn(f'EASYAIOT_RUNTIME_TARGET={target}', env_docker)
+                self.assertIn(
+                    f'{prefix}_BIN=/opt/easyaiot/{module_name}/build/RUNTIME', env_docker,
+                )
+
+    def test_switching_to_hisi_clears_other_hardware_env(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script, deps = self._prepare_tree(root)
+            env_file = root / 'VIDEO' / '.env.docker'
+            env_file.write_text(
+                '\n'.join(
+                    [
+                        'EASYAIOT_RUNTIME_TARGET=amd-npu',
+                        'RUNTIME_AMD_BIN=/stale/amd',
+                        'RUNTIME_AMD_NPU_BIN=/stale/amd-npu',
+                        'EASYAIOT_AMD_DEPS_DIR=/stale/rtamd-deps',
+                        'RUNTIME_ASCEND_310B_BIN=/stale/ascend',
+                        'RUNTIME_RK3588_BIN=/stale/rk3588',
+                        'RUNTIME_BIN=/stale/generic',
+                        'RUNTIME_CONFIG_DIR=/stale/config',
+                    ]
+                )
+                + '\n',
+                encoding='utf-8',
+            )
+            env = {
+                **os.environ,
+                'EASYAIOT_ROOT': str(root),
+                'EASYAIOT_RUNTIME_TARGET': 'hi3519dv500',
+                'EASYAIOT_HISI_DEPS_DIR': str(deps),
+            }
+            subprocess.run(['bash', str(script), 'wire'], check=True, env=env, capture_output=True, text=True)
+            values = dict(
+                line.split('=', 1) for line in env_file.read_text(encoding='utf-8').splitlines() if '=' in line
+            )
+            self.assertEqual(values['EASYAIOT_RUNTIME_TARGET'], 'hi3519dv500')
+            self.assertEqual(
+                values['RUNTIME_HI3519DV500_BIN'], '/opt/easyaiot/RUNTIME-HI3519DV500/build/RUNTIME',
+            )
+            for key in (
+                'RUNTIME_AMD_BIN',
+                'RUNTIME_AMD_NPU_BIN',
+                'EASYAIOT_AMD_DEPS_DIR',
+                'RUNTIME_ASCEND_310B_BIN',
+                'RUNTIME_RK3588_BIN',
+                'RUNTIME_BIN',
+                'RUNTIME_CONFIG_DIR',
+            ):
+                self.assertEqual(values.get(key), '', key)
+
+    def test_switching_away_from_hisi_clears_hisi_env(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script, deps = self._prepare_tree(root)
+            env = {
+                **os.environ,
+                'EASYAIOT_ROOT': str(root),
+                'EASYAIOT_RUNTIME_TARGET': 'hi3516dv500',
+                'EASYAIOT_HISI_DEPS_DIR': str(deps),
+            }
+            subprocess.run(['bash', str(script), 'wire'], check=True, env=env, capture_output=True, text=True)
+            _write_executable(root / 'RUNTIME-NVIDIA' / 'build' / 'RUNTIME')
+            env['EASYAIOT_RUNTIME_TARGET'] = 'nvidia'
+            subprocess.run(['bash', str(script), 'wire'], check=True, env=env, capture_output=True, text=True)
+            values = dict(
+                line.split('=', 1)
+                for line in (root / 'VIDEO' / '.env.docker').read_text(encoding='utf-8').splitlines()
+                if '=' in line
+            )
+            for key in (
+                'RUNTIME_HI3519DV500_BIN',
+                'RUNTIME_HI3519DV500_CONFIG_DIR',
+                'RUNTIME_HI3519DV500_CLASSES_PATH',
+                'RUNTIME_HI3516DV500_BIN',
+                'RUNTIME_HI3516DV500_CONFIG_DIR',
+                'RUNTIME_HI3516DV500_CLASSES_PATH',
+                'EASYAIOT_HISI_DEPS_DIR',
+            ):
+                self.assertEqual(values.get(key), '', key)
+
+
 class AscendTargetDetectTest(unittest.TestCase):
     def _detect(self, npu_smi_script: str) -> subprocess.CompletedProcess:
         with tempfile.TemporaryDirectory() as tmp:

@@ -8,8 +8,8 @@
 #   bash VIDEO/scripts/ensure_runtime_cpp.sh skip-check
 #
 # 目标芯片:
-#   EASYAIOT_RUNTIME_TARGET=auto|generic|rk3568|rk3576|rk3588|bm1684|bm1688|nvidia|amd|amd-npu|ascend310b|ascend310p|ascend300v|ascend300iduo
-#   auto（默认）识别 RK3568 / RK3576 / RK3588 / BM1684 SoC / BM1688 / NVIDIA / AMD GPU / 昇腾 310B、310P、300V 与 300I DUO
+#   EASYAIOT_RUNTIME_TARGET=auto|generic|rk3568|rk3576|rk3588|bm1684|bm1688|nvidia|amd|amd-npu|ascend310b|ascend310p|ascend300v|ascend300iduo|hi3519dv500|hi3516dv500
+#   auto（默认）识别 RK3568 / RK3576 / RK3588 / BM1684 SoC / BM1688 / NVIDIA / AMD GPU / 昇腾 310B、310P、300V 与 300I DUO / 海思 Hi3519DV500 与 Hi3516DV500
 #
 # 依赖环境变量（可由调用方设置）:
 #   EASYAIOT_ROOT          仓库根（默认由本脚本推断）
@@ -40,6 +40,55 @@ probe_ascend_target() {
   detect_ascend_target
 }
 
+probe_hisi_target() {
+  local probe found=""
+  for probe in \
+    /proc/device-tree/compatible \
+    /sys/firmware/devicetree/base/compatible \
+    /proc/device-tree/model \
+    /sys/firmware/devicetree/base/model \
+    /proc/cpuinfo; do
+    [[ -r "$probe" ]] || continue
+    if tr '\0' ' ' < "$probe" 2>/dev/null | grep -qi 'hi3519dv500'; then
+      found="${found:+$found }hi3519dv500"
+    fi
+    if tr '\0' ' ' < "$probe" 2>/dev/null | grep -qi 'hi3516dv500'; then
+      found="${found:+$found }hi3516dv500"
+    fi
+  done
+  found="$(printf '%s\n' $found | sort -u)"
+  case "$found" in
+    hi3519dv500) echo "hi3519dv500" ;;
+    hi3516dv500) echo "hi3516dv500" ;;
+    '') return 1 ;;
+    *) return 2 ;;
+  esac
+}
+
+hisi_runtime_soc() {
+  case "$1" in
+    hi3519dv500) printf 'Hi3519DV500\n' ;;
+    hi3516dv500) printf 'Hi3516DV500\n' ;;
+    *) return 1 ;;
+  esac
+}
+
+hisi_runtime_env_suffix() {
+  case "$1" in
+    hi3519dv500) printf 'HI3519DV500\n' ;;
+    hi3516dv500) printf 'HI3516DV500\n' ;;
+    *) return 1 ;;
+  esac
+}
+
+hisi_runtime_module() {
+  case "$1" in
+    hi3519dv500) printf 'RUNTIME-HI3519DV500\n' ;;
+    hi3516dv500) printf 'RUNTIME-HI3516DV500\n' ;;
+    *) return 1 ;;
+  esac
+}
+
 detect_runtime_target() {
   local requested
   requested="$(printf '%s' "${EASYAIOT_RUNTIME_TARGET:-${RUNTIME_TARGET:-auto}}" | tr '[:upper:]' '[:lower:]')"
@@ -67,6 +116,21 @@ detect_runtime_target() {
     amd-npu|runtime-amd-npu|ryzenai|ryzen-ai|vitisai|xdna) echo "amd-npu"; return 0 ;;
     ascend|runtime-ascend)
       probe_ascend_target || { print_error "请明确设置 ascend310b、ascend310p、ascend300v 或 ascend300iduo" >&2; return 1; }
+      return 0 ;;
+    hi3519dv500|hi3519|runtime-hi3519dv500|hisi-hi3519dv500|hisilicon-hi3519dv500) echo "hi3519dv500"; return 0 ;;
+    hi3516dv500|hi3516|runtime-hi3516dv500|hisi-hi3516dv500|hisilicon-hi3516dv500) echo "hi3516dv500"; return 0 ;;
+    hisi|hisilicon|runtime-hisi|svp)
+      local hisi_detected hisi_status=0
+      hisi_detected="$(probe_hisi_target)" || hisi_status=$?
+      if [[ "$hisi_status" == 2 ]]; then
+        print_error "检测到两种海思芯片，请明确设置 hi3519dv500 或 hi3516dv500" >&2
+        return 1
+      fi
+      if [[ "$hisi_status" != 0 ]]; then
+        print_error "未检测到 Hi3519DV500/Hi3516DV500，请明确设置 hi3519dv500 或 hi3516dv500" >&2
+        return 1
+      fi
+      echo "$hisi_detected"
       return 0 ;;
     generic|runtime|onnx|cpu|cuda) echo "generic"; return 0 ;;
   esac
@@ -130,6 +194,15 @@ detect_runtime_target() {
      grep -qis '^0x1002$' /sys/bus/pci/devices/*/vendor 2>/dev/null; then
     echo "$amd_target"
     return 0
+  fi
+  local hisi_detected hisi_status=0
+  hisi_detected="$(probe_hisi_target)" || hisi_status=$?
+  if [[ "$hisi_status" == 0 ]]; then
+    echo "$hisi_detected"
+    return 0
+  elif [[ "$hisi_status" == 2 ]]; then
+    print_error "检测到两种海思芯片，请明确设置 hi3519dv500 或 hi3516dv500" >&2
+    return 1
   fi
   local detected status
   if detected="$(probe_ascend_target)"; then
@@ -217,6 +290,33 @@ stage_nvidia_libs() {
   if [[ "$found" == "1" ]]; then printf '%s\n' "$dest"; else rmdir "$dest" 2>/dev/null || true; fi
 }
 
+# 收集 HiSilicon RUNTIME 链接到的厂商库（SVP ACL / MPI / 编解码 / FFmpeg 依赖），
+# 只挂载这些库，不挂载宿主机 glibc 目录。
+stage_hisi_libs() {
+  local runtime_bin="$1" sdk_path="${2:-}"
+  local dest="${VIDEO_DIR}/.runtime-hisi-libs"
+  local lib base found=0
+  rm -rf "$dest"
+  mkdir -p "$dest"
+  if [[ -x "$runtime_bin" ]] && command -v ldd >/dev/null 2>&1; then
+    while IFS= read -r lib; do
+      [[ -f "$lib" ]] || continue
+      base="$(basename "$lib")"
+      case "$base" in
+        libsvp_acl.so*|libsvp*.so*|libss_mpi*.so*|libhi_mpi*.so*|libmpi_*.so*|libsecurec.so*|libsns_*.so*|libisp*.so*|libae.so*|libawb.so*|libavcodec.so*|libavformat.so*|libavutil.so*|libswscale.so*|libswresample.so*|libjsoncpp.so*|libcurl.so*|libopencv_*.so*|libyuv*.so*)
+          if cp -aL "$lib" "$dest/" 2>/dev/null; then found=1; fi
+          ;;
+      esac
+    done < <(LD_LIBRARY_PATH="${sdk_path}${sdk_path:+:}${LD_LIBRARY_PATH:-}" ldd "$runtime_bin" 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i ~ /^\//) {print $i; break}}' | sort -u)
+  fi
+  if [[ "$found" == "1" ]]; then
+    printf '%s\n' "$dest"
+  else
+    rmdir "$dest" 2>/dev/null || true
+    return 0
+  fi
+}
+
 # Portable KEY=VALUE updater for .env.docker (reuse deploy_profile if available)
 _set_env_docker_kv_local() {
   local file="$1" key="$2" value="$3"
@@ -240,7 +340,7 @@ _set_env_docker_kv_local() {
 # 切换硬件目标时清掉其他硬件运行时遗留的 .env.docker 配置，避免容器继承过期路径。
 _clear_other_hardware_env() {
   local env_file="$1" keep="$2" prefix suffix key
-  for prefix in RK3568 RK3576 RK3588 BM1684 BM1688 NVIDIA AMD ASCEND_310B ASCEND_310P ASCEND_300V ASCEND_300I_DUO; do
+  for prefix in RK3568 RK3576 RK3588 BM1684 BM1688 NVIDIA AMD ASCEND_310B ASCEND_310P ASCEND_300V ASCEND_300I_DUO HI3519DV500 HI3516DV500; do
     [[ "$prefix" == "$keep" ]] && continue
     for suffix in BIN CONFIG_DIR CLASSES_PATH MODEL_PATH DEVICE_ID DEVICE_COUNT \
         NPU_BIN NPU_CONFIG_DIR NPU_CLASSES_PATH NPU_CONFIG_FILE NPU_CACHE_DIR NPU_DEVICE; do
@@ -251,6 +351,11 @@ _clear_other_hardware_env() {
     for key in RYZEN_AI_INSTALLATION_PATH XILINX_XRT EASYAIOT_AMD_DEPS_DIR \
         EASYAIOT_AMD_NPU_DEPS_DIR EASYAIOT_AMD_NPU_RYZENAI_ROOT \
         EASYAIOT_AMD_GUFO_RUNTIME GPU_MAX_HW_QUEUES; do
+      _set_env_docker_kv_local "$env_file" "$key" ""
+    done
+  fi
+  if [[ "$keep" != "HISI" && "$keep" != "HI3519DV500" && "$keep" != "HI3516DV500" ]]; then
+    for key in EASYAIOT_HISI_DEPS_DIR EASYAIOT_HISI_INSTALL_DIR EASYAIOT_HISI_BUILD_DIR; do
       _set_env_docker_kv_local "$env_file" "$key" ""
     done
   fi
@@ -269,6 +374,8 @@ wire_runtime_override() {
     wire_amd_runtimes "$target"
   elif [[ "$target" == ascend310b || "$target" == ascend310p || "$target" == ascend300v || "$target" == ascend300iduo ]]; then
     wire_ascend_override "$target"
+  elif [[ "$target" == hi3519dv500 || "$target" == hi3516dv500 ]]; then
+    wire_hisi_override "$target"
   else
     wire_generic_runtime_override
   fi
@@ -821,6 +928,164 @@ wire_ascend_override() {
   print_success "已配置 $module 与 Ascend Docker Runtime ($override_file)"
 }
 
+wire_hisi_override() {
+  local target="$1" env_suffix module
+  env_suffix="$(hisi_runtime_env_suffix "$target")" || {
+    print_error "不支持的海思运行时: $target"
+    return 1
+  }
+  module="$(hisi_runtime_module "$target")" || {
+    print_error "不支持的海思运行时: $target"
+    return 1
+  }
+  local install_var="EASYAIOT_${env_suffix}_INSTALL_DIR"
+  local build_var="EASYAIOT_${env_suffix}_BUILD_DIR"
+  local module_dir="${EASYAIOT_ROOT}/$module"
+  local prefix="${!install_var:-${EASYAIOT_HISI_INSTALL_DIR:-/opt/easyaiot/$module}}"
+  local build_dir="${!build_var:-${EASYAIOT_HISI_BUILD_DIR:-$module_dir/build}}"
+  local runtime_bin=build/RUNTIME
+  if [[ ! -x "$build_dir/RUNTIME" ]]; then
+    runtime_bin=bin/RUNTIME
+    if [[ ! -x "$module_dir/$runtime_bin" && -x "$prefix/$runtime_bin" ]]; then
+      module_dir="$prefix"
+      build_dir="${!build_var:-${EASYAIOT_HISI_BUILD_DIR:-$module_dir/build}}"
+    fi
+  fi
+  local ready=""
+  if [[ -x "$module_dir/$runtime_bin" || -x "$build_dir/RUNTIME" ]]; then ready=1; fi
+  local override_file="${VIDEO_DIR}/.docker-compose.runtime.override.yaml"
+  local env_file="${VIDEO_DIR}/.env.docker"
+  if [[ -z "$ready" ]]; then
+    rm -f "$override_file"
+    if [[ -f "$env_file" ]]; then
+      _clear_other_hardware_env "$env_file" ""
+      _set_env_docker_kv_local "$env_file" EASYAIOT_RUNTIME_TARGET ""
+    fi
+    print_warning "未找到 ${module} 可执行文件，已清理旧挂载配置"
+    case "${EASYAIOT_RUNTIME_TARGET:-${RUNTIME_TARGET:-auto}}" in
+      auto|AUTO|'') [[ "${EASYAIOT_RUNTIME_REQUIRED:-0}" != 1 ]] ;;
+      *) return 1 ;;
+    esac
+    return
+  fi
+  if [[ ! -f "$env_file" ]]; then
+    if [[ -f "${VIDEO_DIR}/env.example" ]]; then cp "${VIDEO_DIR}/env.example" "$env_file"; else touch "$env_file"; fi
+  fi
+  mkdir -p "${module_dir}/config"
+  if [[ "$runtime_bin" == build/RUNTIME && "$build_dir" != "$module_dir/build" ]]; then
+    mkdir -p "${module_dir}/build"
+  fi
+  local deps_dir="${EASYAIOT_HISI_DEPS_DIR:-}"
+  if [[ -z "$deps_dir" && -f "${module_dir}/deploy.env" ]]; then
+    deps_dir="$(sed -n 's/^EASYAIOT_HISI_DEPS_DIR=//p' "${module_dir}/deploy.env" | tail -n1)"
+  fi
+  local sdk_dir="${EASYAIOT_HISI_SDK_DIR:-}"
+  if [[ -z "$sdk_dir" && -f "${module_dir}/deploy.env" ]]; then
+    sdk_dir="$(sed -n 's/^EASYAIOT_HISI_SDK_DIR=//p' "${module_dir}/deploy.env" | tail -n1)"
+  fi
+  if [[ -z "$deps_dir" ]]; then
+    if [[ -d "${VIDEO_DIR}/.runtime-hisi-libs" ]]; then
+      deps_dir="${VIDEO_DIR}/.runtime-hisi-libs"
+    elif [[ -n "$sdk_dir" && -d "$sdk_dir" ]]; then
+      deps_dir="$sdk_dir"
+    else
+      deps_dir="${module_dir}/deps"
+    fi
+  fi
+  local container_dir="/opt/easyaiot/${module}"
+  local container_deps="/opt/easyaiot/hisi-deps"
+  local container_classes_path="${container_dir}/models/coco.names"
+
+  # 统一生成 Compose 和 .env.docker，清空其他硬件目标的旧路径。
+  local -A hisi_env=()
+  local key
+  hisi_env[EASYAIOT_RUNTIME_TARGET]="${target}"
+  hisi_env[RUNTIME_${env_suffix}_BIN]="${ready:+${container_dir}/${runtime_bin}}"
+  hisi_env[RUNTIME_${env_suffix}_CONFIG_DIR]="${ready:+${container_dir}/config}"
+  hisi_env[RUNTIME_${env_suffix}_CLASSES_PATH]="${ready:+${container_classes_path}}"
+  hisi_env[EASYAIOT_HISI_DEPS_DIR]="${ready:+${container_deps}}"
+  hisi_env[RUNTIME_BIN]=""
+  hisi_env[RUNTIME_CONFIG_DIR]=""
+  hisi_env[USE_GPU]="false"
+  hisi_env[RUNTIME_PREFER_GPU]="false"
+  _clear_other_hardware_env "$env_file" "$env_suffix"
+  for key in "${!hisi_env[@]}"; do
+    _set_env_docker_kv_local "$env_file" "$key" "${hisi_env[$key]}"
+  done
+
+  local devices_block="" dev
+  local devices=(/dev/svp_npu /dev/hi_mpi /dev/hi_sys /dev/hi_vdec /dev/hi_venc)
+  for dev in "${devices[@]}"; do
+    [[ -e "$dev" ]] || continue
+    devices_block+="      - ${dev}:${dev}"$'\n'
+  done
+  {
+    echo "# Auto-generated by VIDEO/scripts/ensure_runtime_cpp.sh — HiSilicon 硬件运行时挂载（module=${module}, target=${target}）"
+    echo "services:"
+    echo "  video-service:"
+    if [[ -n "${EASYAIOT_RUNTIME_VIDEO_IMAGE:-}" ]]; then
+      echo "    image: ${EASYAIOT_RUNTIME_VIDEO_IMAGE}"
+    fi
+    echo "    volumes:"
+    echo "      - ${module_dir}:${container_dir}:ro"
+    echo "      - ${module_dir}/config:${container_dir}/config:rw"
+    if [[ "$runtime_bin" == build/RUNTIME && "$build_dir" != "$module_dir/build" ]]; then
+      echo "      - ${build_dir}:${container_dir}/build:ro"
+    fi
+    if [[ -d "$deps_dir" ]]; then
+      echo "      - ${deps_dir}:${container_deps}:ro"
+    fi
+    if [[ -n "$devices_block" ]]; then
+      echo "    devices:"
+      printf '%s' "$devices_block"
+    fi
+    echo "    environment:"
+    for key in "${!hisi_env[@]}"; do
+      echo "      - ${key}=${hisi_env[$key]}"
+    done
+  } > "$override_file"
+  print_success "已配置 HiSilicon 运行时容器挂载（target=${target}: $override_file）"
+}
+
+ensure_hisi_runtime() {
+  local target="${1:-hi3519dv500}"
+  local module_name env_suffix
+  module_name="$(hisi_runtime_module "$target")" || {
+    print_error "不支持的海思运行时: $target"
+    return 1
+  }
+  env_suffix="$(hisi_runtime_env_suffix "$target")" || {
+    print_error "不支持的海思运行时: $target"
+    return 1
+  }
+  local module_dir="${EASYAIOT_ROOT}/${module_name}"
+  local runtime_install="${module_dir}/install_linux.sh"
+  local build_var="EASYAIOT_${env_suffix}_BUILD_DIR"
+  local install_var="EASYAIOT_${env_suffix}_INSTALL_DIR"
+  local build_dir="${!build_var:-${EASYAIOT_HISI_BUILD_DIR:-$module_dir/build}}"
+  local prefix="${!install_var:-${EASYAIOT_HISI_INSTALL_DIR:-/opt/easyaiot/$module_name}}"
+  if [[ -x "$build_dir/RUNTIME" || -x "$module_dir/bin/RUNTIME" || -x "$prefix/bin/RUNTIME" ||
+        "${EASYAIOT_RUNTIME_PREINSTALLED:-0}" == 1 || ! -f "$runtime_install" ]]; then
+    wire_hisi_override "$target"
+    return
+  fi
+  local soc
+  soc="$(hisi_runtime_soc "$target")" || { print_error "不支持的海思运行时: $target"; return 1; }
+  print_info "编译 ${module_name}（${soc}：MPP 硬解 + SVP NPU 推理 + MPP 硬编）..."
+  local rt_log="${EASYAIOT_ROOT}/.scripts/docker/logs/runtime_${target}_$(date +%Y%m%d_%H%M%S).log"
+  mkdir -p "$(dirname "$rt_log")" 2>/dev/null || true
+  print_info "${module_name} 编译日志: ${rt_log}"
+  if ! EASYAIOT_HISI_SOC="$soc" bash "$runtime_install" build 2>&1 | tee "$rt_log"; then
+    print_error "${module_name} 编译失败；不会回退到 ONNX/CPU/软件编解码"
+    print_error "完整日志: ${rt_log}"
+    tail -n 80 "$rt_log" 2>/dev/null | while IFS= read -r line; do print_error "  ${line}"; done || true
+    rm -f "${VIDEO_DIR}/.docker-compose.runtime.override.yaml"
+    if [[ "${EASYAIOT_RUNTIME_REQUIRED:-0}" == "1" ]]; then return 1; fi
+    return 0
+  fi
+  wire_hisi_override "$target"
+}
+
 ensure_ascend_runtime() {
   local target="$1" module_suffix env_suffix
   module_suffix="$(ascend_runtime_module_suffix "$target")" || {
@@ -1088,6 +1353,7 @@ ensure_runtime_cpp() {
     nvidia) ensure_nvidia_runtime; return 0 ;;
     amd|amd-npu) ensure_amd_runtime "$target"; return 0 ;;
     ascend310b|ascend310p|ascend300v|ascend300iduo) ensure_ascend_runtime "$target"; return ;;
+    hi3519dv500|hi3516dv500) ensure_hisi_runtime "$target"; return 0 ;;
   esac
 
   local runtime_install="${EASYAIOT_ROOT}/RUNTIME/install_linux.sh"
